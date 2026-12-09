@@ -1,0 +1,15 @@
+/bin/
+*.test
+*.prof
+*.wasm
+.DS_Store
+.idea/
+.vscode/
+godot/examples/gallery/graphics/.godot/*
+!godot/examples/gallery/graphics/.godot/extension_list.cfg
+godot/examples/gallery/graphics/graphics.gen.go
+godot/examples/gallery/graphics/**/*.import
+godot/examples/gallery/graphics/**/*.uid
+**/releases/
+
+docs/internal/

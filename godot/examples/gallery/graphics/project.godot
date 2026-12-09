@@ -1,0 +1,25 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="gx — Signal UI Component Gallery"
+run/main_scene="res://main.tscn"
+run/main_loop_type="GoMainLoop"
+config/features=PackedStringArray("4.7")
+
+[display]
+
+window/size/viewport_width=1440
+window/size/viewport_height=860
+
+[rendering]
+
+textures/vram_compression/import_etc2_astc=true

@@ -1,0 +1,12 @@
+.godot/*
+!.godot/extension_list.cfg
+*.so
+*.dll
+*.dylib
+*.exe
+*.a
+*.xcframework
+*.wasm
+graphics.gen.go
+library_documentation.xml
+musl_*

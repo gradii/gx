@@ -1,0 +1,144 @@
+package tkit
+
+component (u *TTabs) TTabs(
+	model Active: string = "",
+	slot Bar,
+	slot Children,
+) state {
+	<style>
+		.bar { padding: 4; radius: 6; bg: $surface.input; border: 1 $border.subtle; }
+	</style>
+
+	<VBox gap=10 expand="both">
+		<Panel class="bar" expand="h">
+			<HBox gap=4 expand="h">
+				<slot name="Bar" />
+			</HBox>
+		</Panel>
+		<VBox gap=0 expand="both">
+			<slot />
+		</VBox>
+	</VBox>
+}
+
+component (u *TTab) TTab(
+	in ID: string,
+	in Label: string,
+	in Disabled: bool = false,
+) state {
+	<style>
+		.tab {
+			padding: 6 14;
+			radius: 4;
+			bg: #00000000;
+			color: $text.secondary;
+			&:hover { bg: $surface.hover; color: $text.primary; }
+		}
+		.active {
+			bg: $accent.primary;
+			color: $text.inverse;
+			&:hover { bg: $accent.hover; }
+		}
+	</style>
+
+	<Button
+		class="tab"
+		class:active={u.isActive()}
+		label={u.Label.Get()}
+		disabled={u.Disabled.Get()}
+		@Click={u.selectSelf()}
+	/>
+}
+
+component (u *TTabPanel) TTabPanel(
+	in ID: string,
+	slot Children,
+) state {
+	<VBox gap=8 expand="both" hidden={!u.isActive()}>
+		<slot />
+	</VBox>
+}
+
+component (u *TSelect) TSelect(
+	in Options: []SelectOption = nil,
+	model Value: string = "",
+	in Placeholder: string = "Select...",
+	in Searchable: bool = false,
+	in Disabled: bool = false,
+) state {
+	<style>
+		.trigger {
+			padding: 6 12;
+			radius: 6;
+			bg: $surface.input;
+			color: $text.primary;
+			border: 1 $border.default;
+			&:hover { border-color: $border.focus; }
+		}
+		.menu {
+			padding: 6;
+			radius: 6;
+			bg: $surface.elevated;
+			border: 1 $border.default;
+		}
+		.opt {
+			padding: 6 10;
+			radius: 4;
+			bg: #00000000;
+			color: $text.primary;
+			&:hover { bg: $surface.hover; }
+		}
+		.optSelected {
+			bg: $accent.primary;
+			color: $text.inverse;
+		}
+	</style>
+
+	<VBox gap=0>
+		<Button
+			ref={&u.triggerRef}
+			class="trigger"
+			label={u.displayLabel()}
+			disabled={u.Disabled.Get()}
+			@Click={u.toggleOpen()}
+			@KeyDown={u.onKey($event)}
+		/>
+		@if u.open.Get() {
+			<Portal layer="popover" @transition:fade=120ms>
+				<Panel ref={&u.popupRef} class="menu" testID="tselect-popup">
+					<VBox gap=4>
+						@if u.Searchable.Get() {
+							<LineEdit model:Text={u.filter} placeholder="Filter..." testID="tselect-filter" />
+						}
+						@for (opt of u.filteredOptions(); track opt.Value) {
+							<Button
+								class="opt"
+								class:optSelected={opt.Value == u.Value.Get() || $index == u.highlightIdx.Get()}
+								label={opt.Label}
+								disabled={opt.Disabled}
+								@Click={u.choose(opt.Value)}
+							/>
+						} @empty {
+							<Label text="No matching options" />
+						}
+					</VBox>
+				</Panel>
+			</Portal>
+		}
+	</VBox>
+}
+
+component (u *TTree) TTree(
+	in Spec: schema.TreeSpec,
+	out Select(key string),
+	out Collapse(ev schema.TreeCollapseEvent),
+	out ButtonClick(ev schema.TreeButtonEvent),
+) {
+	<Tree
+		treeSpec={u.Spec.Get()}
+		expand="both"
+		@TreeSelect={u.Select.Emit(nil, $event)}
+		@TreeCollapse={u.Collapse.Emit(nil, $event)}
+		@TreeButton={u.ButtonClick.Emit(nil, $event)}
+	/>
+}

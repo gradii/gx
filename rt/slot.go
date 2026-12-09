@@ -1,0 +1,279 @@
+package rt
+
+import "github.com/gradii/gx/anim"
+
+// Slot tracks a zero-placeholder virtual range of real host nodes inside a single
+// (hostParent, subSlot) container region. During two-phase Leave transitions,
+// realCount remains pinned until the exit transition finishes and physically
+// calls RemoveAndFree, ensuring sibling MoveChild/AddChild indices never shift off-by-one.
+type Slot struct {
+	parent       *Slot
+	hostParent   NodeID
+	subSlot      SubSlotID
+	children     []*Slot
+	node         NodeID
+	realCount    int
+	leaving      bool
+	retired      bool
+	isPortalRoot bool
+	cancelLeave  func()
+}
+
+func newRootSlot(hostParent NodeID, subSlot SubSlotID) *Slot {
+	return &Slot{
+		hostParent: hostParent,
+		subSlot:    subSlot,
+	}
+}
+
+func (s *Slot) newChildSlot() *Slot {
+	child := &Slot{
+		parent:     s,
+		hostParent: s.hostParent,
+		subSlot:    s.subSlot,
+	}
+	s.children = append(s.children, child)
+	return child
+}
+
+func (s *Slot) insertChildSlotAt(idx int) *Slot {
+	if idx < 0 {
+		idx = 0
+	}
+	if idx > len(s.children) {
+		idx = len(s.children)
+	}
+	child := &Slot{
+		parent:     s,
+		hostParent: s.hostParent,
+		subSlot:    s.subSlot,
+	}
+	s.children = append(s.children, nil)
+	copy(s.children[idx+1:], s.children[idx:])
+	s.children[idx] = child
+	return child
+}
+
+func (s *Slot) addRealCount(delta int) {
+	if delta == 0 {
+		return
+	}
+	for cur := s; cur != nil; cur = cur.parent {
+		cur.realCount += delta
+		if cur.parent == nil || cur.parent.hostParent != cur.hostParent || cur.parent.subSlot != cur.subSlot {
+			break
+		}
+	}
+}
+
+// startIndex computes the exact 0-based physical child index inside (hostParent, subSlot)
+// where the first real node of s belongs.
+func (s *Slot) startIndex() int {
+	idx := 0
+	for cur := s; cur.parent != nil && cur.parent.hostParent == cur.hostParent && cur.parent.subSlot == cur.subSlot; cur = cur.parent {
+		for _, sib := range cur.parent.children {
+			if sib == cur {
+				break
+			}
+			if sib.hostParent == cur.hostParent && sib.subSlot == cur.subSlot {
+				idx += sib.realCount
+			}
+		}
+	}
+	return idx
+}
+
+func (s *Slot) attachNode(host Host, id NodeID) {
+	s.node = id
+	idx := s.startIndex()
+	host.AddChild(s.hostParent, id, s.subSlot, idx)
+	s.addRealCount(1)
+}
+
+func (s *Slot) collectTopRealNodes(out []NodeID) []NodeID {
+	if s.node != 0 {
+		return append(out, s.node)
+	}
+	for _, c := range s.children {
+		if c.hostParent == s.hostParent && c.subSlot == s.subSlot {
+			out = c.collectTopRealNodes(out)
+		}
+	}
+	return out
+}
+
+func (s *Slot) moveRealNodesTo(host Host, targetIdx int) {
+	var stackBuf [4]NodeID
+	nodes := s.collectTopRealNodes(stackBuf[:0])
+	for i, id := range nodes {
+		host.MoveChild(s.hostParent, id, s.subSlot, targetIdx+i)
+	}
+}
+
+func (s *Slot) setSubtreeVisible(host Host, visible bool) {
+	if s.node != 0 {
+		host.SetVisible(s.node, visible)
+		return
+	}
+	for _, c := range s.children {
+		if c.hostParent == s.hostParent && c.subSlot == s.subSlot {
+			c.setSubtreeVisible(host, visible)
+		}
+	}
+}
+
+func (s *Slot) hasLeavingSubtree() bool {
+	if s.leaving {
+		return true
+	}
+	for _, c := range s.children {
+		if c.hasLeavingSubtree() {
+			return true
+		}
+	}
+	return false
+}
+
+// retireVirtualSubtree tears down all non-leaving descendants immediately while
+// allowing descendant slots with an active Phase-2 Leave transition (such as an
+// inner <Portal @transition:...> or inner @if branch) to finish animating before
+// detaching. Never called when a physical container (s.node != 0) or the root Tree
+// is forcing immediate teardown.
+func (s *Slot) retireVirtualSubtree(host Host) {
+	if s.leaving {
+		return
+	}
+	if s.node != 0 {
+		s.removeSubtreeImmediate(host)
+		return
+	}
+	// Iterate backwards because non-leaving children detach themselves from s.children.
+	for i := len(s.children) - 1; i >= 0; i-- {
+		c := s.children[i]
+		c.retireVirtualSubtree(host)
+	}
+	if len(s.children) == 0 {
+		s.retired = false
+		s.detachEmptyFromParent()
+	} else {
+		s.retired = true
+	}
+}
+
+// removeSubtreeImmediate cancels any in-flight leave transitions and immediately
+// removes and frees every real host node under s (including Portal children
+// mounted under a different hostParent!), then detaches s from s.parent.
+func (s *Slot) removeSubtreeImmediate(host Host) {
+	s.leaving = false
+	s.retired = false
+	if s.cancelLeave != nil {
+		cancel := s.cancelLeave
+		s.cancelLeave = nil
+		cancel()
+	}
+	// Recursively free descendant slots bottom-up first.
+	for len(s.children) > 0 {
+		last := s.children[len(s.children)-1]
+		last.removeSubtreeImmediate(host)
+	}
+	if s.node != 0 {
+		id := s.node
+		s.node = 0
+		s.addRealCount(-1)
+		host.RemoveAndFree(s.hostParent, id, s.subSlot)
+	}
+	p := s.parent
+	s.detachEmptyFromParent()
+	// Clean up any ancestor virtual slots that were waiting solely on leaving children.
+	for p != nil && p.retired && len(p.children) == 0 {
+		nextP := p.parent
+		p.retired = false
+		p.detachEmptyFromParent()
+		p = nextP
+	}
+}
+
+func (s *Slot) detachEmptyFromParent() {
+	p := s.parent
+	if p == nil {
+		return
+	}
+	if s.realCount != 0 {
+		p.addRealCount(-s.realCount)
+		s.realCount = 0
+	}
+	for i, c := range p.children {
+		if c == s {
+			copy(p.children[i:], p.children[i+1:])
+			p.children[len(p.children)-1] = nil
+			p.children = p.children[:len(p.children)-1]
+			break
+		}
+	}
+	s.parent = nil
+}
+
+// leaveSubtree performs Phase 2 visual teardown of s: if forceImmediate is set,
+// frees everything synchronously; if leaveSpec is zero, retires virtual containers
+// while preserving any inner slots already running a leave transition; otherwise
+// starts transitions on s's top-level real nodes while keeping s.realCount pinned.
+func (s *Slot) leaveSubtree(tree *Tree, leaveSpec anim.TransitionSpec) {
+	host := tree.host
+	if tree.forceImmediate > 0 {
+		s.removeSubtreeImmediate(host)
+		return
+	}
+	if leaveSpec.IsZero() {
+		s.retireVirtualSubtree(host)
+		return
+	}
+	var stackBuf [4]NodeID
+	roots := s.collectTopRealNodes(stackBuf[:0])
+	if len(roots) == 0 {
+		s.retireVirtualSubtree(host)
+		return
+	}
+	s.leaving = true
+	tree.registerLeavingSlot(s)
+	remaining := len(roots)
+	cancelled := false
+	cancels := make([]func(), 0, len(roots))
+
+	s.cancelLeave = func() {
+		if cancelled {
+			return
+		}
+		cancelled = true
+		tree.unregisterLeavingSlot(s)
+		for _, fn := range cancels {
+			if fn != nil {
+				fn()
+			}
+		}
+	}
+
+	onOneDone := func() {
+		if cancelled {
+			return
+		}
+		remaining--
+		if remaining == 0 {
+			s.cancelLeave = nil
+			tree.unregisterLeavingSlot(s)
+			s.removeSubtreeImmediate(host)
+		}
+	}
+
+	for _, id := range roots {
+		cancel := host.StartTransition(id, anim.Leave, leaveSpec, onOneDone)
+		if cancelled {
+			if cancel != nil {
+				cancel()
+			}
+			return
+		}
+		if cancel != nil {
+			cancels = append(cancels, cancel)
+		}
+	}
+}

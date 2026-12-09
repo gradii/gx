@@ -1,0 +1,218 @@
+package tkit
+
+component (u *TDialog) TDialog(
+	model Open: bool = false,
+	in Title: string = "",
+	in CloseOnEsc: bool = true,
+	in CloseOnBackdrop: bool = true,
+	slot Header,
+	slot Children,
+	slot Footer,
+) state {
+	<style>
+		.backdrop {
+			bg: #00000099;
+		}
+		.dialog {
+			padding: 16;
+			radius: 10;
+			bg: $surface.elevated;
+			border: 1 $border.default;
+			min-size: 360 160;
+		}
+		.title {
+			font-size: 18;
+			bold: true;
+			color: $text.primary;
+		}
+		.closeBtn {
+			padding: 4 8;
+			radius: 4;
+			bg: #00000000;
+			color: $text.secondary;
+			&:hover { bg: $surface.hover; color: $text.primary; }
+		}
+	</style>
+
+	@if u.Open.Get() {
+		<Portal layer="modal" @transition:scale=150ms>
+			<Center testID="tdialog-backdrop" expand="both">
+				<Panel ref={&u.dialogRef} class="dialog" testID="tdialog-card">
+					<VBox gap=12 expand="both">
+						<HBox gap=8 expand="h">
+							@if u.Header != nil {
+								<HBox gap=6 expand="h">
+									<slot name="Header" />
+								</HBox>
+							} @else {
+								<Label class="title" text={u.Title.Get()} expand="h" />
+							}
+							<Button class="closeBtn" label="×" testID="tdialog-close" @Click={u.dismiss()} />
+						</HBox>
+
+						<VBox gap=8 expand="both">
+							<slot />
+						</VBox>
+
+						@if u.Footer != nil {
+							<HSeparator />
+							<HBox gap=8 expand="h">
+								<slot name="Footer" />
+							</HBox>
+						}
+					</VBox>
+				</Panel>
+			</Center>
+		</Portal>
+	}
+}
+
+component (u *TPopover) TPopover(
+	model Open: bool = false,
+	slot Trigger,
+	slot Content,
+) state {
+	<style>
+		.pop {
+			padding: 10;
+			radius: 8;
+			bg: $surface.elevated;
+			border: 1 $border.default;
+		}
+	</style>
+
+	<VBox gap=0>
+		<HBox ref={&u.triggerRef}>
+			<slot name="Trigger" />
+		</HBox>
+		@if u.Open.Get() {
+			<Portal layer="popover" @transition:fade=120ms>
+				<Panel ref={&u.popupRef} class="pop" testID="tpopover-card">
+					<slot name="Content" />
+				</Panel>
+			</Portal>
+		}
+	</VBox>
+}
+
+component (u *TMenu) TMenu(
+	model Open: bool = false,
+	in Items: []MenuItem = nil,
+	out Select(id string),
+	slot Trigger,
+) state {
+	<style>
+		.menu {
+			padding: 6;
+			radius: 6;
+			bg: $surface.elevated;
+			border: 1 $border.default;
+		}
+		.item {
+			padding: 6 12;
+			radius: 4;
+			bg: #00000000;
+			color: $text.primary;
+			&:hover { bg: $surface.hover; }
+		}
+	</style>
+
+	<VBox gap=0>
+		@if u.Trigger != nil {
+			<HBox>
+				<slot name="Trigger" />
+			</HBox>
+		}
+		@if u.Open.Get() {
+			<Portal layer="popover" @transition:fade=100ms>
+				<Panel ref={&u.menuRef} class="menu" testID="tmenu-panel">
+					<VBox gap=2>
+						@for (it of u.Items.Get(); track it.ID) {
+							@if it.Separator {
+								<HSeparator />
+							} @else {
+								<Button
+									class="item"
+									label={it.Label}
+									disabled={it.Disabled}
+									@Click={u.pick(it.ID)}
+								/>
+							}
+						}
+					</VBox>
+				</Panel>
+			</Portal>
+		}
+	</VBox>
+}
+
+component (u *TTooltip) TTooltip(
+	in Text: string = "",
+	slot Content,
+	slot Children,
+) state {
+	<style>
+		.tip {
+			padding: 6 10;
+			radius: 6;
+			bg: $surface.elevated;
+			color: $text.primary;
+			border: 1 $border.default;
+			font-size: 12;
+		}
+	</style>
+
+	<HBox
+		@PointerEnter={u.hovered.Set(true)}
+		@PointerExit={u.hovered.Set(false)}
+	>
+		<slot />
+		@if u.hovered.Get() && (u.Content != nil || u.Text.Get() != "") {
+			<Portal layer="tooltip" @transition:fade=80ms>
+				<Panel class="tip" testID="ttooltip-card">
+					@if u.Content != nil {
+						<slot name="Content" />
+					} @else {
+						<Label text={u.Text.Get()} />
+					}
+				</Panel>
+			</Portal>
+		}
+	</HBox>
+}
+
+component (u *TToastViewport) TToastViewport() state {
+	<style>
+		.toast {
+			padding: 10 14;
+			radius: 8;
+			bg: $surface.elevated;
+			color: $text.primary;
+			border: 1 $border.default;
+		}
+		.danger {
+			border: 1 $danger;
+		}
+		.success {
+			border: 1 $success;
+		}
+	</style>
+
+	<Portal layer="toast">
+		<VBox gap=8 testID="ttoast-viewport">
+			@for (item of u.svc.Items.Get(); track item.ID) {
+				<Panel
+					class="toast"
+					class:danger={item.Kind == ToastDanger}
+					class:success={item.Kind == ToastSuccess}
+					@transition:slide=150ms
+				>
+					<HBox gap=8>
+						<Label text={item.Message} expand="h" />
+						<Button label="×" flat @Click={u.svc.Dismiss(item.ID)} />
+					</HBox>
+				</Panel>
+			}
+		</VBox>
+	</Portal>
+}

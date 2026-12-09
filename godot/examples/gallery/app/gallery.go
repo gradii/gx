@@ -1,0 +1,303 @@
+// Package app provides the interactive gx Component Gallery view shared between
+// the standalone Godot 4.7 launcher and headless integration tests.
+package app
+
+import (
+	"cmp"
+	"fmt"
+
+	"github.com/gradii/gx/richtext"
+	"github.com/gradii/gx/rt"
+	"github.com/gradii/gx/schema"
+	"github.com/gradii/gx/style"
+	"github.com/gradii/gx/tkit"
+	"github.com/gradii/gx/ui"
+	"github.com/gradii/signals"
+)
+
+// ThemeControllerToken exposes the writable root Theme signal to gallery controls via DI.
+var ThemeControllerToken = rt.NewToken[*signals.Signal[style.Tokens]]("gallery.ThemeController")
+
+type VirtualLogRow struct {
+	Index     int
+	Subsystem string
+	LatencyUs int
+}
+
+type ServiceMetricRow struct {
+	Name   string
+	Status string
+	CPU    float64
+	Nodes  int
+}
+
+type galleryViewState struct {
+	themeCtrl       *signals.Signal[style.Tokens]
+	toasts          *tkit.ToastService
+	activeTab       *signals.Signal[string]
+	projectName     *signals.Signal[string]
+	autoSave        *signals.Signal[bool]
+	telemetry       *signals.Signal[bool]
+	volume          *signals.Signal[float64]
+	selectedBackend *signals.Signal[string]
+	menuOpen        *signals.Signal[bool]
+	popoverOpen     *signals.Signal[bool]
+	modalOpen       *signals.Signal[bool]
+	accArchOpen     *signals.Signal[bool]
+	accStatsOpen    *signals.Signal[bool]
+	treeSpec        *signals.Signal[schema.TreeSpec]
+
+	backendOptions []tkit.SelectOption
+	quickActions   []tkit.MenuItem
+	trustedDoc     richtext.Doc
+}
+
+func (g *GalleryView) Init(c *rt.Ctx) {
+	g.themeCtrl, _ = ThemeControllerToken.TryInject(c)
+	g.toasts = tkit.ToastToken.Inject(c)
+
+	g.activeTab = rt.Signal(c, "controls")
+	g.projectName = rt.Signal(c, "Asteroid Alpha")
+	g.autoSave = rt.Signal(c, true)
+	g.telemetry = rt.Signal(c, true)
+	g.volume = rt.Signal(c, 75.0)
+	g.selectedBackend = rt.Signal(c, "godot47")
+	g.menuOpen = rt.Signal(c, false)
+	g.popoverOpen = rt.Signal(c, false)
+	g.modalOpen = rt.Signal(c, false)
+	g.accArchOpen = rt.Signal(c, true)
+	g.accStatsOpen = rt.Signal(c, true)
+
+	g.backendOptions = []tkit.SelectOption{
+		{Value: "godot47", Label: "Godot 4.7 + graphics.gd"},
+		{Value: "gxtest", Label: "Pure-Go Headless gxtest"},
+		{Value: "custom", Label: "Custom Retained Host"},
+	}
+	g.quickActions = []tkit.MenuItem{
+		{ID: "snapshot", Label: "Capture Frame Snapshot"},
+		{ID: "gc", Label: "Verify 0-Alloc Steady State"},
+		{Separator: true},
+		{ID: "reset", Label: "Reset Form Defaults"},
+	}
+	g.treeSpec = rt.Signal(c, schema.TreeSpec{
+		Columns:             []schema.TreeColumn{{Title: "Package", Expand: true}, {Title: "CGO", MinWidth: 80}},
+		HideRoot:            true,
+		ColumnTitlesVisible: true,
+		SelectedKey:         "rt",
+		Rows: []schema.TreeRow{
+			{
+				Key:   "core",
+				Cells: []string{"github.com/gradii/gx", "0 (Pure Go)"},
+				Children: []schema.TreeRow{
+					{Key: "rt", Cells: []string{"gx/rt (Block + Depth Queue + DI)", "0"}, Selectable: true},
+					{Key: "compiler", Cells: []string{"gx/compiler (.gx AOT Codegen)", "0"}, Selectable: true},
+					{Key: "tkit", Cells: []string{"gx/tkit (16 Core T* Components)", "0"}, Selectable: true},
+				},
+			},
+			{
+				Key:        "godot",
+				Cells:      []string{"github.com/gradii/gx/godot", "GDExtension"},
+				Selectable: true,
+			},
+		},
+	})
+
+	g.trustedDoc = richtext.New(
+		richtext.Heading(2, richtext.Text("Multi-Node Typed RichText AST")),
+		richtext.Paragraph(style.AlignStart,
+			richtext.Text("Supports "),
+			richtext.Bold(richtext.Text("bold")),
+			richtext.Text(", "),
+			richtext.Italic(richtext.Text("italic")),
+			richtext.Text(", "),
+			richtext.Code("inline code"),
+			richtext.Text(", and "),
+			richtext.Colored(style.Hex(0x818CF8), richtext.Link("doc", "architecture", "View spec", richtext.Text("typed metadata links"))),
+			richtext.Text("."),
+		),
+		richtext.BulletList(
+			[]richtext.Node{richtext.Text("Zero raw BBCode concatenation or injection vectors")},
+			[]richtext.Node{richtext.Text("15 distinct sealed Node structs with O(N) structural equality")},
+		),
+	)
+}
+
+func (g *GalleryView) primaryVariant() tkit.ButtonVariant { return tkit.VariantPrimary }
+
+func (g *GalleryView) isDarkTheme() bool {
+	if g.themeCtrl == nil {
+		return true
+	}
+	return g.themeCtrl.Get().Name != "gx-light"
+}
+
+func (g *GalleryView) themeLabel() string {
+	if g.isDarkTheme() {
+		return "Theme: DarkTokens ($surface.canvas #0F1117)"
+	}
+	return "Theme: LightTokens ($surface.canvas #F8FAFC)"
+}
+
+func (g *GalleryView) toggleThemeButtonText() string {
+	if g.isDarkTheme() {
+		return "Switch to Light Theme"
+	}
+	return "Switch to Dark Theme"
+}
+
+func (g *GalleryView) toggleTheme() {
+	if g.themeCtrl == nil {
+		return
+	}
+	if g.isDarkTheme() {
+		g.themeCtrl.Set(style.LightTokens())
+	} else {
+		g.themeCtrl.Set(style.DarkTokens())
+	}
+}
+
+func (g *GalleryView) pushSampleToast() {
+	g.toasts.Success("Signal Toast delivered via hierarchical ToastToken DI!")
+}
+
+func (g *GalleryView) openSettingsModal()  { g.modalOpen.Set(true) }
+func (g *GalleryView) closeSettingsModal() { g.modalOpen.Set(false) }
+func (g *GalleryView) toggleMenu()         { g.menuOpen.Set(!g.menuOpen.Get()) }
+func (g *GalleryView) togglePopover()      { g.popoverOpen.Set(!g.popoverOpen.Get()) }
+
+func (g *GalleryView) projectNameError() string {
+	if len(g.projectName.Get()) == 0 {
+		return "Project name cannot be empty"
+	}
+	return ""
+}
+
+func (g *GalleryView) onQuickAction(id string) {
+	if id == "reset" {
+		g.projectName.Set("Asteroid Alpha")
+		g.volume.Set(75.0)
+	}
+	g.toasts.Info("Executed action: " + id)
+}
+
+func (g *GalleryView) onTreeSelect(key string) {
+	g.toasts.Info("Selected tree package: " + key)
+}
+
+// BuildGalleryRoot constructs the full GalleryView wired with its 100,000-row
+// TVirtualList, sortable TTable, and interactive TErrorBoundary crash demo.
+func BuildGalleryRoot(srt *signals.Runtime) rt.View {
+	const totalVirtual = 100_000
+	subsystems := [4]string{"rt.Flush", "headless.HeightTree", "godot.ThemeCache", "compiler.AOT"}
+	vData := make([]VirtualLogRow, totalVirtual)
+	for i := 0; i < totalVirtual; i++ {
+		vData[i] = VirtualLogRow{
+			Index:     i,
+			Subsystem: subsystems[i&3],
+			LatencyUs: 12 + (i*7)%85,
+		}
+	}
+	vRowsSig := srt.NewSignal(vData, signals.SignalOptions[[]VirtualLogRow]{Equal: rt.AlwaysUpdate[[]VirtualLogRow]})
+
+	tRowsSig := srt.NewSignal([]ServiceMetricRow{
+		{Name: "Block Reconciler", Status: "Active", CPU: 0.06, Nodes: 42},
+		{Name: "Virtual Viewport", Status: "Pooled", CPU: 0.14, Nodes: 24},
+		{Name: "Inactive Tab #2", Status: "Suspended", CPU: 0.00, Nodes: 18},
+		{Name: "Theme Cache", Status: "Cached", CPU: 0.01, Nodes: 14},
+	}, signals.SignalOptions[[]ServiceMetricRow]{Equal: rt.AlwaysUpdate[[]ServiceMetricRow]})
+
+	crashArmed := srt.NewSignal(false)
+
+	virtualDemo := tkit.TVirtualList[VirtualLogRow]{
+		Items:          rt.S[[]VirtualLogRow](vRowsSig),
+		RowHeight:      28,
+		ViewportHeight: 320,
+		Overscan:       4,
+		Row: func(rc tkit.VirtualRowCtx[VirtualLogRow]) rt.View {
+			return ui.HBox(
+				ui.Label().BindText(rt.Fn(func() string {
+					r := rc.Item.Get()
+					return fmt.Sprintf("#%05d  %-20s", r.Index, r.Subsystem)
+				})).ExpandH(),
+				ui.Label().BindText(rt.Fn(func() string {
+					return fmt.Sprintf("%d µs", rc.Item.Get().LatencyUs)
+				})),
+			).Gap(8)
+		},
+	}
+
+	tableDemo := tkit.TTable[ServiceMetricRow]{
+		Rows:           rt.S[[]ServiceMetricRow](tRowsSig),
+		RowHeight:      30,
+		ViewportHeight: 240,
+		Columns: []tkit.TableColumn[ServiceMetricRow]{
+			{
+				ID:      "name",
+				Title:   "Subsystem",
+				Width:   160,
+				Compare: func(a, b ServiceMetricRow) int { return cmp.Compare(a.Name, b.Name) },
+				Cell: func(it rt.In[ServiceMetricRow]) rt.View {
+					return ui.Label().BindText(rt.Map(it, func(r ServiceMetricRow) string { return r.Name }))
+				},
+			},
+			{
+				ID:    "status",
+				Title: "State",
+				Width: 100,
+				Cell: func(it rt.In[ServiceMetricRow]) rt.View {
+					return ui.Label().BindText(rt.Map(it, func(r ServiceMetricRow) string { return r.Status }))
+				},
+			},
+			{
+				ID:      "cpu",
+				Title:   "Frame ms",
+				Width:   100,
+				Compare: func(a, b ServiceMetricRow) int { return cmp.Compare(a.CPU, b.CPU) },
+				Cell: func(it rt.In[ServiceMetricRow]) rt.View {
+					return ui.Label().BindText(rt.Map(it, func(r ServiceMetricRow) string { return fmt.Sprintf("%.2f ms", r.CPU) }))
+				},
+			},
+		},
+	}
+
+	crashDemo := ui.VBox(
+		ui.Label("Triggering a panic inside TErrorBoundary isolates and replaces ONLY this widget:"),
+		tkit.TButton{
+			Label:   rt.V("Trigger Child Watch Panic"),
+			Variant: rt.V(tkit.VariantDanger),
+			Click:   func() { crashArmed.Set(true) },
+			Mods:    rt.Mods{TestID: "btn-trigger-crash"},
+		},
+		tkit.TErrorBoundary{
+			Fallback: func(err any, reset func()) rt.View {
+				return tkit.TCard{
+					Title: rt.V("Recovered Fault"),
+					Children: ui.VBox(
+						ui.Label(fmt.Sprintf("Caught panic: %v", err)),
+						tkit.TButton{
+							Label:   rt.V("Reset & Remount Subtree"),
+							Variant: rt.V(tkit.VariantPrimary),
+							Click: func() {
+								crashArmed.Set(false)
+								reset()
+							},
+							Mods: rt.Mods{TestID: "btn-recover-crash"},
+						},
+					).Gap(8),
+				}
+			},
+			Children: ui.Label().TestID("crashable-label").BindText(rt.Fn(func() string {
+				if crashArmed.Get() {
+					panic("simulated nil-pointer in isolated child widget")
+				}
+				return "Child Subtree Status: Healthy"
+			})),
+		},
+	).Gap(10)
+
+	return GalleryView{
+		VirtualDemo: virtualDemo,
+		TableDemo:   tableDemo,
+		CrashDemo:   crashDemo,
+	}
+}
