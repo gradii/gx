@@ -246,6 +246,13 @@ func (s *FocusScope) AddRef(c *runtime.Ctx, owner *runtime.BlockHead, ref *runti
 	if s == nil || c == nil || ref == nil {
 		return
 	}
+	s.AddRefWithCleanup(c.OnDestroy, owner, ref, disabled, hidden)
+}
+
+func (s *FocusScope) AddRefWithCleanup(onDestroy func(func()), owner *runtime.BlockHead, ref *runtime.Ref[runtime.ControlHandle], disabled, hidden runtime.In[bool]) {
+	if s == nil || onDestroy == nil || ref == nil {
+		return
+	}
 	ent := &focusEntry{
 		ref:      ref,
 		owner:    owner,
@@ -254,7 +261,7 @@ func (s *FocusScope) AddRef(c *runtime.Ctx, owner *runtime.BlockHead, ref *runti
 		alive:    true,
 	}
 	s.entries = append(s.entries, ent)
-	c.OnDestroy(func() {
+	onDestroy(func() {
 		ent.alive = false
 		s.compact()
 	})
@@ -328,36 +335,26 @@ func TrackFocus(m *runtime.Assembler, disabled runtime.In[bool]) *runtime.Ref[ru
 // TrackFocusRef registers ref (allocating one if nil and inside a FocusScope) into
 // the active FocusScope via DI and returns ref.
 func TrackFocusRef(m *runtime.Assembler, ref *runtime.Ref[runtime.ControlHandle], disabled runtime.In[bool]) *runtime.Ref[runtime.ControlHandle] {
-	owner := m.CurrentBlock()
-	var probe runtime.BlockHead
-	ctx, fin := m.InitAOTBlock(&probe, runtime.CompMeta{Kind: "FocusTrack"}, nil)
-	scope, ok := FocusScopeToken.TryInject(ctx)
-	fin()
+	scope, ok := FocusScopeToken.TryResolve(m.Injector())
 	if !ok || scope == nil {
-		ctx.Scope().Destroy()
 		return ref
 	}
 	if ref == nil {
 		ref = &runtime.Ref[runtime.ControlHandle]{}
 	}
-	scope.AddRef(ctx, owner, ref, disabled, runtime.In[bool]{})
+	scope.AddRefWithCleanup(m.OnDestroy, m.CurrentBlock(), ref, disabled, runtime.In[bool]{})
 	return ref
 }
 
 func registerNodeInFocusScope(m *runtime.Assembler, id runtime.NodeID, disabled, hidden runtime.In[bool]) {
-	owner := m.CurrentBlock()
-	var probe runtime.BlockHead
-	ctx, fin := m.InitAOTBlock(&probe, runtime.CompMeta{Kind: "FocusTrack"}, nil)
-	scope, ok := FocusScopeToken.TryInject(ctx)
-	fin()
+	scope, ok := FocusScopeToken.TryResolve(m.Injector())
 	if !ok || scope == nil {
-		ctx.Scope().Destroy()
 		return
 	}
 	ref := &runtime.Ref[runtime.ControlHandle]{}
 	ref.Set(runtime.NewControlHandle(m.Host(), id))
-	ctx.OnDestroy(ref.Clear)
-	scope.AddRef(ctx, owner, ref, disabled, hidden)
+	m.OnDestroy(ref.Clear)
+	scope.AddRefWithCleanup(m.OnDestroy, m.CurrentBlock(), ref, disabled, hidden)
 	scope.BindKeys()
 }
 

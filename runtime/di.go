@@ -1,14 +1,32 @@
+//go:build !race && !sigdebug
+
 package runtime
 
-import (
-	"fmt"
-	"strings"
-)
+import "fmt"
 
-// Destroyer is optionally implemented by services instantiated via Token.ProvideFactory
-// so they automatically clean up when the providing component unmounts.
+// Production DI implementation (ngDevMode = false):
+// Zero context-flag assertions, zero Path() string allocations on hot lookups,
+// and zero diStack trace-slice overhead on factory resolution.
+
+// Destroyer is optionally implemented by services instantiated via Token.ProvideFactory,
+// BindFactory, or NewTokenWithDefault so they automatically clean up on unmount.
 type Destroyer interface {
 	Destroy()
+}
+
+// Injector is an immutable handle to a component's hierarchical DI lookup frame,
+// captured during Init/setup via c.Injector() (or during assembly via m.Injector()).
+type Injector struct {
+	block *BlockHead
+}
+
+func (inj Injector) IsValid() bool {
+	return inj.block != nil && (inj.block.flags&flagDestroyed) == 0
+}
+
+// Injector captures a DI lookup handle bound to c's component frame.
+func (c *Ctx) Injector() Injector {
+	return Injector{block: c.block}
 }
 
 // Token[T] is a zero-reflection, strongly typed hierarchical DI key (modeled on
@@ -24,8 +42,9 @@ func NewToken[T any](debugName string) *Token[T] {
 	return &Token[T]{name: debugName}
 }
 
-// NewTokenWithDefault creates a DI token that falls back to defaultFn() when no
-// ancestor component or root Env provides an explicit binding.
+// NewTokenWithDefault creates a DI token whose defaultFn() is lazily instantiated
+// once per Tree on the root frame when no explicit provider overrides it (modeled
+// on Angular InjectionToken({ providedIn: 'root', factory })).
 func NewTokenWithDefault[T any](debugName string, defaultFn func() T) *Token[T] {
 	return &Token[T]{
 		name:       debugName,
@@ -40,7 +59,7 @@ type providerState uint8
 
 const (
 	provUninitialized providerState = iota
-	provInstantiating               // detects A -> B -> A circular factory dependencies
+	provInstantiating
 	provReady
 )
 
@@ -50,57 +69,19 @@ type providerEntry struct {
 	factory func(c *Ctx) any
 }
 
-func (e *providerEntry) resolve(ownerCtx *Ctx, reqPath, tokenName string) any {
+func (e *providerEntry) resolve(ownerBlock *BlockHead, tokenName string) any {
 	switch e.state {
 	case provReady:
 		return e.val
 	case provInstantiating:
-		chain := tokenName + " -> " + tokenName
-		path := reqPath
-		if ownerCtx != nil && ownerCtx.block != nil && ownerCtx.block.tree != nil {
-			tr := ownerCtx.block.tree
-			if len(tr.diOriginPath) > len(path) {
-				path = tr.diOriginPath
-			}
-			for i, name := range tr.diStack {
-				if name == tokenName {
-					parts := make([]string, 0, len(tr.diStack)-i+1)
-					parts = append(parts, tr.diStack[i:]...)
-					parts = append(parts, tokenName)
-					chain = strings.Join(parts, " -> ")
-					break
-				}
-			}
-		}
-		panic(fmt.Sprintf("gx/runtime: circular DI factory dependency %s while resolving token %q at %s", chain, tokenName, path))
+		panic("gx/runtime: circular DI factory dependency on token " + tokenName)
 	default:
-		var tr *Tree
-		if ownerCtx != nil && ownerCtx.block != nil {
-			tr = ownerCtx.block.tree
-		}
-		if tr != nil {
-			if len(tr.diStack) == 0 {
-				tr.diOriginPath = reqPath
-			}
-			tr.diStack = append(tr.diStack, tokenName)
-		}
 		e.state = provInstantiating
-		defer func() {
-			if tr != nil && len(tr.diStack) > 0 {
-				tr.diStack = tr.diStack[:len(tr.diStack)-1]
-				if len(tr.diStack) == 0 {
-					tr.diOriginPath = ""
-				}
-			}
-			if e.state == provInstantiating {
-				e.state = provUninitialized
-			}
-		}()
-		v := e.factory(ownerCtx)
+		v := e.factory(&Ctx{block: ownerBlock})
 		e.val = v
 		e.state = provReady
-		if d, ok := v.(Destroyer); ok && ownerCtx != nil && ownerCtx.block != nil && ownerCtx.block.scope != nil {
-			ownerCtx.block.scope.OnDestroy(d.Destroy)
+		if d, ok := v.(Destroyer); ok && ownerBlock != nil && ownerBlock.scope != nil {
+			ownerBlock.scope.OnDestroy(d.Destroy)
 		}
 		return v
 	}
@@ -174,47 +155,24 @@ func (e *Env) populate(frame *diFrame) {
 	}
 }
 
-func assertInitContext(c *Ctx, op, tokenName string) {
-	if c == nil || c.block == nil {
-		panic(fmt.Sprintf("gx/runtime: Token(%q).%s called with nil Ctx", tokenName, op))
-	}
-	if !c.block.canInject() {
-		panic(fmt.Sprintf("gx/runtime: Token(%q).%s called outside component Init/Build context at %s (store injected dependencies on component state fields during Init)", tokenName, op, c.Path()))
-	}
-}
-
-// Provide registers val on c's component boundary for all descendants (including
-// across <Portal> boundaries). Must be called during Init / Build.
+// Provide registers val on c's component boundary for all descendants (including across <Portal>).
 func (t *Token[T]) Provide(c *Ctx, val T) {
-	assertInitContext(c, "Provide", t.name)
 	c.block.ensureProviders().setVal(t, val)
 }
 
 // ProvideFactory registers a lazy singleton factory on c's component boundary.
-// Instantiated at most once upon first descendant Inject; if T implements Destroyer,
-// Destroy() runs automatically when c's component unmounts.
 func (t *Token[T]) ProvideFactory(c *Ctx, factory func(c *Ctx) T) {
-	if factory == nil {
-		panic(fmt.Sprintf("gx/runtime: Token(%q).ProvideFactory called with nil factory", t.name))
-	}
-	assertInitContext(c, "ProvideFactory", t.name)
 	c.block.ensureProviders().setFactory(t, func(ownerCtx *Ctx) any {
 		return factory(ownerCtx)
 	})
 }
 
-func (t *Token[T]) lookup(c *Ctx, start *BlockHead, selfOnly bool) (T, bool) {
+func (t *Token[T]) lookupFrom(start *BlockHead, selfOnly bool) (T, bool) {
 	var zero T
-	reqPath := ""
-	if c != nil {
-		reqPath = c.Path()
-	}
 	for cur := start; cur != nil; cur = cur.parent {
 		if cur.providers != nil {
 			if entry, ok := cur.providers.entries[t]; ok {
-				ownerCtx := &Ctx{block: cur}
-				raw := entry.resolve(ownerCtx, reqPath, t.name)
-				typed, _ := raw.(T)
+				typed, _ := entry.resolve(cur, t.name).(T)
 				return typed, true
 			}
 		}
@@ -225,60 +183,94 @@ func (t *Token[T]) lookup(c *Ctx, start *BlockHead, selfOnly bool) (T, bool) {
 	return zero, false
 }
 
-// Inject resolves t from the nearest providing component (or t's defaultFn if
-// created with NewTokenWithDefault), panicking with the exact component path if missing.
-func (t *Token[T]) Inject(c *Ctx) T {
-	assertInitContext(c, "Inject", t.name)
-	if val, ok := t.lookup(c, c.block, false); ok {
-		return val
+func (t *Token[T]) resolveRootDefault(origin *BlockHead) T {
+	rootBlock := origin
+	if origin != nil && origin.tree != nil && origin.tree.root != nil {
+		rootBlock = origin.tree.root
+	} else {
+		for rootBlock != nil && rootBlock.parent != nil {
+			rootBlock = rootBlock.parent
+		}
 	}
-	if t.hasDefault {
+	if rootBlock == nil {
 		return t.defaultFn()
 	}
-	panic(fmt.Sprintf("gx/runtime: missing required DI provider for token %q at component %s", t.name, c.Path()))
+	frame := rootBlock.ensureProviders()
+	entry, ok := frame.entries[t]
+	if !ok {
+		frame.setFactory(t, func(_ *Ctx) any {
+			return t.defaultFn()
+		})
+		entry = frame.entries[t]
+	}
+	typed, _ := entry.resolve(rootBlock, t.name).(T)
+	return typed
 }
 
-// TryInject resolves t from the nearest providing component (or t's defaultFn),
-// returning (zero, false) without panicking when absent.
-func (t *Token[T]) TryInject(c *Ctx) (T, bool) {
-	assertInitContext(c, "TryInject", t.name)
-	if val, ok := t.lookup(c, c.block, false); ok {
+func (t *Token[T]) resolveWithFallback(origin *BlockHead) (T, bool) {
+	if val, ok := t.lookupFrom(origin, false); ok {
 		return val, true
 	}
 	if t.hasDefault {
-		return t.defaultFn(), true
+		return t.resolveRootDefault(origin), true
 	}
 	var zero T
 	return zero, false
 }
 
-// InjectOr resolves t from the nearest providing component or returns fallback.
-func (t *Token[T]) InjectOr(c *Ctx, fallback T) T {
-	assertInitContext(c, "InjectOr", t.name)
-	if val, ok := t.lookup(c, c.block, false); ok {
+// Inject resolves t from the nearest providing component (or caches t's defaultFn singleton on Tree.root).
+func (t *Token[T]) Inject(c *Ctx) T {
+	if val, ok := t.resolveWithFallback(c.block); ok {
 		return val
 	}
-	if t.hasDefault {
-		return t.defaultFn()
+	panic(fmt.Sprintf("gx/runtime: missing required DI provider for token %q at component %s", t.name, c.Path()))
+}
+
+// TryInject resolves t from the nearest providing component (or caches t's defaultFn singleton on Tree.root).
+func (t *Token[T]) TryInject(c *Ctx) (T, bool) {
+	return t.resolveWithFallback(c.block)
+}
+
+// InjectOr resolves t from the nearest providing component or returns fallback.
+func (t *Token[T]) InjectOr(c *Ctx, fallback T) T {
+	if val, ok := t.resolveWithFallback(c.block); ok {
+		return val
 	}
 	return fallback
 }
 
-// TryInjectSkipSelf resolves t strictly from ancestor components above c
-// (essential for nested <TMenu> submenus and recursive <TTreeItem> nodes).
+// TryInjectSkipSelf resolves t strictly from ancestor components above c.
 func (t *Token[T]) TryInjectSkipSelf(c *Ctx) (T, bool) {
-	assertInitContext(c, "TryInjectSkipSelf", t.name)
 	if c.block.parent == nil {
 		var zero T
 		return zero, false
 	}
-	return t.lookup(c, c.block.parent, false)
+	return t.lookupFrom(c.block.parent, false)
 }
 
 // TryInjectSelf checks only c's own component frame without walking ancestors.
 func (t *Token[T]) TryInjectSelf(c *Ctx) (T, bool) {
-	assertInitContext(c, "TryInjectSelf", t.name)
-	return t.lookup(c, c.block, true)
+	return t.lookupFrom(c.block, true)
+}
+
+// Resolve resolves t against a captured Injector handle.
+func (t *Token[T]) Resolve(inj Injector) T {
+	if !inj.IsValid() {
+		panic(fmt.Sprintf("gx/runtime: Token(%q).Resolve called on invalid or destroyed Injector", t.name))
+	}
+	if val, ok := t.resolveWithFallback(inj.block); ok {
+		return val
+	}
+	panic(fmt.Sprintf("gx/runtime: missing required DI provider for token %q via Injector at %s", t.name, inj.block.Path()))
+}
+
+// TryResolve resolves t against a captured Injector handle without panicking when absent.
+func (t *Token[T]) TryResolve(inj Injector) (T, bool) {
+	if !inj.IsValid() {
+		var zero T
+		return zero, false
+	}
+	return t.resolveWithFallback(inj.block)
 }
 
 type provideScopeView struct {

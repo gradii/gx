@@ -15,7 +15,8 @@ const (
 	flagSelfHidden
 	flagEffHidden
 	flagDirtyWhileHidden
-	flagInInit
+	flagCanProvide
+	flagCanInject
 	flagDestroyed
 	flagSingleRootChecked
 )
@@ -41,6 +42,7 @@ type BlockHead struct {
 	watch       *signals.Watch
 	providers   *diFrame
 	errBoundary *errorBoundaryState
+	onMount     []func()
 	onShow      []func()
 	onHide      []func()
 	depth       uint16
@@ -115,7 +117,6 @@ func (b *BlockHead) unlinkChild(target *BlockHead) {
 	}
 }
 
-func (b *BlockHead) canInject() bool        { return (b.flags & flagInInit) != 0 }
 func (b *BlockHead) IsHidden() bool         { return (b.flags & flagSelfHidden) != 0 }
 func (b *BlockHead) IsSuspended() bool      { return (b.flags & flagEffHidden) != 0 }
 func (b *BlockHead) IsDirtySuspended() bool { return (b.flags & flagDirtyWhileHidden) != 0 }
@@ -127,6 +128,20 @@ func (b *BlockHead) ensureProviders() *diFrame {
 		b.providers = &diFrame{}
 	}
 	return b.providers
+}
+
+func (b *BlockHead) fireOnMount() {
+	if len(b.onMount) == 0 || (b.flags&flagDestroyed) != 0 {
+		return
+	}
+	hooks := b.onMount
+	b.onMount = nil
+	for _, fn := range hooks {
+		if (b.flags & flagDestroyed) != 0 {
+			return
+		}
+		b.tree.rt.UntrackDo(fn)
+	}
 }
 
 func (b *BlockHead) Path() string {

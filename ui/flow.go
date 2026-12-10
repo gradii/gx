@@ -3,11 +3,46 @@ package ui
 import (
 	"github.com/gradii/gx/anim"
 	"github.com/gradii/gx/runtime"
+	"github.com/gradii/gx/style"
 )
 
 // MountComp mounts a Pure-Go component struct inside a DynamicBlock frame.
 func MountComp(m *runtime.Assembler, name string, mods runtime.Mods, initFn func(*runtime.Ctx), buildFn func(*runtime.Ctx) runtime.View) {
 	m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: name}, mods, initFn, buildFn)
+}
+
+// CompView is a Pure-Go SolidJS-style functional component blueprint whose setup
+// function executes once upon mounting as the component's DI & reactive constructor.
+type CompView struct {
+	name  string
+	mods  runtime.Mods
+	setup func(c *runtime.Ctx) runtime.View
+}
+
+// Comp defines a Pure-Go setup-once functional component. setup(c) runs once when
+// mounted into the tree (with full DI Provide/Inject access); as soon as setup(c)
+// returns its View blueprint, c's DI constructor window closes before child views mount.
+func Comp(name string, setup func(c *runtime.Ctx) runtime.View) CompView {
+	return CompView{name: name, setup: setup}
+}
+
+func (cv CompView) WithMods(mods runtime.Mods) CompView {
+	cv.mods = cv.mods.Merge(mods)
+	return cv
+}
+
+func (cv CompView) Class(cls ...*style.Class) CompView {
+	cv.mods = cv.mods.Merge(runtime.Mods{Classes: cls})
+	return cv
+}
+
+func (cv CompView) TestID(id string) CompView               { cv.mods.TestID = id; return cv }
+func (cv CompView) Hidden(h bool) CompView                  { cv.mods.Hidden = runtime.V(h); return cv }
+func (cv CompView) BindHidden(in runtime.In[bool]) CompView { cv.mods.Hidden = in; return cv }
+func (cv CompView) Tooltip(tip string) CompView             { cv.mods.Tooltip = runtime.V(tip); return cv }
+
+func (cv CompView) Mount(m *runtime.Assembler) {
+	m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: cv.name}, cv.mods, nil, cv.setup)
 }
 
 // --- Declarative Control-Flow Views (Option A Pure Go) ---

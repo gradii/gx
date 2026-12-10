@@ -14,12 +14,12 @@ type Tree struct {
 	rt             *signals.Runtime
 	host           Host
 	env            *Env
+	root           *BlockHead
 	portalTargets  map[string]NodeID
 	defaultOverlay NodeID
 	buckets        [][]*BlockHead
 	leavingSlots   []*Slot
-	diStack        []string
-	diOriginPath   string
+	treeDebugState
 	maxQueuedDepth int
 	forceImmediate int
 	inLeaveHold    int
@@ -220,6 +220,7 @@ func MountRoot(srt *signals.Runtime, host Host, hostParent NodeID, rootView View
 	rootSlot := newRootSlot(hostParent, SubSlotDefault)
 	rootHead := &BlockHead{}
 	rootHead.init(CompMeta{Kind: "Root", Name: "Root"}, tree, nil, rootSlot, anim.TransitionSpec{})
+	tree.root = rootHead
 	if tree.env != nil {
 		tree.env.populate(rootHead.ensureProviders())
 	}

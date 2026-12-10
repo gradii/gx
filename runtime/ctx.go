@@ -12,6 +12,15 @@ func (c *Ctx) Host() Host                 { return c.block.tree.host }
 func (c *Ctx) Scope() *signals.DestroyRef { return c.block.scope }
 func (c *Ctx) Path() string               { return c.block.Path() }
 func (c *Ctx) Block() *BlockHead          { return c.block }
+
+// OnMount registers a one-shot callback invoked synchronously right after the
+// component's template and static refs finish mounting (equivalent to Angular ngAfterViewInit).
+func (c *Ctx) OnMount(fn func()) {
+	if fn != nil {
+		c.block.onMount = append(c.block.onMount, fn)
+	}
+}
+
 func (c *Ctx) OnShow(fn func()) {
 	if fn != nil {
 		c.block.onShow = append(c.block.onShow, fn)

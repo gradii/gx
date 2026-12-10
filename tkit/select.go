@@ -51,11 +51,7 @@ func (u *TSelect) Init(c *runtime.Ctx) {
 
 func (u *TSelect) bindTriggerRef(m *runtime.Assembler) *runtime.Ref[runtime.ControlHandle] {
 	if u.parentFocusScope != nil {
-		owner := m.CurrentBlock()
-		var probe runtime.BlockHead
-		ctx, fin := m.InitAOTBlock(&probe, runtime.CompMeta{Kind: "FocusTrack"}, nil)
-		u.parentFocusScope.AddRef(ctx, owner, &u.triggerRef, u.Disabled, runtime.In[bool]{})
-		fin()
+		u.parentFocusScope.AddRefWithCleanup(m.OnDestroy, m.CurrentBlock(), &u.triggerRef, u.Disabled, runtime.In[bool]{})
 	}
 	return &u.triggerRef
 }
