@@ -20,8 +20,10 @@ type TRichText struct {
 	Mods        runtime.Mods
 }
 
+var _tviewTRichText = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TRichText", File: "richtext.go"}
+
 func (tr TRichText) Mount(m *runtime.Assembler) {
-	ui.MountComp(m, "TRichText", tr.Mods, nil, tr.build)
+	ui.MountComp(m, &_tviewTRichText, tr.Mods, nil, tr.build)
 }
 
 func (tr TRichText) build(c *runtime.Ctx) runtime.View {

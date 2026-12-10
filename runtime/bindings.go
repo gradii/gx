@@ -34,7 +34,7 @@ func BindProp[T any](m *Assembler, id NodeID, prop PropDesc[T], in In[T]) {
 		m.curDyn.AddUpdater(syncFn)
 	} else {
 		sub := &BlockHead{}
-		sub.init(CompMeta{Kind: "Bind", Name: prop.Name}, m.tree, m.curBlock, nil, anim.TransitionSpec{})
+		sub.init(&TViewBind, m.tree, m.curBlock, nil, anim.TransitionSpec{})
 		sub.attachWatch(syncFn, false)
 	}
 }
@@ -117,7 +117,7 @@ func BindModel[T any](m *Assembler, id NodeID, mp ModelPropDesc[T], model Model[
 			m.curDyn.AddUpdater(syncFn)
 		} else {
 			sub := &BlockHead{}
-			sub.init(CompMeta{Kind: "Model", Name: mp.Name}, m.tree, m.curBlock, nil, anim.TransitionSpec{})
+			sub.init(&TViewModel, m.tree, m.curBlock, nil, anim.TransitionSpec{})
 			sub.attachWatch(syncFn, false)
 		}
 	}

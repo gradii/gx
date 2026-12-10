@@ -19,7 +19,8 @@ func (m *Assembler) ApplyStyleAndMods(
 	ext Mods,
 	dyn *DynamicBlock,
 ) {
-	recordRoot := len(m.rootNodes) == 1 && m.rootNodes[0] == id && !m.rootStyle.recorded
+	roots := m.currentRootNodes()
+	recordRoot := len(roots) == 1 && roots[0] == id && !m.rootStyle.recorded
 	if recordRoot {
 		m.rootStyle = rootStyleInfo{
 			recorded:    true,
@@ -107,7 +108,7 @@ func (m *Assembler) ApplyStyleAndMods(
 			dyn.AddUpdater(syncStyle)
 		} else {
 			sub := &BlockHead{}
-			sub.init(CompMeta{Kind: "ClassCond"}, m.tree, m.curBlock, nil, anim.TransitionSpec{})
+			sub.init(&TViewClassCond, m.tree, m.curBlock, nil, anim.TransitionSpec{})
 			sub.attachWatch(syncStyle, false)
 			if recordRoot {
 				m.rootStyle.condWatch = sub
@@ -133,7 +134,7 @@ func (m *Assembler) ApplyStyleAndMods(
 				dyn.AddUpdater(syncTip)
 			} else {
 				sub := &BlockHead{}
-				sub.init(CompMeta{Kind: "Tooltip"}, m.tree, m.curBlock, nil, anim.TransitionSpec{})
+				sub.init(&TViewTooltip, m.tree, m.curBlock, nil, anim.TransitionSpec{})
 				sub.attachWatch(syncTip, false)
 			}
 		}
@@ -157,45 +158,55 @@ func (m *Assembler) ApplyStyleAndMods(
 				dyn.AddUpdater(syncVis)
 			} else {
 				sub := &BlockHead{}
-				sub.init(CompMeta{Kind: "Hidden"}, m.tree, m.curBlock, nil, anim.TransitionSpec{})
+				sub.init(&TViewHidden, m.tree, m.curBlock, nil, anim.TransitionSpec{})
 				sub.attachWatch(syncVis, false)
 			}
 		}
 	}
 }
 
+func (m *Assembler) applyComponentHidden(head *BlockHead, hidden In[bool]) {
+	head.flags |= flagHiddenApplied
+	if !hidden.IsSet() {
+		return
+	}
+	if lit, ok := hidden.Static(); ok {
+		head.setSelfHidden(lit)
+		return
+	}
+	parentBlock := head.parent
+	if parentBlock == nil {
+		parentBlock = head
+	}
+	ctrl := &BlockHead{}
+	ctrl.init(&TViewCompHidden, m.tree, parentBlock, nil, anim.TransitionSpec{})
+	head.scope.OnDestroy(ctrl.scope.Destroy)
+	ctrl.attachWatch(func() {
+		h := hidden.Get()
+		m.tree.rt.UntrackDo(func() {
+			head.setSelfHidden(h)
+		})
+	}, false)
+}
+
 // ApplyExternalMods enforces zero-wrapper single-root vs multi-root component forwarding.
 func (m *Assembler) ApplyExternalMods(head *BlockHead, dyn *DynamicBlock, ext Mods) {
-	if ext.Hidden.IsSet() {
-		if lit, ok := ext.Hidden.Static(); ok {
-			head.setSelfHidden(lit)
-		} else {
-			parentBlock := head.parent
-			if parentBlock == nil {
-				parentBlock = head
-			}
-			ctrl := &BlockHead{}
-			ctrl.init(CompMeta{Kind: "CompHidden", Name: head.meta.Name}, m.tree, parentBlock, nil, anim.TransitionSpec{})
-			head.scope.OnDestroy(ctrl.scope.Destroy)
-			ctrl.attachWatch(func() {
-				h := ext.Hidden.Get()
-				m.tree.rt.UntrackDo(func() {
-					head.setSelfHidden(h)
-				})
-			}, false)
-		}
+	head.flags |= flagExtModsApplied
+	if (head.flags & flagHiddenApplied) == 0 {
+		m.applyComponentHidden(head, ext.Hidden)
 	}
 
 	if !ext.HasLayoutOrClass() && ext.TestID == "" && ext.Transition.Enter.IsZero() {
 		return
 	}
-	if len(m.rootNodes) != 1 {
+	roots := m.currentRootNodes()
+	if len(roots) != 1 {
 		panic(fmt.Sprintf(
 			"gx/runtime: component %s has %d root nodes (multi-root fragment); external layout/class modifiers require a single root widget or explicit component inputs",
-			head.Path(), len(m.rootNodes),
+			head.Path(), len(roots),
 		))
 	}
-	rootID := m.rootNodes[0]
+	rootID := roots[0]
 	noHiddenExt := ext
 	noHiddenExt.Hidden = In[bool]{}
 	hasStyleOrLayout := noHiddenExt.Layout.Mask != 0 || len(noHiddenExt.Classes) > 0 || len(noHiddenExt.CondClasses) > 0
@@ -229,14 +240,14 @@ func (m *Assembler) ApplyExternalMods(head *BlockHead, dyn *DynamicBlock, ext Mo
 // watches (0 CPU) and flushes deferred updates before flipping SetVisible(true).
 func (m *Assembler) MountHiddenChildren(containerID NodeID, hidden In[bool], child View) {
 	hBlock := &BlockHead{}
-	hBlock.init(CompMeta{Kind: "HiddenScope"}, m.tree, m.curBlock, nil, anim.TransitionSpec{})
+	hBlock.init(&TViewHiddenScope, m.tree, m.curBlock, nil, anim.TransitionSpec{})
 	if hidden.IsSet() {
 		if lit, ok := hidden.Static(); ok {
 			hBlock.setSelfHidden(lit)
 			m.tree.host.SetVisible(containerID, !lit)
 		} else {
 			ctrl := &BlockHead{}
-			ctrl.init(CompMeta{Kind: "HiddenCtrl"}, m.tree, m.curBlock, nil, anim.TransitionSpec{})
+			ctrl.init(&TViewHiddenCtrl, m.tree, m.curBlock, nil, anim.TransitionSpec{})
 			hBlock.scope.OnDestroy(ctrl.scope.Destroy)
 			ctrl.attachWatch(func() {
 				h := hidden.Get()
@@ -248,11 +259,10 @@ func (m *Assembler) MountHiddenChildren(containerID NodeID, hidden In[bool], chi
 		}
 	}
 	if child != nil {
-		subAsm := &Assembler{
-			tree:     m.tree,
-			curBlock: hBlock,
-			curSlot:  m.curSlot,
-		}
-		child.Mount(subAsm)
+		func() {
+			subAsm, saved := m.tree.enterSubtree(hBlock, m.curSlot)
+			defer m.tree.leaveSubtree(saved)
+			child.Mount(subAsm)
+		}()
 	}
 }

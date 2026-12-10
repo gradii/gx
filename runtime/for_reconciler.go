@@ -1,8 +1,6 @@
 package runtime
 
 import (
-	"fmt"
-
 	"github.com/gradii/gx/anim"
 	"github.com/gradii/signals"
 )
@@ -91,10 +89,13 @@ func (r *forReconciler[T, K]) mountEmpty() {
 	}
 	eSlot := r.dirSlot.newChildSlot()
 	eh := &BlockHead{}
-	eh.init(CompMeta{Kind: "Empty"}, r.tree, r.dirHead, eSlot, r.trans.Leave)
+	eh.init(&TViewEmpty, r.tree, r.dirHead, eSlot, r.trans.Leave)
 	r.emptyHead = eh
-	subAsm := &Assembler{tree: r.tree, curBlock: eh, curSlot: eSlot}
-	r.emptyMount(subAsm)
+	func() {
+		subAsm, saved := r.tree.enterSubtree(eh, eSlot)
+		defer r.tree.leaveSubtree(saved)
+		r.emptyMount(subAsm)
+	}()
 	if (eh.flags & flagEffHidden) != 0 {
 		eSlot.setSubtreeVisible(r.tree.host, false)
 	}
@@ -136,7 +137,8 @@ func (r *forReconciler[T, K]) createEntry(
 ) *forEntry[T, K] {
 	rSlot := r.dirSlot.insertChildSlotAt(slotInsertPos)
 	rh := &BlockHead{}
-	rh.init(CompMeta{Kind: "Row", Name: fmt.Sprint(key)}, r.tree, r.dirHead, rSlot, r.trans.Leave)
+	rh.init(&TViewRow, r.tree, r.dirHead, rSlot, r.trans.Leave)
+	setBlockDebugKey(rh, key)
 
 	itemSig := r.tree.rt.NewSignal(item)
 	var idxSig *signals.Signal[int]
@@ -152,8 +154,11 @@ func (r *forReconciler[T, K]) createEntry(
 		slot:     rSlot,
 	}
 	if mountFn != nil {
-		subAsm := &Assembler{tree: r.tree, curBlock: rh, curSlot: rSlot}
-		mountFn(subAsm, entry)
+		func() {
+			subAsm, saved := r.tree.enterSubtree(rh, rSlot)
+			defer r.tree.leaveSubtree(saved)
+			mountFn(subAsm, entry)
+		}()
 		if !r.trans.Enter.IsZero() {
 			var buf [4]NodeID
 			for _, id := range rSlot.collectTopRealNodes(buf[:0]) {

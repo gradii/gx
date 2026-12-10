@@ -30,9 +30,11 @@ type aotPlayerRowBlock struct {
 	prev2          bool
 }
 
+var aotPlayerRowTView = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "AOTPlayerRow"}
+
 func (p aotPlayerRow) Mount(m *runtime.Assembler) {
 	b := &aotPlayerRowBlock{}
-	_, finish := m.InitAOTBlock(&b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "AOTPlayerRow"}, nil)
+	m.EnterAOT(&b.BlockHead, &aotPlayerRowTView, p.Mods, nil)
 	host := m.Host()
 
 	b.n0 = m.ElemBegin(schema.HBox)
@@ -47,7 +49,6 @@ func (p aotPlayerRow) Mount(m *runtime.Assembler) {
 		m.ElemEnd()
 	}
 	m.ElemEnd()
-	m.ApplyExternalMods(&b.BlockHead, nil, p.Mods)
 
 	m.WatchBlock(&b.BlockHead, false, func() {
 		v0 := p.Name.Get()
@@ -67,7 +68,7 @@ func (p aotPlayerRow) Mount(m *runtime.Assembler) {
 		}
 		b.init = true
 	})
-	finish()
+	m.LeaveAOT()
 }
 
 func TestHostOptionsViewportGlobalPositionResizeAndInteractions(t *testing.T) {
@@ -162,7 +163,7 @@ func TestTopologicalParentFirstFlushPreventsChildNilDereference(t *testing.T) {
 			{
 				Cond: runtime.Fn(func() bool { return userSig.Get() != nil }),
 				Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-					m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "UserDetail"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
+					m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "UserDetail"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
 						return runtime.ViewFunc(func(m *runtime.Assembler) {
 							id := m.ElemBegin(schema.Label)
 							runtime.BindProp(m, id, schema.PropText, runtime.Fn(func() string {
@@ -204,7 +205,7 @@ func TestHiddenZeroCPUSuspensionAndPreShowSync(t *testing.T) {
 
 	view := runtime.ViewFunc(func(m *runtime.Assembler) {
 		m.MountDynamic(
-			runtime.CompMeta{Kind: "Comp", Name: "Drawer"},
+			&runtime.TView{Kind: "Comp", Name: "Drawer"},
 			runtime.Mods{Hidden: runtime.S[bool](hiddenSig), TestID: "drawer"},
 			nil,
 			func(_ *runtime.Ctx) runtime.View {
@@ -266,7 +267,7 @@ func TestTwoWayModelCJKIMECompositionGuardAndKeyReset(t *testing.T) {
 	view := runtime.ViewFunc(func(m *runtime.Assembler) {
 		runtime.MountKeyed(m, runtime.S[int](entityKey), func(_ int) runtime.View {
 			return runtime.ViewFunc(func(m *runtime.Assembler) {
-				m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "Editor"}, runtime.Mods{}, func(_ *runtime.Ctx) {
+				m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "Editor"}, runtime.Mods{}, func(_ *runtime.Ctx) {
 					mountCounter++
 				}, func(_ *runtime.Ctx) runtime.View {
 					return runtime.ViewFunc(func(m *runtime.Assembler) {
@@ -331,7 +332,7 @@ func TestGapFExternalModsTooltipStaticAndReactiveForwarding(t *testing.T) {
 		{
 			// 1. DynamicBlock single-root component with static external Mods.Tooltip
 			m.MountDynamic(
-				runtime.CompMeta{Kind: "Comp", Name: "StaticTipBadge"},
+				&runtime.TView{Kind: "Comp", Name: "StaticTipBadge"},
 				runtime.Mods{
 					TestID:  "static-tip-comp",
 					Tooltip: runtime.V("Static badge tooltip"),
@@ -348,7 +349,7 @@ func TestGapFExternalModsTooltipStaticAndReactiveForwarding(t *testing.T) {
 
 			// 2. DynamicBlock single-root component with reactive external Mods.Tooltip + reactive internal CondClass + external Class
 			m.MountDynamic(
-				runtime.CompMeta{Kind: "Comp", Name: "ReactiveTipBadge"},
+				&runtime.TView{Kind: "Comp", Name: "ReactiveTipBadge"},
 				runtime.Mods{
 					TestID:  "reactive-tip-comp",
 					Classes: []*style.Class{extCls},
@@ -437,7 +438,7 @@ func TestGapFExternalModsTooltipStaticAndReactiveForwarding(t *testing.T) {
 		}()
 		Mount(runtime.ViewFunc(func(m *runtime.Assembler) {
 			m.MountDynamic(
-				runtime.CompMeta{Kind: "Comp", Name: "MultiRootFrag"},
+				&runtime.TView{Kind: "Comp", Name: "MultiRootFrag"},
 				runtime.Mods{Tooltip: runtime.V("illegal on fragment")},
 				nil,
 				func(_ *runtime.Ctx) runtime.View {
@@ -479,7 +480,7 @@ func BenchmarkSteadyStateDynamicBlockFlushZeroAlloc(b *testing.B) {
 	valSig := srt.NewSignal(0)
 
 	app := MountWithRuntime(srt, runtime.ViewFunc(func(m *runtime.Assembler) {
-		m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "Counter"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
+		m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "Counter"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
 			return runtime.ViewFunc(func(m *runtime.Assembler) {
 				id := m.ElemBegin(schema.ProgressBar)
 				runtime.BindProp(m, id, schema.PropScrollX, runtime.S[int](valSig))

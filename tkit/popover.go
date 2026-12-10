@@ -204,17 +204,14 @@ type popupAnchor struct {
 }
 
 func (a popupAnchor) Mount(m *runtime.Assembler) {
-	var head runtime.BlockHead
-	ctx, fin := m.InitAOTBlock(&head, runtime.CompMeta{Kind: "PopupAnchor"}, nil)
 	detach := headless.BindPopupAnchor(a.Popup, a.Trigger, a.Cfg)
 	if detach != nil {
-		ctx.OnDestroy(detach)
+		m.OnDestroy(detach)
 	}
 	if a.OnUnmount != nil {
-		ctx.OnDestroy(a.OnUnmount)
+		m.OnDestroy(a.OnUnmount)
 	}
 	if a.OnMount != nil {
 		a.OnMount()
 	}
-	fin()
 }

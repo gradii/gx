@@ -171,6 +171,12 @@ component (u *TankMeter) TankMeter(in Done: float64, in Total: float64, in Alpha
 	if !strings.Contains(code, "m.WatchBlock(&_b.BlockHead, false, func()") {
 		t.Fatalf("expected WatchBlock(..., false, ...), got:\n%s", code)
 	}
+	if !strings.Contains(code, "var _gxTView_TankMeter = _gxrt.TView{Type: _gxrt.TViewComponent") {
+		t.Fatalf("expected static package-level _gxTView_TankMeter descriptor, got:\n%s", code)
+	}
+	if !strings.Contains(code, "m.EnterAOT(&_b.BlockHead, &_gxTView_TankMeter, u.Mods, nil)") || !strings.Contains(code, "m.LeaveAOT()") {
+		t.Fatalf("expected zero-closure EnterAOT/LeaveAOT emission, got:\n%s", code)
+	}
 }
 
 func TestCompileForTrackDollarIndex(t *testing.T) {

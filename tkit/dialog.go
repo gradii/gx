@@ -162,11 +162,8 @@ func (d dialogMountSync) Mount(m *runtime.Assembler) {
 	if d.Dialog == nil {
 		return
 	}
-	var head runtime.BlockHead
-	ctx, fin := m.InitAOTBlock(&head, runtime.CompMeta{Kind: "DialogSync"}, nil)
 	d.Dialog.onPortalMount(m.Host())
-	ctx.OnDestroy(d.Dialog.clearOverlay)
-	fin()
+	m.OnDestroy(d.Dialog.clearOverlay)
 }
 
 func falseIn() runtime.In[bool] {

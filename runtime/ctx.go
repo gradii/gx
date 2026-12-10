@@ -17,20 +17,25 @@ func (c *Ctx) Block() *BlockHead          { return c.block }
 // component's template and static refs finish mounting (equivalent to Angular ngAfterViewInit).
 func (c *Ctx) OnMount(fn func()) {
 	if fn != nil {
-		c.block.onMount = append(c.block.onMount, fn)
+		h := c.block.ensureHooks()
+		h.onMount = append(h.onMount, fn)
 	}
 }
 
 func (c *Ctx) OnShow(fn func()) {
 	if fn != nil {
-		c.block.onShow = append(c.block.onShow, fn)
+		h := c.block.ensureHooks()
+		h.onShow = append(h.onShow, fn)
 	}
 }
+
 func (c *Ctx) OnHide(fn func()) {
 	if fn != nil {
-		c.block.onHide = append(c.block.onHide, fn)
+		h := c.block.ensureHooks()
+		h.onHide = append(h.onHide, fn)
 	}
 }
+
 func (c *Ctx) OnDestroy(fn func()) {
 	if fn != nil {
 		c.block.scope.OnDestroy(fn)
@@ -56,8 +61,8 @@ func Signal[T any](c *Ctx, initial T, opts ...signals.SignalOptions[T]) *signals
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	if o.DebugName == "" && c != nil && c.block != nil {
-		o.DebugName = c.Path() + ".Signal"
+	if o.DebugName == "" {
+		o.DebugName = formatDebugSignalName(c, "Signal")
 	}
 	return c.block.tree.rt.NewSignal(initial, o)
 }
@@ -68,8 +73,8 @@ func Computed[T any](c *Ctx, fn func() T, opts ...signals.SignalOptions[T]) *sig
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	if o.DebugName == "" && c != nil && c.block != nil {
-		o.DebugName = c.Path() + ".Computed"
+	if o.DebugName == "" {
+		o.DebugName = formatDebugSignalName(c, "Computed")
 	}
 	return c.block.tree.rt.NewComputed(fn, o)
 }
@@ -80,8 +85,8 @@ func LinkedSignal[D any](c *Ctx, fn func() D, opts ...signals.LinkedSignalOption
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	if o.DebugName == "" && c != nil && c.block != nil {
-		o.DebugName = c.Path() + ".LinkedSignal"
+	if o.DebugName == "" {
+		o.DebugName = formatDebugSignalName(c, "LinkedSignal")
 	}
 	return c.block.tree.rt.NewLinkedSignal(fn, o)
 }
@@ -93,7 +98,7 @@ func (c *Ctx) Effect(label string, fn func()) *signals.EffectRef {
 	}
 	return c.block.tree.rt.Effect(fn, signals.EffectOptions{
 		DestroyRef: c.block.scope,
-		DebugName:  c.Path() + "." + label,
+		DebugName:  formatDebugSignalName(c, label),
 	})
 }
 

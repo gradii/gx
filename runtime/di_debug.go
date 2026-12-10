@@ -5,6 +5,8 @@ package runtime
 import (
 	"fmt"
 	"strings"
+
+	"github.com/gradii/gx/anim"
 )
 
 // Full-defense debug/race replacement for di.go (ngDevMode = true):
@@ -348,8 +350,10 @@ func (p provideScopeView) Mount(m *Assembler) {
 	if p.child == nil {
 		return
 	}
-	c := m.BeginComp(CompMeta{Kind: "Provide", Name: "Scope"})
-	frame := c.block.ensureProviders()
+	head := &BlockHead{}
+	slot := m.curSlot.newChildSlot()
+	head.init(&TViewProvideScope, m.tree, m.curBlock, slot, anim.TransitionSpec{})
+	frame := head.ensureProviders()
 	for _, b := range p.bindings {
 		if b.key == nil {
 			continue
@@ -360,9 +364,13 @@ func (p provideScopeView) Mount(m *Assembler) {
 			frame.setVal(b.key, b.val)
 		}
 	}
-	closeProvideScope(c.block)
+	prevBlock, prevSlot := m.curBlock, m.curSlot
+	m.curBlock, m.curSlot = head, slot
 	p.child.Mount(m)
-	m.EndComp(c)
+	if (head.flags & flagEffHidden) != 0 {
+		slot.setSubtreeVisible(m.tree.host, false)
+	}
+	m.curBlock, m.curSlot = prevBlock, prevSlot
 }
 
 func ProvideScope(bindings []Binding, child View) View {

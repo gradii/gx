@@ -14,10 +14,20 @@ type elemCursor struct {
 	savedSlot *Slot
 }
 
-type compFrame struct {
-	prevBlock *BlockHead
-	prevDyn   *DynamicBlock
-	prevSlot  *Slot
+// aotFrame stores a pushed component or embedded sub-block frame on Assembler's
+// preallocated value-slice stack (modeled on Angular LFrame enterView/leaveView
+// in packages/core/src/render3/state.ts, eliminating heap-escaping _finish closures).
+type aotFrame struct {
+	head         *BlockHead
+	compSlot     *Slot
+	extMods      Mods
+	prevBlock    *BlockHead
+	prevDyn      *DynamicBlock
+	prevSlot     *Slot
+	prevStyle    rootStyleInfo
+	prevElemBase int
+	prevRootBase int
+	hasExtMods   bool
 }
 
 type rootStyleInfo struct {
@@ -35,10 +45,32 @@ type Assembler struct {
 	curBlock  *BlockHead
 	curDyn    *DynamicBlock
 	curSlot   *Slot
-	compStack []compFrame
+	aotStack  []aotFrame
 	elemStack []elemCursor
 	rootNodes []NodeID
+	elemBase  int
+	rootBase  int
 	rootStyle rootStyleInfo
+
+	aotBuf  [8]aotFrame
+	elemBuf [16]elemCursor
+	rootBuf [16]NodeID
+}
+
+func (m *Assembler) ensureScratchSlices() {
+	if m.aotStack == nil {
+		m.aotStack = m.aotBuf[:0]
+	}
+	if m.elemStack == nil {
+		m.elemStack = m.elemBuf[:0]
+	}
+	if m.rootNodes == nil {
+		m.rootNodes = m.rootBuf[:0]
+	}
+}
+
+func (m *Assembler) currentRootNodes() []NodeID {
+	return m.rootNodes[m.rootBase:]
 }
 
 func (m *Assembler) Tree() *Tree               { return m.tree }
@@ -59,39 +91,125 @@ func (m *Assembler) OnDestroy(fn func()) {
 	}
 }
 
-// InitAOTBlock initializes a compiler-generated flat block struct (Option B .gx)
-// and pushes it as the active component frame. Note that DI Provide/Inject permissions
-// are open strictly during initFn(ctx) and closed immediately before template assembly.
-func (m *Assembler) InitAOTBlock(head *BlockHead, meta CompMeta, initFn func(*Ctx)) (*Ctx, func()) {
+// EnterAOT initializes a compiler-generated flat component block struct (Option B .gx)
+// and pushes its frame onto Assembler's value-slice stack (zero _finish closure allocation).
+// DI Provide/Inject permissions are open strictly during initFn and closed before template assembly.
+func (m *Assembler) EnterAOT(head *BlockHead, tview *TView, extMods Mods, initFn func(*Ctx)) {
+	m.ensureScratchSlices()
 	compSlot := m.curSlot.newChildSlot()
-	head.init(meta, m.tree, m.curBlock, compSlot, anim.TransitionSpec{})
+	head.init(tview, m.tree, m.curBlock, compSlot, extMods.Transition.Leave)
+	m.applyComponentHidden(head, extMods.Hidden)
 
-	prevBlock, prevDyn, prevSlot := m.curBlock, m.curDyn, m.curSlot
-	prevStack, prevRoots, prevStyle := m.elemStack, m.rootNodes, m.rootStyle
+	m.aotStack = append(m.aotStack, aotFrame{
+		head:         head,
+		compSlot:     compSlot,
+		extMods:      extMods,
+		prevBlock:    m.curBlock,
+		prevDyn:      m.curDyn,
+		prevSlot:     m.curSlot,
+		prevStyle:    m.rootStyle,
+		prevElemBase: m.elemBase,
+		prevRootBase: m.rootBase,
+		hasExtMods:   true,
+	})
 	m.curBlock = head
 	m.curDyn = nil
 	m.curSlot = compSlot
-	m.elemStack = nil
-	m.rootNodes = nil
+	m.elemBase = len(m.elemStack)
+	m.rootBase = len(m.rootNodes)
 	m.rootStyle = rootStyleInfo{}
 
+	if initFn != nil {
+		ctx := Ctx{block: head}
+		runConstructorScope(head, func() {
+			initFn(&ctx)
+		})
+	}
+}
+
+// EnterAOTSub initializes a compiler-generated embedded branch/row sub-block without
+// external component Mods or constructor hooks.
+func (m *Assembler) EnterAOTSub(head *BlockHead, tview *TView) {
+	m.ensureScratchSlices()
+	compSlot := m.curSlot.newChildSlot()
+	head.init(tview, m.tree, m.curBlock, compSlot, anim.TransitionSpec{})
+
+	m.aotStack = append(m.aotStack, aotFrame{
+		head:         head,
+		compSlot:     compSlot,
+		prevBlock:    m.curBlock,
+		prevDyn:      m.curDyn,
+		prevSlot:     m.curSlot,
+		prevStyle:    m.rootStyle,
+		prevElemBase: m.elemBase,
+		prevRootBase: m.rootBase,
+	})
+	m.curBlock = head
+	m.curDyn = nil
+	m.curSlot = compSlot
+	m.elemBase = len(m.elemStack)
+	m.rootBase = len(m.rootNodes)
+	m.rootStyle = rootStyleInfo{}
+}
+
+// LeaveAOT finalizes the active AOT frame, applying external single-root Mods (if not
+// already applied prior to WatchBlock), syncing initial effective hidden state, firing
+// OnMount hooks, and restoring the parent frame in O(1).
+func (m *Assembler) LeaveAOT() {
+	n := len(m.aotStack)
+	if n == 0 {
+		panic("gx/runtime: unbalanced LeaveAOT")
+	}
+	f := m.aotStack[n-1]
+	m.aotStack[n-1] = aotFrame{}
+	m.aotStack = m.aotStack[:n-1]
+
+	head := f.head
+	if f.hasExtMods && (head.flags&flagExtModsApplied) == 0 {
+		m.ApplyExternalMods(head, nil, f.extMods)
+	}
+	closeProvideScope(head)
+	if (head.flags & flagEffHidden) != 0 {
+		f.compSlot.setSubtreeVisible(m.tree.host, false)
+	}
+	head.fireOnMount()
+
+	if len(m.elemStack) > m.elemBase {
+		clear(m.elemStack[m.elemBase:])
+		m.elemStack = m.elemStack[:m.elemBase]
+	}
+	m.rootNodes = m.rootNodes[:m.rootBase]
+	m.curBlock = f.prevBlock
+	m.curDyn = f.prevDyn
+	m.curSlot = f.prevSlot
+	m.rootStyle = f.prevStyle
+	m.elemBase = f.prevElemBase
+	m.rootBase = f.prevRootBase
+}
+
+// InitAOTBlock is retained solely as a transition bridge for pre-Step-7 generated
+// *_gx.go files; all hand-written and newly generated code uses EnterAOT / LeaveAOT.
+func (m *Assembler) InitAOTBlock(head *BlockHead, meta CompMeta, initFn func(*Ctx)) (*Ctx, func()) {
+	var tv *TView
+	if meta.Name == "" && meta.Kind == "Branch" {
+		tv = &TViewBranch
+	} else {
+		cp := meta
+		if cp.Kind == "" || cp.Kind == "Comp" {
+			cp.Type = TViewComponent
+		} else {
+			cp.Type = TViewEmbedded
+		}
+		tv = &cp
+	}
+	m.EnterAOTSub(head, tv)
 	ctx := &Ctx{block: head}
 	if initFn != nil {
 		runConstructorScope(head, func() {
 			initFn(ctx)
 		})
 	}
-
-	finish := func() {
-		closeProvideScope(head)
-		if (head.flags & flagEffHidden) != 0 {
-			compSlot.setSubtreeVisible(m.tree.host, false)
-		}
-		head.fireOnMount()
-		m.curBlock, m.curDyn, m.curSlot = prevBlock, prevDyn, prevSlot
-		m.elemStack, m.rootNodes, m.rootStyle = prevStack, prevRoots, prevStyle
-	}
-	return ctx, finish
+	return ctx, m.LeaveAOT
 }
 
 // WatchBlock attaches a single coalesced CreateWatch onto a compiler-generated AOT BlockHead.
@@ -99,66 +217,32 @@ func (m *Assembler) WatchBlock(head *BlockHead, allowWrites bool, fn func()) {
 	head.attachWatch(fn, allowWrites)
 }
 
-// BeginComp opens a DynamicBlock component boundary (used by inline scopes like ProvideScope).
-func (m *Assembler) BeginComp(meta CompMeta) *Ctx {
+// MountDynamic mounts buildFn inside a DynamicBlock component frame using a shared *TView descriptor.
+func (m *Assembler) MountDynamic(tview *TView, externalMods Mods, initFn func(*Ctx), buildFn func(*Ctx) View) {
+	m.ensureScratchSlices()
 	dyn := &DynamicBlock{}
 	compSlot := m.curSlot.newChildSlot()
-	dyn.BlockHead.init(meta, m.tree, m.curBlock, compSlot, anim.TransitionSpec{})
-	m.compStack = append(m.compStack, compFrame{
-		prevBlock: m.curBlock,
-		prevDyn:   m.curDyn,
-		prevSlot:  m.curSlot,
-	})
-	m.curBlock = &dyn.BlockHead
-	m.curDyn = nil
-	m.curSlot = compSlot
-	openProvideScope(&dyn.BlockHead)
-	return &Ctx{block: &dyn.BlockHead}
-}
-
-func (m *Assembler) EndComp(c *Ctx) {
-	if c != nil && c.block != nil {
-		closeProvideScope(c.block)
-		if (c.block.flags&flagEffHidden) != 0 && c.block.slot != nil {
-			c.block.slot.setSubtreeVisible(m.tree.host, false)
-		}
-		c.block.fireOnMount()
-	}
-	if n := len(m.compStack); n > 0 {
-		top := m.compStack[n-1]
-		m.compStack = m.compStack[:n-1]
-		m.curBlock = top.prevBlock
-		m.curDyn = top.prevDyn
-		m.curSlot = top.prevSlot
-	}
-}
-
-// MountDynamic mounts buildFn inside a DynamicBlock component frame, applying
-// external single-root Mods and coalescing all dynamic bindings into 1 Watch.
-// DI Provide/Inject permissions are open strictly while constructing the blueprint
-// (initFn + buildFn) and closed BEFORE mounting the returned child View and watches.
-func (m *Assembler) MountDynamic(meta CompMeta, externalMods Mods, initFn func(*Ctx), buildFn func(*Ctx) View) {
-	dyn := &DynamicBlock{}
-	compSlot := m.curSlot.newChildSlot()
-	dyn.BlockHead.init(meta, m.tree, m.curBlock, compSlot, externalMods.Transition.Leave)
+	dyn.BlockHead.init(tview, m.tree, m.curBlock, compSlot, externalMods.Transition.Leave)
+	m.applyComponentHidden(&dyn.BlockHead, externalMods.Hidden)
 
 	prevBlock, prevDyn, prevSlot := m.curBlock, m.curDyn, m.curSlot
-	prevStack, prevRoots, prevStyle := m.elemStack, m.rootNodes, m.rootStyle
+	prevElemBase, prevRootBase, prevStyle := m.elemBase, m.rootBase, m.rootStyle
+	curElemBase, curRootBase := len(m.elemStack), len(m.rootNodes)
 	m.curBlock = &dyn.BlockHead
 	m.curDyn = dyn
 	m.curSlot = compSlot
-	m.elemStack = nil
-	m.rootNodes = nil
+	m.elemBase = curElemBase
+	m.rootBase = curRootBase
 	m.rootStyle = rootStyleInfo{}
 
-	ctx := &Ctx{block: &dyn.BlockHead}
+	ctx := Ctx{block: &dyn.BlockHead}
 	var body View
 	runConstructorScope(&dyn.BlockHead, func() {
 		if initFn != nil {
-			initFn(ctx)
+			initFn(&ctx)
 		}
 		if buildFn != nil {
-			body = buildFn(ctx)
+			body = buildFn(&ctx)
 		}
 	})
 	if body != nil {
@@ -179,13 +263,19 @@ func (m *Assembler) MountDynamic(meta CompMeta, externalMods Mods, initFn func(*
 	}
 	dyn.fireOnMount()
 
+	if len(m.elemStack) > curElemBase {
+		clear(m.elemStack[curElemBase:])
+		m.elemStack = m.elemStack[:curElemBase]
+	}
+	m.rootNodes = m.rootNodes[:curRootBase]
 	m.curBlock, m.curDyn, m.curSlot = prevBlock, prevDyn, prevSlot
-	m.elemStack, m.rootNodes, m.rootStyle = prevStack, prevRoots, prevStyle
+	m.elemBase, m.rootBase, m.rootStyle = prevElemBase, prevRootBase, prevStyle
 }
 
 // ElemBegin creates a host widget, attaches it to the active virtual Slot, and
 // pushes it onto the element cursor stack so child elements mount inside it.
 func (m *Assembler) ElemBegin(w WidgetDesc) NodeID {
+	m.ensureScratchSlices()
 	id := m.tree.host.CreateNode(w)
 	if m.curDyn != nil {
 		m.curDyn.recordNode(id)
@@ -195,7 +285,7 @@ func (m *Assembler) ElemBegin(w WidgetDesc) NodeID {
 	leafSlot := m.curSlot.newChildSlot()
 	leafSlot.attachNode(m.tree.host, id)
 
-	if len(m.elemStack) == 0 {
+	if len(m.elemStack) == m.elemBase {
 		m.rootNodes = append(m.rootNodes, id)
 	}
 
@@ -217,10 +307,11 @@ func (m *Assembler) ElemBegin(w WidgetDesc) NodeID {
 // ElemEnd pops the current widget from the element cursor stack.
 func (m *Assembler) ElemEnd() {
 	n := len(m.elemStack)
-	if n == 0 {
+	if n <= m.elemBase {
 		panic("gx/runtime: unbalanced ElemEnd")
 	}
 	top := m.elemStack[n-1]
+	m.elemStack[n-1] = elemCursor{}
 	m.elemStack = m.elemStack[:n-1]
 	m.curSlot = top.savedSlot
 }
@@ -228,7 +319,7 @@ func (m *Assembler) ElemEnd() {
 // SubSlotBegin switches child insertion of the current open container element to subSlot.
 func (m *Assembler) SubSlotBegin(subSlot SubSlotID) *Slot {
 	n := len(m.elemStack)
-	if n == 0 {
+	if n <= m.elemBase {
 		panic("gx/runtime: SubSlotBegin outside open element")
 	}
 	cur := &m.elemStack[n-1]

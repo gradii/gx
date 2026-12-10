@@ -25,7 +25,7 @@ func TestGapAPortalInheritsParentEffectiveHiddenAndPreShowWatchSync(t *testing.T
 
 	view := runtime.ViewFunc(func(m *runtime.Assembler) {
 		m.MountDynamic(
-			runtime.CompMeta{Kind: "Comp", Name: "TabPanel"},
+			&runtime.TView{Kind: "Comp", Name: "TabPanel"},
 			runtime.Mods{Hidden: runtime.S[bool](tabHiddenSig), TestID: "tab-panel"},
 			nil,
 			func(_ *runtime.Ctx) runtime.View {
@@ -206,7 +206,7 @@ func TestGapBRepeaterAndForScopeLeaveHoldMixedDeleteAppendReorder(t *testing.T) 
 						// Wrap each row in a DynamicBlock component to verify collectTopRealNodes
 						// discovers real host nodes inside child component slots for Enter/Leave!
 						return runtime.ViewFunc(func(m *runtime.Assembler) {
-							m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "AnimatedRow"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
+							m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "AnimatedRow"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
 								return runtime.ViewFunc(func(m *runtime.Assembler) {
 									id := m.ElemBegin(schema.Label)
 									runtime.BindProp(m, id, schema.PropText, runtime.Fn(func() string {
@@ -232,7 +232,7 @@ func TestGapBRepeaterAndForScopeLeaveHoldMixedDeleteAppendReorder(t *testing.T) 
 						keys[i] = v
 					}
 					runtime.SyncFor(&scope, list, keys, func(m *runtime.Assembler, row *runtime.ForRow) {
-						m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "AOTAnimatedRow"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
+						m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "AOTAnimatedRow"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
 							return runtime.ViewFunc(func(m *runtime.Assembler) {
 								id := m.ElemBegin(schema.Label)
 								runtime.BindProp(m, id, schema.PropText, runtime.Fn(func() string {
@@ -441,7 +441,7 @@ func TestAngularRepeaterRandomizedFuzzAndLiveClickCapture(t *testing.T) {
 			}),
 			Row: func(row *runtime.RowCtx[Item, int]) runtime.View {
 				return runtime.ViewFunc(func(m *runtime.Assembler) {
-					m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "ItemRow"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
+					m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "ItemRow"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
 						return runtime.ViewFunc(func(m *runtime.Assembler) {
 							btn := m.ElemBegin(schema.Button)
 							m.Host().SetTestID(btn, fmt.Sprintf("item-%d", row.Key()))

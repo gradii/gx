@@ -59,7 +59,7 @@ func MountRepeater[T any, K comparable](m *Assembler, cfg RepeaterConfig[T, K]) 
 	}
 	dirSlot := m.curSlot.newChildSlot()
 	dirHead := &BlockHead{}
-	dirHead.init(CompMeta{Kind: "For"}, m.tree, m.curBlock, dirSlot, anim.TransitionSpec{})
+	dirHead.init(&TViewFor, m.tree, m.curBlock, dirSlot, anim.TransitionSpec{})
 
 	var emptyMount func(*Assembler)
 	if cfg.Empty != nil {

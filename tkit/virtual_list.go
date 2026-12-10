@@ -43,8 +43,14 @@ type virtualSlot[T any] struct {
 	rowRef      runtime.Ref[runtime.ControlHandle]
 }
 
+var (
+	_tviewTVirtualList  = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TVirtualList", File: "virtual_list.go"}
+	_tviewVirtualSlot   = runtime.TView{Type: runtime.TViewEmbedded, Kind: "VirtualSlot"}
+	_tviewVirtualCanvas = runtime.TView{Type: runtime.TViewEmbedded, Kind: "VirtualCanvas"}
+)
+
 func (vl TVirtualList[T]) Mount(m *runtime.Assembler) {
-	ui.MountComp(m, "TVirtualList", vl.Mods, nil, vl.build)
+	ui.MountComp(m, &_tviewTVirtualList, vl.Mods, nil, vl.build)
 }
 
 func (vl TVirtualList[T]) build(c *runtime.Ctx) runtime.View {
@@ -208,7 +214,7 @@ func positionedSlotView(
 ) runtime.View {
 	return runtime.ViewFunc(func(m *runtime.Assembler) {
 		var b runtime.BlockHead
-		_, fin := m.InitAOTBlock(&b, runtime.CompMeta{Kind: "VirtualSlot"}, nil)
+		m.EnterAOTSub(&b, &_tviewVirtualSlot)
 		id := m.ElemBegin(schema.Control)
 		m.BindControlRef(ref, id)
 		if measureOnResize && reportH != nil {
@@ -254,14 +260,14 @@ func positionedSlotView(
 			}
 			init = true
 		})
-		fin()
+		m.LeaveAOT()
 	})
 }
 
 func dynamicHeightCanvas(totalH *signals.Signal[float32], children ...runtime.View) runtime.View {
 	return runtime.ViewFunc(func(m *runtime.Assembler) {
 		var b runtime.BlockHead
-		_, fin := m.InitAOTBlock(&b, runtime.CompMeta{Kind: "VirtualCanvas"}, nil)
+		m.EnterAOTSub(&b, &_tviewVirtualCanvas)
 		id := m.ElemBegin(schema.Control)
 		m.Host().SetTestID(id, "tvirtuallist-canvas")
 		for _, ch := range children {
@@ -286,6 +292,6 @@ func dynamicHeightCanvas(totalH *signals.Signal[float32], children ...runtime.Vi
 				})
 			}
 		})
-		fin()
+		m.LeaveAOT()
 	})
 }

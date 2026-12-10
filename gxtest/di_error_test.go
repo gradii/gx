@@ -35,7 +35,7 @@ func TestHierarchicalDIThroughPortalAndSkipSelf(t *testing.T) {
 	)
 
 	view := runtime.ViewFunc(func(m *runtime.Assembler) {
-		m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "Page"}, runtime.Mods{}, func(c *runtime.Ctx) {
+		m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "Page"}, runtime.Mods{}, func(c *runtime.Ctx) {
 			svcToken.ProvideFactory(c, func(_ *runtime.Ctx) *mockService {
 				createdSvc = &mockService{name: "lazy-singleton"}
 				return createdSvc
@@ -48,7 +48,7 @@ func TestHierarchicalDIThroughPortalAndSkipSelf(t *testing.T) {
 			return runtime.ViewFunc(func(m *runtime.Assembler) {
 				// Mount inside a Portal (physically under OverlayRoot, logically tethered to Page!).
 				m.MountPortal("modal", runtime.ViewFunc(func(m *runtime.Assembler) {
-					m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "SubMenuDialog"}, runtime.Mods{}, func(c *runtime.Ctx) {
+					m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "SubMenuDialog"}, runtime.Mods{}, func(c *runtime.Ctx) {
 						menuToken.Provide(c, "SubMenu")
 						if p, ok := menuToken.TryInjectSkipSelf(c); ok {
 							innerParentMenu = p
@@ -108,7 +108,7 @@ func TestDIProvideScopeSubtreeOverrideAndExactDestroyCount(t *testing.T) {
 		m.ElemBegin(schema.VBox)
 		{
 			// Sibling outside ProvideScope -> must resolve root Env binding.
-			m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "OutsideReader"}, runtime.Mods{}, func(c *runtime.Ctx) {
+			m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "OutsideReader"}, runtime.Mods{}, func(c *runtime.Ctx) {
 				gotOutside = svcToken.Inject(c)
 			}, func(_ *runtime.Ctx) runtime.View {
 				return runtime.ViewFunc(func(m *runtime.Assembler) {
@@ -131,12 +131,12 @@ func TestDIProvideScopeSubtreeOverrideAndExactDestroyCount(t *testing.T) {
 						},
 						runtime.Fragment(
 							runtime.ViewFunc(func(m *runtime.Assembler) {
-								m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "ScopedChildA"}, runtime.Mods{}, func(c *runtime.Ctx) {
+								m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "ScopedChildA"}, runtime.Mods{}, func(c *runtime.Ctx) {
 									gotInsideA = svcToken.Inject(c)
 								}, nil)
 							}),
 							runtime.ViewFunc(func(m *runtime.Assembler) {
-								m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "ScopedChildB"}, runtime.Mods{}, func(c *runtime.Ctx) {
+								m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "ScopedChildB"}, runtime.Mods{}, func(c *runtime.Ctx) {
 									gotInsideB = svcToken.Inject(c)
 								}, nil)
 							}),
@@ -304,7 +304,7 @@ func TestErrorBoundaryInitialMountWatchAndPortalFaultZeroLeakAndReset(t *testing
 		app := MountWithRuntime(srt, runtime.ViewFunc(func(m *runtime.Assembler) {
 			m.MountErrorBoundary(
 				runtime.ViewFunc(func(m *runtime.Assembler) {
-					m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "PopoverOwner"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
+					m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "PopoverOwner"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
 						return runtime.ViewFunc(func(m *runtime.Assembler) {
 							m.MountPortal("popover", runtime.ViewFunc(func(m *runtime.Assembler) {
 								pid := m.ElemBegin(schema.Panel)
@@ -394,7 +394,7 @@ func TestTwoPhaseLeaveHoldTransitionAndErrorBoundary(t *testing.T) {
 			// Child 1: ErrorBoundary isolating a crash-prone widget
 			m.MountErrorBoundary(
 				runtime.ViewFunc(func(m *runtime.Assembler) {
-					m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "Risky"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
+					m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "Risky"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
 						return runtime.ViewFunc(func(m *runtime.Assembler) {
 							lid := m.ElemBegin(schema.Label)
 							runtime.BindProp(m, lid, schema.PropText, runtime.Fn(func() string {

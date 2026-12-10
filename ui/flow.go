@@ -6,15 +6,15 @@ import (
 	"github.com/gradii/gx/style"
 )
 
-// MountComp mounts a Pure-Go component struct inside a DynamicBlock frame.
-func MountComp(m *runtime.Assembler, name string, mods runtime.Mods, initFn func(*runtime.Ctx), buildFn func(*runtime.Ctx) runtime.View) {
-	m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: name}, mods, initFn, buildFn)
+// MountComp mounts a Pure-Go component struct inside a DynamicBlock frame using a static *runtime.TView.
+func MountComp(m *runtime.Assembler, tview *runtime.TView, mods runtime.Mods, initFn func(*runtime.Ctx), buildFn func(*runtime.Ctx) runtime.View) {
+	m.MountDynamic(tview, mods, initFn, buildFn)
 }
 
 // CompView is a Pure-Go SolidJS-style functional component blueprint whose setup
 // function executes once upon mounting as the component's DI & reactive constructor.
 type CompView struct {
-	name  string
+	tview *runtime.TView
 	mods  runtime.Mods
 	setup func(c *runtime.Ctx) runtime.View
 }
@@ -23,7 +23,13 @@ type CompView struct {
 // mounted into the tree (with full DI Provide/Inject access); as soon as setup(c)
 // returns its View blueprint, c's DI constructor window closes before child views mount.
 func Comp(name string, setup func(c *runtime.Ctx) runtime.View) CompView {
-	return CompView{name: name, setup: setup}
+	var tv *runtime.TView
+	if name == "" {
+		tv = &runtime.TViewDynamicComp
+	} else {
+		tv = &runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: name}
+	}
+	return CompView{tview: tv, setup: setup}
 }
 
 func (cv CompView) WithMods(mods runtime.Mods) CompView {
@@ -42,7 +48,7 @@ func (cv CompView) BindHidden(in runtime.In[bool]) CompView { cv.mods.Hidden = i
 func (cv CompView) Tooltip(tip string) CompView             { cv.mods.Tooltip = runtime.V(tip); return cv }
 
 func (cv CompView) Mount(m *runtime.Assembler) {
-	m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: cv.name}, cv.mods, nil, cv.setup)
+	m.MountDynamic(cv.tview, cv.mods, nil, cv.setup)
 }
 
 // --- Declarative Control-Flow Views (Option A Pure Go) ---

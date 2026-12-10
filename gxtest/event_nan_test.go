@@ -224,7 +224,7 @@ func TestEqFloat64NaNShortCircuitsRedundantHostWrites(t *testing.T) {
 	totalSig := srt.NewSignal(0.0)
 
 	rootRef := runtime.MountRoot(srt, host, host.RootID(), runtime.ViewFunc(func(m *runtime.Assembler) {
-		m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "TankCard"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
+		m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "TankCard"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
 			return runtime.ViewFunc(func(m *runtime.Assembler) {
 				lbl := m.ElemBegin(schema.Label)
 				runtime.BindProp(m, lbl, schema.PropText, runtime.Fn(func() string {
@@ -271,13 +271,13 @@ func TestEqFloat64NaNShortCircuitsRedundantHostWrites(t *testing.T) {
 // watches so a child unmounting/mutating siblings during unhide never skips trailing siblings.
 func TestUnhideSiblingUnmountDoesNotSkipTrailingSiblings(t *testing.T) {
 	srt := signals.NewRuntime()
-	hiddenSig := srt.NewSignal(true)
+	hiddenSig := srt.NewSignal(false)
 	showMiddleSig := srt.NewSignal(true)
 	labelTextSig := srt.NewSignal("v1")
 
 	app := MountWithRuntime(srt, runtime.ViewFunc(func(m *runtime.Assembler) {
 		m.MountDynamic(
-			runtime.CompMeta{Kind: "Comp", Name: "TabPane"},
+			&runtime.TView{Kind: "Comp", Name: "TabPane"},
 			runtime.Mods{Hidden: runtime.S[bool](hiddenSig)},
 			nil,
 			func(_ *runtime.Ctx) runtime.View {
@@ -300,7 +300,7 @@ func TestUnhideSiblingUnmountDoesNotSkipTrailingSiblings(t *testing.T) {
 					}}, nil, anim.Transition{})
 
 					// Sibling C (trailing child block that MUST still unhide and flush!)
-					m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "TrailingChild"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
+					m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "TrailingChild"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
 						return runtime.ViewFunc(func(m *runtime.Assembler) {
 							c := m.ElemBegin(schema.Label)
 							m.Host().SetTestID(c, "sib-c")
@@ -315,7 +315,9 @@ func TestUnhideSiblingUnmountDoesNotSkipTrailingSiblings(t *testing.T) {
 	}))
 	defer app.Destroy()
 
-	// Mutate both signals while TabPane is hidden, then unhide!
+	// Hide TabPane while sib-b is mounted, mutate both signals while hidden, then unhide!
+	hiddenSig.Set(true)
+	app.Flush()
 	showMiddleSig.Set(false)
 	labelTextSig.Set("v2-synced")
 	app.Flush()

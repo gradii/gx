@@ -41,6 +41,7 @@ type Tree struct {
 	defaultOverlay NodeID
 	buckets        [][]*BlockHead
 	leavingSlots   []*Slot
+	asm            Assembler
 	treeDebugState
 	maxQueuedDepth int
 	maxFlushIters  int
@@ -369,20 +370,17 @@ func MountRoot(srt *signals.Runtime, host Host, hostParent NodeID, rootView View
 	}
 	rootSlot := newRootSlot(hostParent, SubSlotDefault)
 	rootHead := &BlockHead{}
-	rootHead.init(CompMeta{Kind: "Root", Name: "Root"}, tree, nil, rootSlot, anim.TransitionSpec{})
+	rootHead.init(&TViewRootBlock, tree, nil, rootSlot, anim.TransitionSpec{})
 	tree.root = rootHead
 	if tree.env != nil {
 		tree.env.populate(rootHead.ensureProviders())
 	}
 
-	asm := &Assembler{
-		tree:     tree,
-		curBlock: rootHead,
-		curSlot:  rootSlot,
-	}
 	srt.Batch(func() {
 		srt.UntrackDo(func() {
 			if rootView != nil {
+				asm, saved := tree.enterSubtree(rootHead, rootSlot)
+				defer tree.leaveSubtree(saved)
 				rootView.Mount(asm)
 			}
 		})

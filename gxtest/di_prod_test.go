@@ -6,21 +6,32 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/gradii/gx/runtime"
 )
 
-func TestProdDIZeroAllocLookupsAndCyclePanic(t *testing.T) {
+func TestProdDIZeroAllocLookupsCyclePanicAnd104ByteBlockHead(t *testing.T) {
+	if unsafe.Sizeof(uintptr(0)) == 8 {
+		if got := unsafe.Sizeof(runtime.BlockHead{}); got != 104 {
+			t.Fatalf("expected production 64-bit BlockHead == 104 bytes (0 debugLabel overhead), got %d", got)
+		}
+	}
+
 	cfgToken := runtime.NewToken[string]("prod.Config")
 	var capturedCtx *runtime.Ctx
 	var capturedInj runtime.Injector
 
+	parentTView := runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "Parent"}
+	leafTView := runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "Leaf"}
+	cycleTView := runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "CycleHost"}
+
 	app := Mount(runtime.ViewFunc(func(m *runtime.Assembler) {
-		m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "Parent"}, runtime.Mods{}, func(c *runtime.Ctx) {
+		m.MountDynamic(&parentTView, runtime.Mods{}, func(c *runtime.Ctx) {
 			cfgToken.Provide(c, "fast-prod")
 		}, func(_ *runtime.Ctx) runtime.View {
 			return runtime.ViewFunc(func(m *runtime.Assembler) {
-				m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "Leaf"}, runtime.Mods{}, func(c *runtime.Ctx) {
+				m.MountDynamic(&leafTView, runtime.Mods{}, func(c *runtime.Ctx) {
 					capturedCtx = c
 					capturedInj = c.Injector()
 				}, nil)
@@ -53,7 +64,7 @@ func TestProdDIZeroAllocLookupsAndCyclePanic(t *testing.T) {
 			}
 		}()
 		Mount(runtime.ViewFunc(func(m *runtime.Assembler) {
-			m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "CycleHost"}, runtime.Mods{}, func(c *runtime.Ctx) {
+			m.MountDynamic(&cycleTView, runtime.Mods{}, func(c *runtime.Ctx) {
 				tokA.ProvideFactory(c, func(fc *runtime.Ctx) int { return tokB.Inject(fc) })
 				tokB.ProvideFactory(c, func(fc *runtime.Ctx) int { return tokA.Inject(fc) })
 				_ = tokA.Inject(c)

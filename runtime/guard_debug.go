@@ -2,9 +2,15 @@
 
 package runtime
 
+import "fmt"
+
 type treeDebugState struct {
 	diStack      []string
 	diOriginPath string
+}
+
+type blockDebugState struct {
+	debugLabel string
 }
 
 func (b *BlockHead) canProvide() bool { return (b.flags & flagCanProvide) != 0 }
@@ -27,4 +33,36 @@ func openProvideScope(head *BlockHead) {
 
 func closeProvideScope(head *BlockHead) {
 	head.flags &^= flagCanProvide | flagCanInject
+}
+
+func formatDebugSignalName(c *Ctx, suffix string) string {
+	if c == nil || c.block == nil {
+		return suffix
+	}
+	return c.Path() + "." + suffix
+}
+
+func setBlockDebugName(b *BlockHead, name string) {
+	if b != nil {
+		b.debugLabel = name
+	}
+}
+
+func setBlockDebugKey[K any](b *BlockHead, key K) {
+	if b != nil {
+		b.debugLabel = fmt.Sprint(key)
+	}
+}
+
+func setBlockDebugIndex(b *BlockHead, idx int) {
+	if b != nil {
+		b.debugLabel = fmt.Sprintf("#%d", idx)
+	}
+}
+
+func (b *BlockHead) formatBlockLabel(includeRootKind bool) string {
+	if b.debugLabel != "" && b.tview != nil && b.tview.Kind != "" && b.tview.Kind != "Comp" {
+		return b.tview.Kind + ":" + b.debugLabel
+	}
+	return b.tview.label(includeRootKind)
 }

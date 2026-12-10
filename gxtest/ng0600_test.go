@@ -102,7 +102,7 @@ func TestNG0600TemplateAndStructuralDirectivesForbidSignalWrites(t *testing.T) {
 	expectWritePanic(t, "CompHiddenExpr", func(_ *signals.Runtime, victim *signals.Signal[int]) runtime.View {
 		return runtime.ViewFunc(func(m *runtime.Assembler) {
 			m.MountDynamic(
-				runtime.CompMeta{Kind: "Comp", Name: "BadHidden"},
+				&runtime.TView{Kind: "Comp", Name: "BadHidden"},
 				runtime.Mods{Hidden: runtime.Fn(func() bool {
 					victim.Set(5)
 					return false
@@ -121,7 +121,7 @@ func TestNG0600TemplateAndStructuralDirectivesForbidSignalWrites(t *testing.T) {
 	expectWritePanic(t, "AOTWatchBlockWithChildLiveProp", func(_ *signals.Runtime, victim *signals.Signal[int]) runtime.View {
 		return runtime.ViewFunc(func(m *runtime.Assembler) {
 			var head runtime.BlockHead
-			_, finish := m.InitAOTBlock(&head, runtime.CompMeta{Kind: "Comp", Name: "ParentWithChildProp"}, nil)
+			m.EnterAOT(&head, &runtime.TView{Kind: "Comp", Name: "ParentWithChildProp"}, runtime.Mods{}, nil)
 			childProp := runtime.NewLiveProp(m, "init")
 			lbl := m.ElemBegin(schema.Label)
 			runtime.BindProp(m, lbl, schema.PropText, runtime.S(childProp))
@@ -132,7 +132,7 @@ func TestNG0600TemplateAndStructuralDirectivesForbidSignalWrites(t *testing.T) {
 					childProp.Set("updated")
 				})
 			})
-			finish()
+			m.LeaveAOT()
 		})
 	})
 }

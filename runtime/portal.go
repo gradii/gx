@@ -19,14 +19,13 @@ func (m *Assembler) MountPortal(layer string, child View, trans anim.Transition)
 	portalAnchor.children = append(portalAnchor.children, physSlot)
 
 	pHead := &BlockHead{}
-	pHead.init(CompMeta{Kind: "Portal", Name: layer}, m.tree, m.curBlock, physSlot, trans.Leave)
+	pHead.init(portalTView(layer), m.tree, m.curBlock, physSlot, trans.Leave)
 
-	subAsm := &Assembler{
-		tree:     m.tree,
-		curBlock: pHead,
-		curSlot:  physSlot,
-	}
-	child.Mount(subAsm)
+	func() {
+		subAsm, saved := m.tree.enterSubtree(pHead, physSlot)
+		defer m.tree.leaveSubtree(saved)
+		child.Mount(subAsm)
+	}()
 	if !trans.Enter.IsZero() {
 		var buf [4]NodeID
 		for _, id := range physSlot.collectTopRealNodes(buf[:0]) {

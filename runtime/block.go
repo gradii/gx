@@ -19,20 +19,21 @@ const (
 	flagCanInject
 	flagDestroyed
 	flagSingleRootChecked
+	flagExtModsApplied
+	flagHiddenApplied
 )
 
-// CompMeta carries static component/directive identification and optional .gx:line location.
-type CompMeta struct {
-	Kind string // "Comp", "When", "Switch", "For", "Row", "Key", "Portal", "ErrorBoundary"
-	Name string
-	File string
-	Line int
+type blockHooks struct {
+	onMount []func()
+	onShow  []func()
+	onHide  []func()
 }
 
-// BlockHead is the universal scheduling, DI, visibility-suspension, and lifecycle
-// header embedded in both AOT-generated .gx block structs and pure-Go DynamicBlocks.
+// BlockHead is the universal 104-byte (64-bit) scheduling, DI, visibility-suspension,
+// and lifecycle header embedded in both AOT-generated .gx block structs and pure-Go
+// DynamicBlocks (modeled on Angular LView header + shared static *TView descriptor).
 type BlockHead struct {
-	meta        CompMeta
+	tview       *TView
 	tree        *Tree
 	parent      *BlockHead
 	firstChild  *BlockHead
@@ -42,17 +43,19 @@ type BlockHead struct {
 	watch       *signals.Watch
 	providers   *diFrame
 	errBoundary *errorBoundaryState
-	onMount     []func()
-	onShow      []func()
-	onHide      []func()
+	hooks       *blockHooks
+	blockDebugState
 	depth       uint16
 	flags       blockFlags
-	ownedNodes  int
-	updateCount int
+	ownedNodes  uint32
+	updateCount uint32
 }
 
-func (b *BlockHead) init(meta CompMeta, tree *Tree, parent *BlockHead, slot *Slot, leaveSpec anim.TransitionSpec) {
-	b.meta = meta
+func (b *BlockHead) init(tview *TView, tree *Tree, parent *BlockHead, slot *Slot, leaveSpec anim.TransitionSpec) {
+	if tview == nil {
+		tview = &TViewDynamicComp
+	}
+	b.tview = tview
 	b.tree = tree
 	b.parent = parent
 	b.slot = slot
@@ -117,11 +120,12 @@ func (b *BlockHead) unlinkChild(target *BlockHead) {
 	}
 }
 
+func (b *BlockHead) TView() *TView          { return b.tview }
 func (b *BlockHead) IsHidden() bool         { return (b.flags & flagSelfHidden) != 0 }
 func (b *BlockHead) IsSuspended() bool      { return (b.flags & flagEffHidden) != 0 }
 func (b *BlockHead) IsDirtySuspended() bool { return (b.flags & flagDirtyWhileHidden) != 0 }
-func (b *BlockHead) UpdateCount() int       { return b.updateCount }
-func (b *BlockHead) OwnedNodes() int        { return b.ownedNodes }
+func (b *BlockHead) UpdateCount() int       { return int(b.updateCount) }
+func (b *BlockHead) OwnedNodes() int        { return int(b.ownedNodes) }
 
 func (b *BlockHead) ensureProviders() *diFrame {
 	if b.providers == nil {
@@ -130,12 +134,19 @@ func (b *BlockHead) ensureProviders() *diFrame {
 	return b.providers
 }
 
+func (b *BlockHead) ensureHooks() *blockHooks {
+	if b.hooks == nil {
+		b.hooks = &blockHooks{}
+	}
+	return b.hooks
+}
+
 func (b *BlockHead) fireOnMount() {
-	if len(b.onMount) == 0 || (b.flags&flagDestroyed) != 0 {
+	if b.hooks == nil || len(b.hooks.onMount) == 0 || (b.flags&flagDestroyed) != 0 {
 		return
 	}
-	hooks := b.onMount
-	b.onMount = nil
+	hooks := b.hooks.onMount
+	b.hooks.onMount = nil
 	for _, fn := range hooks {
 		if (b.flags & flagDestroyed) != 0 {
 			return
@@ -145,15 +156,10 @@ func (b *BlockHead) fireOnMount() {
 }
 
 func (b *BlockHead) Path() string {
-	var parts []string
+	var buf [16]string
+	parts := buf[:0]
 	for cur := b; cur != nil; cur = cur.parent {
-		label := cur.meta.Name
-		if label == "" {
-			label = cur.meta.Kind
-		} else if cur.meta.Kind != "" && cur.meta.Kind != "Comp" && cur.meta.Kind != "Root" {
-			label = cur.meta.Kind + ":" + label
-		}
-		if label != "" {
+		if label := cur.formatBlockLabel(false); label != "" {
 			parts = append(parts, label)
 		}
 	}
@@ -221,13 +227,15 @@ func (b *BlockHead) applyEffectiveHidden(nextEff bool, toggleOwnSlot bool) {
 				b.slot.setSubtreeVisible(b.tree.host, !nextEff)
 			}
 		}
-		if nextEff {
-			for _, fn := range b.onHide {
-				b.tree.rt.UntrackDo(fn)
-			}
-		} else {
-			for _, fn := range b.onShow {
-				b.tree.rt.UntrackDo(fn)
+		if b.hooks != nil {
+			if nextEff {
+				for _, fn := range b.hooks.onHide {
+					b.tree.rt.UntrackDo(fn)
+				}
+			} else {
+				for _, fn := range b.hooks.onShow {
+					b.tree.rt.UntrackDo(fn)
+				}
 			}
 		}
 		return
@@ -271,12 +279,7 @@ func (b *BlockHead) dump(sb *strings.Builder, prefix string, isLast, isRoot bool
 	if (b.flags & flagEffHidden) != 0 {
 		state = "SUSPENDED"
 	}
-	label := b.meta.Name
-	if label == "" {
-		label = b.meta.Kind
-	} else if b.meta.Kind != "" && b.meta.Kind != "Comp" {
-		label = b.meta.Kind + ":" + label
-	}
+	label := b.formatBlockLabel(true)
 	fmt.Fprintf(sb, "%s%s[%s] (depth=%d, %s, %s, nodes=%d, dirtySuspended=%v, updates=%d)\n",
 		prefix, connector, label, b.depth, vis, state, b.ownedNodes, b.IsDirtySuspended(), b.updateCount)
 
@@ -290,8 +293,8 @@ func (b *BlockHead) dump(sb *strings.Builder, prefix string, isLast, isRoot bool
 }
 
 // DynamicBlock is the general-purpose block backing hand-written pure-Go components
-// (Option A). It embeds the exact same BlockHead as AOT-compiled .gx blocks and
-// coalesces all dynamic properties of the component into 1 single CreateWatch.
+// (Option A). It embeds the exact same 104-byte BlockHead as AOT-compiled .gx blocks
+// and coalesces all dynamic properties of the component into 1 single CreateWatch.
 type DynamicBlock struct {
 	BlockHead
 	nodes    [8]NodeID
@@ -300,7 +303,7 @@ type DynamicBlock struct {
 }
 
 func (d *DynamicBlock) recordNode(id NodeID) {
-	idx := d.ownedNodes
+	idx := int(d.ownedNodes)
 	d.ownedNodes++
 	if idx < len(d.nodes) {
 		d.nodes[idx] = id

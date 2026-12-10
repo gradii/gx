@@ -30,7 +30,7 @@ func TestDILazyServiceFactoryDeferredNestedInject(t *testing.T) {
 	)
 
 	view := runtime.ViewFunc(func(m *runtime.Assembler) {
-		m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "AppShell"}, runtime.Mods{}, func(c *runtime.Ctx) {
+		m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "AppShell"}, runtime.Mods{}, func(c *runtime.Ctx) {
 			// AppShell overrides cfgToken locally; Root's dbToken MUST still see Root's "root-prod".
 			cfgToken.Provide(c, "shell-local")
 
@@ -46,7 +46,7 @@ func TestDILazyServiceFactoryDeferredNestedInject(t *testing.T) {
 				m.MountConditional([]runtime.CondClause{{
 					Cond: runtime.S[bool](openDialog),
 					Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-						m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "DeferredModal"}, runtime.Mods{}, func(c *runtime.Ctx) {
+						m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "DeferredModal"}, runtime.Mods{}, func(c *runtime.Ctx) {
 							gotAuthName = authToken.Inject(c).name
 						}, func(_ *runtime.Ctx) runtime.View {
 							return runtime.ViewFunc(func(m *runtime.Assembler) {
@@ -106,10 +106,10 @@ func TestDINewTokenWithDefaultRootSingletonAndDestroyer(t *testing.T) {
 	var gotA, gotB, gotTree2 *mockService
 	app1 := Mount(runtime.ViewFunc(func(m *runtime.Assembler) {
 		m.ElemBegin(schema.VBox)
-		m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "ChildA"}, runtime.Mods{}, func(c *runtime.Ctx) {
+		m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "ChildA"}, runtime.Mods{}, func(c *runtime.Ctx) {
 			gotA = defaultStoreToken.Inject(c)
 		}, nil)
-		m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "ChildB"}, runtime.Mods{}, func(c *runtime.Ctx) {
+		m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "ChildB"}, runtime.Mods{}, func(c *runtime.Ctx) {
 			gotB, _ = defaultStoreToken.TryInject(c)
 		}, nil)
 		m.ElemEnd()
@@ -120,7 +120,7 @@ func TestDINewTokenWithDefaultRootSingletonAndDestroyer(t *testing.T) {
 	}
 
 	app2 := Mount(runtime.ViewFunc(func(m *runtime.Assembler) {
-		m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "OtherTreeChild"}, runtime.Mods{}, func(c *runtime.Ctx) {
+		m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "OtherTreeChild"}, runtime.Mods{}, func(c *runtime.Ctx) {
 			gotTree2 = defaultStoreToken.InjectOr(c, nil)
 		}, nil)
 	}))
@@ -156,7 +156,7 @@ func TestDIInjectorSnapshotAndOnMountAfterRefBinding(t *testing.T) {
 			Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 				var head runtime.BlockHead
 				var inputRef runtime.Ref[runtime.ControlHandle]
-				_, finish := m.InitAOTBlock(&head, runtime.CompMeta{Kind: "Comp", Name: "Form"}, func(c *runtime.Ctx) {
+				m.EnterAOT(&head, &runtime.TView{Kind: "Comp", Name: "Form"}, runtime.Mods{}, func(c *runtime.Ctx) {
 					apiToken.Provide(c, "v1/orders")
 					capturedInj = c.Injector()
 					_, refOkDuringInit = inputRef.Get()
@@ -173,7 +173,7 @@ func TestDIInjectorSnapshotAndOnMountAfterRefBinding(t *testing.T) {
 					resolvedOnClick = apiToken.Resolve(capturedInj)
 				})
 				m.ElemEnd()
-				finish()
+				m.LeaveAOT()
 			}),
 		}}, nil, anim.Transition{})
 	}))

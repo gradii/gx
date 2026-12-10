@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gradii/gx/anim"
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 )
@@ -23,7 +24,7 @@ func TestDebugDIFactoryCyclePanicsWithHierarchyPathAndChain(t *testing.T) {
 			}
 		}()
 		Mount(runtime.ViewFunc(func(m *runtime.Assembler) {
-			m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "AppShell"}, runtime.Mods{}, func(c *runtime.Ctx) {
+			m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "AppShell"}, runtime.Mods{}, func(c *runtime.Ctx) {
 				tokenA.ProvideFactory(c, func(fc *runtime.Ctx) *mockService {
 					_ = tokenB.Inject(fc)
 					return &mockService{name: "A"}
@@ -34,7 +35,7 @@ func TestDebugDIFactoryCyclePanicsWithHierarchyPathAndChain(t *testing.T) {
 				})
 			}, func(_ *runtime.Ctx) runtime.View {
 				return runtime.ViewFunc(func(m *runtime.Assembler) {
-					m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "FeatureWidget"}, runtime.Mods{}, func(c *runtime.Ctx) {
+					m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "FeatureWidget"}, runtime.Mods{}, func(c *runtime.Ctx) {
 						_ = tokenA.Inject(c)
 					}, nil)
 				})
@@ -55,7 +56,7 @@ func TestDebugDIInjectOutsideInitPanicsWithClearDiagnostic(t *testing.T) {
 	var leakedCtx *runtime.Ctx
 
 	app := Mount(runtime.ViewFunc(func(m *runtime.Assembler) {
-		m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "Toolbar"}, runtime.Mods{}, func(c *runtime.Ctx) {
+		m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "Toolbar"}, runtime.Mods{}, func(c *runtime.Ctx) {
 			cfgToken.Provide(c, "https://api.local")
 			leakedCtx = c
 		}, func(_ *runtime.Ctx) runtime.View {
@@ -99,7 +100,7 @@ func TestDebugDIAOTWindowClosesBeforeTemplateAndInitialWatch(t *testing.T) {
 		Mount(runtime.ViewFunc(func(m *runtime.Assembler) {
 			var head runtime.BlockHead
 			var leaked *runtime.Ctx
-			_, finish := m.InitAOTBlock(&head, runtime.CompMeta{Kind: "Comp", Name: "AOTComp"}, func(c *runtime.Ctx) {
+			m.EnterAOT(&head, &runtime.TView{Kind: "Comp", Name: "AOTComp"}, runtime.Mods{}, func(c *runtime.Ctx) {
 				tok.Provide(c, "ok-in-init")
 				leaked = c
 			})
@@ -109,7 +110,7 @@ func TestDebugDIAOTWindowClosesBeforeTemplateAndInitialWatch(t *testing.T) {
 				_ = tok.Inject(leaked)
 				m.Host().SetString(id, schema.PropText.ID, "unreachable")
 			})
-			finish()
+			m.LeaveAOT()
 		}))
 	}()
 
@@ -130,7 +131,7 @@ func TestDebugDILazyFactoryForbidsReverseProvide(t *testing.T) {
 			}
 		}()
 		Mount(runtime.ViewFunc(func(m *runtime.Assembler) {
-			m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "Shell"}, runtime.Mods{}, func(c *runtime.Ctx) {
+			m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "Shell"}, runtime.Mods{}, func(c *runtime.Ctx) {
 				svcToken.ProvideFactory(c, func(fc *runtime.Ctx) *mockService {
 					illegalToken.Provide(fc, "bad")
 					return &mockService{name: "svc"}
@@ -142,5 +143,35 @@ func TestDebugDILazyFactoryForbidsReverseProvide(t *testing.T) {
 
 	if !strings.Contains(panicMsg, "cannot be called inside a lazy DI service factory") {
 		t.Fatalf("expected reverse Provide inside lazy factory to panic in debug mode, got: %q", panicMsg)
+	}
+}
+
+func TestDebugDumpTreeDynamicRowAndBranchLabels(t *testing.T) {
+	app := Mount(runtime.ViewFunc(func(m *runtime.Assembler) {
+		m.ElemBegin(schema.VBox)
+		m.MountConditional([]runtime.CondClause{{
+			Cond: runtime.V(true),
+			Render: runtime.ViewFunc(func(m *runtime.Assembler) {
+				runtime.MountRepeater(m, runtime.RepeaterConfig[int, int]{
+					Items: runtime.V([]int{42}),
+					KeyFn: func(v int) int { return v },
+					Row: func(_ *runtime.RowCtx[int, int]) runtime.View {
+						return runtime.ViewFunc(func(m *runtime.Assembler) {
+							m.ElemBegin(schema.Label)
+							m.ElemEnd()
+						})
+					},
+				})
+			}),
+		}}, nil, anim.Transition{})
+		m.ElemEnd()
+	}))
+	defer app.Destroy()
+
+	dump := app.Root.DumpTree()
+	for _, want := range []string{"[When:#0]", "[Branch:#0]", "[Row:42]"} {
+		if !strings.Contains(dump, want) {
+			t.Fatalf("expected debug/race DumpTree to contain %q, got:\n%s", want, dump)
+		}
 	}
 }

@@ -440,6 +440,9 @@ func (gc *genCtx) emitComponent() (string, error) {
 		return "", err
 	}
 
+	tviewVar := "_gxTView_" + c.Name
+	fmt.Fprintf(&gc.extraDecls, "var %s = %s.TView{Type: %s.TViewComponent, Kind: \"Comp\", Name: %q, File: %q, Line: %d}\n\n",
+		tviewVar, rt, rt, c.Name, gc.file.Filename, c.Line)
 	fmt.Fprintf(&gc.extraDecls, "type %s struct {\n\t%s.BlockHead\n", blockTypeName, rt)
 	for i := 0; i < nodeCount; i++ {
 		fmt.Fprintf(&gc.extraDecls, "\tn%d %s.NodeID\n", i, rt)
@@ -463,8 +466,8 @@ func (gc *genCtx) emitComponent() (string, error) {
 
 	fmt.Fprintf(&b, "\t_b := &%s{}\n", blockInstType)
 	if c.HasState || hasDefaultModels(c.Params) {
-		fmt.Fprintf(&b, "\t_ctx, _finish := m.InitAOTBlock(&_b.BlockHead, %s.CompMeta{Kind: \"Comp\", Name: %q, File: %q, Line: %d}, func(_ctx *%s.Ctx) {\n",
-			rt, c.Name, gc.file.Filename, c.Line, rt)
+		fmt.Fprintf(&b, "\tm.EnterAOT(&_b.BlockHead, &%s, %s.Mods, func(_ctx *%s.Ctx) {\n",
+			tviewVar, recv, rt)
 		for _, p := range c.Params {
 			if p.Kind == ParamModel {
 				defVal := p.DefaultExpr
@@ -479,18 +482,16 @@ func (gc *genCtx) emitComponent() (string, error) {
 		if c.HasState {
 			fmt.Fprintf(&b, "\t\t%s.Init(_ctx)\n", recv)
 		}
-		b.WriteString("\t})\n\t_ = _ctx\n")
+		b.WriteString("\t})\n")
 	} else {
-		fmt.Fprintf(&b, "\t_, _finish := m.InitAOTBlock(&_b.BlockHead, %s.CompMeta{Kind: \"Comp\", Name: %q, File: %q, Line: %d}, nil)\n",
-			rt, c.Name, gc.file.Filename, c.Line)
+		fmt.Fprintf(&b, "\tm.EnterAOT(&_b.BlockHead, &%s, %s.Mods, nil)\n", tviewVar, recv)
 	}
 
 	b.WriteString(mountBody)
-	fmt.Fprintf(&b, "\tm.ApplyExternalMods(&_b.BlockHead, nil, %s.Mods)\n", recv)
 	if len(bindings) > 0 || len(liveProps) > 0 {
 		b.WriteString(gc.emitWatchBlock("_b", bindings, liveProps, nil))
 	}
-	b.WriteString("\t_finish()\n}\n")
+	b.WriteString("\tm.LeaveAOT()\n}\n")
 	return b.String(), nil
 }
 
@@ -554,13 +555,13 @@ func (gc *genCtx) emitSubBlockView(nodes []Node, loops []forLoopCtx) (string, er
 	var out bytes.Buffer
 	fmt.Fprintf(&out, "%s.ViewFunc(func(m *%s.Assembler) {\n", rt, rt)
 	fmt.Fprintf(&out, "\t%s := &%s{}\n", bVar, bInst)
-	fmt.Fprintf(&out, "\t_, _fin := m.InitAOTBlock(&%s.BlockHead, %s.CompMeta{Kind: \"Branch\"}, nil)\n", bVar, rt)
+	fmt.Fprintf(&out, "\tm.EnterAOTSub(&%s.BlockHead, &%s.TViewBranch)\n", bVar, rt)
 	out.WriteString(gc.emitLoopPreamble(loops))
 	out.WriteString(code)
 	if len(binds) > 0 || len(lps) > 0 {
 		out.WriteString(gc.emitWatchBlock(bVar, binds, lps, loops))
 	}
-	out.WriteString("\t_fin()\n})")
+	out.WriteString("\tm.LeaveAOT()\n})")
 	return out.String(), nil
 }
 

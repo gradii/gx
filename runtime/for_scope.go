@@ -62,7 +62,7 @@ func (s *ForScope) Init(m *Assembler, trackIndex bool, emptyFn func(*Assembler),
 	s.tree = m.tree
 	s.dirSlot = m.curSlot.newChildSlot()
 	s.dirHead = &BlockHead{}
-	s.dirHead.init(CompMeta{Kind: "For"}, m.tree, m.curBlock, s.dirSlot, anim.TransitionSpec{})
+	s.dirHead.init(&TViewFor, m.tree, m.curBlock, s.dirSlot, anim.TransitionSpec{})
 	s.trackIndex = trackIndex
 	s.emptyFn = emptyFn
 	s.trans = trans
@@ -84,10 +84,13 @@ func (s *ForScope) ClearToEmpty() {
 		}
 		eSlot := s.dirSlot.newChildSlot()
 		eh := &BlockHead{}
-		eh.init(CompMeta{Kind: "Empty"}, s.tree, s.dirHead, eSlot, s.trans.Leave)
+		eh.init(&TViewEmpty, s.tree, s.dirHead, eSlot, s.trans.Leave)
 		s.emptyHead = eh
-		subAsm := &Assembler{tree: s.tree, curBlock: eh, curSlot: eSlot}
-		s.emptyFn(subAsm)
+		func() {
+			subAsm, saved := s.tree.enterSubtree(eh, eSlot)
+			defer s.tree.leaveSubtree(saved)
+			s.emptyFn(subAsm)
+		}()
 		if (eh.flags & flagEffHidden) != 0 {
 			eSlot.setSubtreeVisible(s.tree.host, false)
 		}

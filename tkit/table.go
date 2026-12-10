@@ -44,8 +44,10 @@ var tableHeaderStyle = style.NewClass("tkit.TableHeader",
 	style.BorderToken(1, style.TokenBorderSubtle),
 )
 
+var _tviewTTable = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TTable", File: "table.go"}
+
 func (tb TTable[T]) Mount(m *runtime.Assembler) {
-	ui.MountComp(m, "TTable", tb.Mods, nil, tb.build)
+	ui.MountComp(m, &_tviewTTable, tb.Mods, nil, tb.build)
 }
 
 func (tb TTable[T]) build(c *runtime.Ctx) runtime.View {

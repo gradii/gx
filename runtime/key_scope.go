@@ -1,8 +1,6 @@
 package runtime
 
 import (
-	"fmt"
-
 	"github.com/gradii/gx/anim"
 	"github.com/gradii/signals"
 )
@@ -17,7 +15,7 @@ func MountKeyed[K comparable](
 ) {
 	dirSlot := m.curSlot.newChildSlot()
 	dirHead := &BlockHead{}
-	dirHead.init(CompMeta{Kind: "Key"}, m.tree, m.curBlock, dirSlot, anim.TransitionSpec{})
+	dirHead.init(&TViewKey, m.tree, m.curBlock, dirSlot, anim.TransitionSpec{})
 
 	var (
 		hasPrev    bool
@@ -38,7 +36,7 @@ func MountKeyed[K comparable](
 				branchHead = nil
 				old.scope.Destroy()
 			}
-			dirHead.meta.Name = fmt.Sprint(k)
+			setBlockDebugKey(dirHead, k)
 			if buildFn == nil {
 				return
 			}
@@ -48,10 +46,14 @@ func MountKeyed[K comparable](
 			}
 			bSlot := dirSlot.newChildSlot()
 			bh := &BlockHead{}
-			bh.init(CompMeta{Kind: "Keyed", Name: dirHead.meta.Name}, m.tree, dirHead, bSlot, trans.Leave)
+			bh.init(&TViewKeyed, m.tree, dirHead, bSlot, trans.Leave)
+			setBlockDebugKey(bh, k)
 			branchHead = bh
-			subAsm := &Assembler{tree: m.tree, curBlock: bh, curSlot: bSlot}
-			target.Mount(subAsm)
+			func() {
+				subAsm, saved := m.tree.enterSubtree(bh, bSlot)
+				defer m.tree.leaveSubtree(saved)
+				target.Mount(subAsm)
+			}()
 			if !trans.Enter.IsZero() {
 				var buf [4]NodeID
 				for _, id := range bSlot.collectTopRealNodes(buf[:0]) {
@@ -81,7 +83,7 @@ func (k *KeyScope) Init(m *Assembler, trans anim.Transition) {
 	k.tree = m.tree
 	k.dirSlot = m.curSlot.newChildSlot()
 	k.dirHead = &BlockHead{}
-	k.dirHead.init(CompMeta{Kind: "Key"}, m.tree, m.curBlock, k.dirSlot, anim.TransitionSpec{})
+	k.dirHead.init(&TViewKey, m.tree, m.curBlock, k.dirSlot, anim.TransitionSpec{})
 	k.trans = trans
 }
 
@@ -112,12 +114,17 @@ func SyncKey[K comparable](k *KeyScope, key K, buildFn func() View) {
 		if target == nil {
 			return
 		}
+		setBlockDebugKey(k.dirHead, key)
 		bSlot := k.dirSlot.newChildSlot()
 		bh := &BlockHead{}
-		bh.init(CompMeta{Kind: "Keyed"}, k.tree, k.dirHead, bSlot, k.trans.Leave)
+		bh.init(&TViewKeyed, k.tree, k.dirHead, bSlot, k.trans.Leave)
+		setBlockDebugKey(bh, key)
 		k.branchHead = bh
-		subAsm := &Assembler{tree: k.tree, curBlock: bh, curSlot: bSlot}
-		target.Mount(subAsm)
+		func() {
+			subAsm, saved := k.tree.enterSubtree(bh, bSlot)
+			defer k.tree.leaveSubtree(saved)
+			target.Mount(subAsm)
+		}()
 		if !k.trans.Enter.IsZero() {
 			var buf [4]NodeID
 			for _, id := range bSlot.collectTopRealNodes(buf[:0]) {

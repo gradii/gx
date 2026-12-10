@@ -19,7 +19,7 @@ type CondClause struct {
 func (m *Assembler) MountConditional(clauses []CondClause, elseView View, defaultTrans anim.Transition) {
 	dirSlot := m.curSlot.newChildSlot()
 	dirHead := &BlockHead{}
-	dirHead.init(CompMeta{Kind: "When"}, m.tree, m.curBlock, dirSlot, anim.TransitionSpec{})
+	dirHead.init(&TViewWhen, m.tree, m.curBlock, dirSlot, anim.TransitionSpec{})
 
 	var (
 		activeIdx  = -2
@@ -34,21 +34,21 @@ func (m *Assembler) MountConditional(clauses []CondClause, elseView View, defaul
 		}
 		activeIdx = matchIdx
 		if matchIdx < 0 || target == nil {
-			dirHead.meta.Name = "none"
+			setBlockDebugName(dirHead, "none")
 			return
 		}
-		dirHead.meta.Name = fmt.Sprintf("#%d", matchIdx)
+		setBlockDebugIndex(dirHead, matchIdx)
 		bSlot := dirSlot.newChildSlot()
 		bh := &BlockHead{}
-		bh.init(CompMeta{Kind: "Branch", Name: dirHead.meta.Name}, m.tree, dirHead, bSlot, trans.Leave)
+		bh.init(&TViewBranch, m.tree, dirHead, bSlot, trans.Leave)
+		setBlockDebugIndex(bh, matchIdx)
 		branchHead = bh
 
-		subAsm := &Assembler{
-			tree:     m.tree,
-			curBlock: bh,
-			curSlot:  bSlot,
-		}
-		target.Mount(subAsm)
+		func() {
+			subAsm, saved := m.tree.enterSubtree(bh, bSlot)
+			defer m.tree.leaveSubtree(saved)
+			target.Mount(subAsm)
+		}()
 		if !trans.Enter.IsZero() {
 			var buf [4]NodeID
 			for _, id := range bSlot.collectTopRealNodes(buf[:0]) {
@@ -90,12 +90,16 @@ func (m *Assembler) MountConditional(clauses []CondClause, elseView View, defaul
 type narrowedGetter[T any] struct {
 	sig   signals.ReadonlySignal[T]
 	alive *bool
-	path  string
+	block *BlockHead
 }
 
 func (n narrowedGetter[T]) Get() T {
 	if !*n.alive {
-		panic(fmt.Sprintf("gx/runtime: stale read of narrowed WhenVal input after branch unmount at %s", n.path))
+		var path string
+		if n.block != nil {
+			path = n.block.Path()
+		}
+		panic(fmt.Sprintf("gx/runtime: stale read of narrowed WhenVal input after branch unmount at %s", path))
 	}
 	return n.sig.Get()
 }
@@ -110,7 +114,7 @@ func MountWhenVal[T any](
 ) {
 	dirSlot := m.curSlot.newChildSlot()
 	dirHead := &BlockHead{}
-	dirHead.init(CompMeta{Kind: "WhenVal"}, m.tree, m.curBlock, dirSlot, anim.TransitionSpec{})
+	dirHead.init(&TViewWhenVal, m.tree, m.curBlock, dirSlot, anim.TransitionSpec{})
 
 	var (
 		state      int8 // 0=none, 1=then, 2=else
@@ -147,23 +151,25 @@ func MountWhenVal[T any](
 			m.tree.rt.UntrackDo(func() {
 				teardown()
 				state = 1
-				dirHead.meta.Name = "some"
 				if thenFn == nil {
 					return
 				}
 				bSlot := dirSlot.newChildSlot()
 				bh := &BlockHead{}
-				bh.init(CompMeta{Kind: "Branch", Name: "some"}, m.tree, dirHead, bSlot, trans.Leave)
+				bh.init(&TViewBranchSome, m.tree, dirHead, bSlot, trans.Leave)
 				branchHead = bh
 				alive := true
 				aliveFlag = &alive
 				sig := m.tree.rt.NewSignal(val)
 				valSig = sig
-				narrowed := S[T](narrowedGetter[T]{sig: sig.AsReadonly(), alive: &alive, path: bh.Path()})
+				narrowed := S[T](narrowedGetter[T]{sig: sig.AsReadonly(), alive: &alive, block: bh})
 				v := thenFn(narrowed)
 				if v != nil {
-					subAsm := &Assembler{tree: m.tree, curBlock: bh, curSlot: bSlot}
-					v.Mount(subAsm)
+					func() {
+						subAsm, saved := m.tree.enterSubtree(bh, bSlot)
+						defer m.tree.leaveSubtree(saved)
+						v.Mount(subAsm)
+					}()
 				}
 				if (bh.flags & flagEffHidden) != 0 {
 					bSlot.setSubtreeVisible(m.tree.host, false)
@@ -177,16 +183,18 @@ func MountWhenVal[T any](
 		m.tree.rt.UntrackDo(func() {
 			teardown()
 			state = 2
-			dirHead.meta.Name = "else"
 			if elseView == nil {
 				return
 			}
 			bSlot := dirSlot.newChildSlot()
 			bh := &BlockHead{}
-			bh.init(CompMeta{Kind: "Branch", Name: "else"}, m.tree, dirHead, bSlot, trans.Leave)
+			bh.init(&TViewBranchElse, m.tree, dirHead, bSlot, trans.Leave)
 			branchHead = bh
-			subAsm := &Assembler{tree: m.tree, curBlock: bh, curSlot: bSlot}
-			elseView.Mount(subAsm)
+			func() {
+				subAsm, saved := m.tree.enterSubtree(bh, bSlot)
+				defer m.tree.leaveSubtree(saved)
+				elseView.Mount(subAsm)
+			}()
 			if (bh.flags & flagEffHidden) != 0 {
 				bSlot.setSubtreeVisible(m.tree.host, false)
 			}
@@ -204,7 +212,7 @@ func MountSwitch[K comparable](
 ) {
 	dirSlot := m.curSlot.newChildSlot()
 	dirHead := &BlockHead{}
-	dirHead.init(CompMeta{Kind: "Switch"}, m.tree, m.curBlock, dirSlot, anim.TransitionSpec{})
+	dirHead.init(&TViewSwitch, m.tree, m.curBlock, dirSlot, anim.TransitionSpec{})
 
 	var (
 		hasPrev    bool
@@ -225,7 +233,7 @@ func MountSwitch[K comparable](
 				branchHead = nil
 				old.scope.Destroy()
 			}
-			dirHead.meta.Name = fmt.Sprint(k)
+			setBlockDebugKey(dirHead, k)
 			target := cases[k]
 			if target == nil {
 				target = fallback
@@ -235,10 +243,14 @@ func MountSwitch[K comparable](
 			}
 			bSlot := dirSlot.newChildSlot()
 			bh := &BlockHead{}
-			bh.init(CompMeta{Kind: "Case", Name: dirHead.meta.Name}, m.tree, dirHead, bSlot, trans.Leave)
+			bh.init(&TViewCase, m.tree, dirHead, bSlot, trans.Leave)
+			setBlockDebugKey(bh, k)
 			branchHead = bh
-			subAsm := &Assembler{tree: m.tree, curBlock: bh, curSlot: bSlot}
-			target.Mount(subAsm)
+			func() {
+				subAsm, saved := m.tree.enterSubtree(bh, bSlot)
+				defer m.tree.leaveSubtree(saved)
+				target.Mount(subAsm)
+			}()
 			if !trans.Enter.IsZero() {
 				var buf [4]NodeID
 				for _, id := range bSlot.collectTopRealNodes(buf[:0]) {

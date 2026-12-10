@@ -24,8 +24,10 @@ type StatusBadge struct {
 	Mods   runtime.Mods
 }
 
+var statusBadgeTView = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "StatusBadge"}
+
 func (p StatusBadge) Mount(m *runtime.Assembler) {
-	ui.MountComp(m, "StatusBadge", p.Mods, nil, p.Build)
+	ui.MountComp(m, &statusBadgeTView, p.Mods, nil, p.Build)
 }
 
 func (p StatusBadge) Build(_ *runtime.Ctx) runtime.View {

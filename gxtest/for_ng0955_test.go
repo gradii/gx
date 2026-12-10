@@ -45,7 +45,7 @@ func TestUnifiedForReconcilerNG0955DuplicateKeyDisambiguationAndRecovery(t *test
 		nextInstanceSeq := 0
 
 		mountRowBody := func(m *runtime.Assembler, readItem func() dupRowItem, readIdx, readCnt func() int, readLast func() bool) {
-			m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "StatefulDupRow"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
+			m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "StatefulDupRow"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
 				nextInstanceSeq++
 				instID := nextInstanceSeq // Stateful component-local identity!
 				return runtime.ViewFunc(func(m *runtime.Assembler) {

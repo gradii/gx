@@ -32,7 +32,7 @@ func TestFlushOrderUIBeforeEffectAndReactiveRefPortalAutoFocus(t *testing.T) {
 
 	app := MountWithRuntime(srt, runtime.ViewFunc(func(m *runtime.Assembler) {
 		var head runtime.BlockHead
-		_, finish := m.InitAOTBlock(&head, runtime.CompMeta{Kind: "Comp", Name: "SearchModal"}, func(c *runtime.Ctx) {
+		m.EnterAOT(&head, &runtime.TView{Kind: "Comp", Name: "SearchModal"}, runtime.Mods{}, func(c *runtime.Ctx) {
 			inputRef.Track(c)
 			c.Effect("autoFocus", func() {
 				isOpen := openSig.Get()
@@ -61,7 +61,7 @@ func TestFlushOrderUIBeforeEffectAndReactiveRefPortalAutoFocus(t *testing.T) {
 			}),
 		}}, nil, anim.Transition{})
 
-		finish()
+		m.LeaveAOT()
 	}))
 	defer app.Destroy()
 
@@ -168,7 +168,7 @@ func TestFlushCycleCircuitBreakerNG0103AndErrorBoundaryIsolation(t *testing.T) {
 			host,
 			host.RootID(),
 			runtime.ViewFunc(func(m *runtime.Assembler) {
-				m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "Oscillator"}, runtime.Mods{}, func(c *runtime.Ctx) {
+				m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "Oscillator"}, runtime.Mods{}, func(c *runtime.Ctx) {
 					c.Effect("pingPong", func() {
 						v := sigFx.Get()
 						if armed {
@@ -235,7 +235,7 @@ func TestFlushCycleCircuitBreakerNG0103AndErrorBoundaryIsolation(t *testing.T) {
 
 			m.MountErrorBoundary(
 				runtime.ViewFunc(func(m *runtime.Assembler) {
-					m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "RunawayChild"}, runtime.Mods{}, func(c *runtime.Ctx) {
+					m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "RunawayChild"}, runtime.Mods{}, func(c *runtime.Ctx) {
 						c.Effect("runawayFx", func() {
 							v := sigFx.Get()
 							if armed {

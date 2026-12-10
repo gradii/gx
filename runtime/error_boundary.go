@@ -30,23 +30,20 @@ func (eb *errorBoundaryState) mountPrimary() {
 	}
 	cSlot := eb.boundSlot.newChildSlot()
 	ch := &BlockHead{}
-	ch.init(CompMeta{Kind: "Try"}, eb.tree, eb.boundHead, cSlot, anim.TransitionSpec{})
+	ch.init(&TViewTry, eb.tree, eb.boundHead, cSlot, anim.TransitionSpec{})
 	ch.errBoundary = eb
 	eb.activeHead = ch
 
 	eb.mounting = true
+	subAsm, saved := eb.tree.enterSubtree(ch, cSlot)
 	defer func() {
+		eb.tree.leaveSubtree(saved)
 		eb.mounting = false
 		if rec := recover(); rec != nil {
 			eb.trip(rec, debug.Stack())
 		}
 	}()
 
-	subAsm := &Assembler{
-		tree:     eb.tree,
-		curBlock: ch,
-		curSlot:  cSlot,
-	}
 	eb.primary.Mount(subAsm)
 	if (ch.flags & flagEffHidden) != 0 {
 		cSlot.setSubtreeVisible(eb.tree.host, false)
@@ -77,7 +74,7 @@ func (eb *errorBoundaryState) trip(rec any, stack []byte) {
 	eb.tree.rt.UntrackDo(func() {
 		fSlot := eb.boundSlot.newChildSlot()
 		fh := &BlockHead{}
-		fh.init(CompMeta{Kind: "Fallback"}, eb.tree, eb.boundHead, fSlot, anim.TransitionSpec{})
+		fh.init(&TViewFallback, eb.tree, eb.boundHead, fSlot, anim.TransitionSpec{})
 		fh.errBoundary = eb.boundHead.errBoundary
 		eb.activeHead = fh
 
@@ -89,8 +86,11 @@ func (eb *errorBoundaryState) trip(rec any, stack []byte) {
 		}
 		fbView := eb.fallback(rec, resetFn)
 		if fbView != nil {
-			subAsm := &Assembler{tree: eb.tree, curBlock: fh, curSlot: fSlot}
-			fbView.Mount(subAsm)
+			func() {
+				subAsm, saved := eb.tree.enterSubtree(fh, fSlot)
+				defer eb.tree.leaveSubtree(saved)
+				fbView.Mount(subAsm)
+			}()
 		}
 		if (fh.flags & flagEffHidden) != 0 {
 			fSlot.setSubtreeVisible(eb.tree.host, false)
@@ -107,7 +107,7 @@ func (m *Assembler) MountErrorBoundary(
 ) {
 	bSlot := m.curSlot.newChildSlot()
 	bHead := &BlockHead{}
-	bHead.init(CompMeta{Kind: "ErrorBoundary"}, m.tree, m.curBlock, bSlot, anim.TransitionSpec{})
+	bHead.init(&TViewErrorBoundary, m.tree, m.curBlock, bSlot, anim.TransitionSpec{})
 
 	eb := &errorBoundaryState{
 		tree:      m.tree,

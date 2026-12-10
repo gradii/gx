@@ -103,7 +103,9 @@ func TestCompileGXGeneratesFlatAOTBlocksStylesAndOneTimeScaffold(t *testing.T) {
 		"_row1.Index()",
 		"_row1.Last()",
 		"runtime.NewLiveProp(m,",
-		"m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)",
+		"var _gxTView_Badge = runtime.TView{Type: runtime.TViewComponent",
+		"m.EnterAOT(&_b.BlockHead, &_gxTView_Badge, u.Mods, nil)",
+		"m.LeaveAOT()",
 	} {
 		if !strings.Contains(code, needle) {
 			t.Fatalf("generated Go code missing %q:\n%s", needle, code)
