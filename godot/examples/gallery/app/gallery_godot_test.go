@@ -146,12 +146,17 @@ func TestGalleryFullMountThemeSwitchTabsPortalVisibilityCrashRecoveryAndCleanTea
 		t.Fatal("expected TErrorBoundary reset() to remount healthy child subtree")
 	}
 
-	appRootNode := gxApp.Control().AsNode()
+	appRootObjID := Object.Instance(gxApp.Control().AsObject()).ID()
 	gxApp.Destroy()
 	if gxApp.Host().LiveNodes() != 0 {
 		t.Fatalf("leaked %d live host nodes after Gallery Destroy", gxApp.Host().LiveNodes())
 	}
-	if stage.AsNode().GetChildCount() != 0 || !appRootNode.IsQueuedForDeletion() {
-		t.Fatal("expected Gallery root detached and queued for C++ deletion")
+	if stage.AsNode().GetChildCount() != 0 {
+		t.Fatal("expected Gallery root detached from stage")
+	}
+	if inst := appRootObjID.Instance(); inst != Object.Nil {
+		if c, ok := Object.As[Control.Instance](inst); !ok || !c.AsNode().IsQueuedForDeletion() {
+			t.Fatal("expected Gallery root freed or queued for C++ deletion")
+		}
 	}
 }

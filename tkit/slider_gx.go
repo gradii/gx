@@ -8,14 +8,18 @@ import (
 	"github.com/gradii/gx/style"
 )
 
+var _gxTView_TSlider = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TSlider", File: "slider.gx", Line: 3}
+
+var _gxLayout_TSlider_0 = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}
+
 type _tSliderRootBlock struct {
 	runtime.BlockHead
 	n0    runtime.NodeID
-	init  bool
 	prev0 float64
 	prev1 float64
 	prev2 float64
 	prev3 bool
+	init  bool
 }
 
 type TSlider struct {
@@ -42,19 +46,15 @@ func (u TSlider) Mount(m *runtime.Assembler) {
 //line slider.gx:8
 	u.Disabled = u.Disabled.WithDefault(false)
 	_b := &_tSliderRootBlock{}
-	_ctx, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TSlider", File: "slider.gx", Line: 3}, func(_ctx *runtime.Ctx) {
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TSlider, u.Mods, func(_ctx *runtime.Ctx) {
 //line slider.gx:4
 		u.Value = runtime.UseModel(_ctx, u.Value, 0)
 	})
-	_ = _ctx
-	_b.n0 = m.ElemBegin(schema.HSlider)
+	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.HSlider, nil, _gxLayout_TSlider_0, u.Mods, false)
 //line slider.gx:11
 	m.BindControlRef(trackFocus(m, u.Disabled), _b.n0)
 //line slider.gx:12
 	runtime.BindModel(m, _b.n0, schema.ModelValue, u.Value)
-	m.ApplyStyleAndMods(_b.n0, schema.HSlider.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
-	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line slider.gx:13
@@ -65,15 +65,15 @@ func (u TSlider) Mount(m *runtime.Assembler) {
 		_v2 := u.Step.Get()
 //line slider.gx:16
 		_v3 := !u.Disabled.Get()
-		if !_b.init || _v0 != _b.prev0 {
+		if !_b.init || !runtime.EqFloat64(_v0, _b.prev0) {
 			_b.prev0 = _v0
 			_host.SetFloat(_b.n0, schema.PropMinValue.ID, _v0)
 		}
-		if !_b.init || _v1 != _b.prev1 {
+		if !_b.init || !runtime.EqFloat64(_v1, _b.prev1) {
 			_b.prev1 = _v1
 			_host.SetFloat(_b.n0, schema.PropMaxValue.ID, _v1)
 		}
-		if !_b.init || _v2 != _b.prev2 {
+		if !_b.init || !runtime.EqFloat64(_v2, _b.prev2) {
 			_b.prev2 = _v2
 			_host.SetFloat(_b.n0, schema.PropStep.ID, _v2)
 		}
@@ -83,5 +83,5 @@ func (u TSlider) Mount(m *runtime.Assembler) {
 		}
 		_b.init = true
 	})
-	_finish()
+	m.LeaveAOT()
 }

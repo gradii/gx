@@ -49,13 +49,15 @@ esac
 
 sync_universal() {
     if [ -n "$UNIVERSAL_LIB" ]; then
-        cp -f "$ARCH_LIB" "$UNIVERSAL_LIB"
+        rm -f "$UNIVERSAL_LIB"
+        cp "$ARCH_LIB" "$UNIVERSAL_LIB"
     fi
 }
 
 restore_gallery() {
     test_status=$?
     trap - EXIT HUP INT TERM
+    rm -f "$ARCH_LIB"
     CGO_ENABLED=1 go build -buildmode=c-shared -o "$ARCH_LIB" .
     sync_universal
     exit "$test_status"
@@ -68,6 +70,7 @@ trap 'exit 143' TERM
 run_pkg_headless() {
     pkg="$1"
     printf '=== gd-headless-test: %s ===\n' "$pkg"
+    rm -f "$ARCH_LIB"
     CGO_ENABLED=1 go test -c -buildmode=c-shared -o "$ARCH_LIB" "$pkg"
     sync_universal
     (cd "$gallery_dir/graphics" && "$GODOT_BIN" --headless -test.v)

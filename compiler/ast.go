@@ -46,6 +46,7 @@ const (
 	ParamModel
 	ParamOut
 	ParamSlot
+	ParamRawField // plain Go value field scanned from a hand-written .go component struct
 )
 
 // ParamDecl represents one declaration inside `component (...) Name(...)`.

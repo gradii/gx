@@ -345,8 +345,8 @@ func (gc *genCtx) wrapModelArg(expr string) string {
 func (gc *genCtx) isAlreadyInExpr(trimmed string) bool {
 	rt := gc.rtPkg
 	for _, pfx := range []string{
-		rt + ".V(", rt + ".S(", rt + ".Fn(", rt + ".Map(",
-		"runtime.V(", "runtime.S(", "runtime.Fn(", "runtime.Map(",
+		rt + ".V(", rt + ".S(", rt + ".Fn(", rt + ".Map(", rt + ".LazyProp(",
+		"runtime.V(", "runtime.S(", "runtime.Fn(", "runtime.Map(", "runtime.LazyProp(",
 	} {
 		if strings.HasPrefix(trimmed, pfx) {
 			return true

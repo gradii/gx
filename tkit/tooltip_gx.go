@@ -18,29 +18,18 @@ var _gxStyle_TTooltip_tip = style.NewClass("TTooltip.tip",
 	style.BorderToken(1, style.TokenBorderDefault),
 	style.FontSize(12))
 
-type _tTooltipSubBlock3 struct {
-	runtime.BlockHead
-}
+var _gxTView_TTooltip = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TTooltip", File: "tooltip.gx", Line: 5}
 
-type _tTooltipSubBlock4 struct {
-	runtime.BlockHead
-	n0    runtime.NodeID
-	init  bool
-	prev0 string
-}
-
-type _tTooltipSubBlock2 struct {
-	runtime.BlockHead
-	n0 runtime.NodeID
-}
+var _gxClasses_TTooltip_0 = []*style.Class{_gxStyle_TTooltip_tip}
 
 type _tTooltipSubBlock1 struct {
-	runtime.BlockHead
+	n0    runtime.NodeID
+	prev0 string
+	init  bool
 }
 
 type _tTooltipRootBlock struct {
 	runtime.BlockHead
-	n0 runtime.NodeID
 }
 
 type TTooltip struct {
@@ -63,70 +52,55 @@ func (u TTooltip) Mount(m *runtime.Assembler) {
 //line tooltip.gx:6
 	u.Text = u.Text.WithDefault("")
 	_b := &_tTooltipRootBlock{}
-	_ctx, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TTooltip", File: "tooltip.gx", Line: 5}, func(_ctx *runtime.Ctx) {
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TTooltip, u.Mods, func(_ctx *runtime.Ctx) {
 //line tooltip.gx:7
 		u.Open = runtime.UseModel(_ctx, u.Open, false)
 		u.Init(_ctx)
 	})
-	_ = _ctx
-	_b.n0 = m.ElemBegin(schema.HBox)
+	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.HBox, nil, style.LayoutSpec{}, u.Mods, false)
 //line tooltip.gx:24
-	m.BindControlRef(&u.triggerRef, _b.n0)
-	runtime.OnAction(m, _b.n0, schema.EvPointerEnter, func() {
-
+	m.BindControlRef(&u.triggerRef, _n0)
+	runtime.OnAction(m, _n0, schema.EvPointerEnter, func() {
 //line tooltip.gx:24
 		u.setHovered(true)
 	})
-	runtime.OnAction(m, _b.n0, schema.EvPointerExit, func() {
-
+	runtime.OnAction(m, _n0, schema.EvPointerExit, func() {
 //line tooltip.gx:24
 		u.setHovered(false)
 	})
 	m.Project(u.Children)
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-
 //line tooltip.gx:26
 			return u.shouldShow()
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-			_sb1 := &_tTooltipSubBlock1{}
-			_, _fin := m.InitAOTBlock(&_sb1.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
 			m.MountPortal("tooltip", runtime.ViewFunc(func(m *runtime.Assembler) {
-				_sb2 := &_tTooltipSubBlock2{}
-				_, _fin := m.InitAOTBlock(&_sb2.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-				_sb2.n0 = m.ElemBegin(schema.Panel)
+				_n0 := m.ElemBeginStyled(schema.Panel, _gxClasses_TTooltip_0, style.LayoutSpec{})
+				m.Host().SetTestID(_n0, "ttooltip-card")
 //line tooltip.gx:28
-				m.BindControlRef(&u.popupRef, _sb2.n0)
-				m.ApplyStyleAndMods(_sb2.n0, schema.Panel.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TTooltip_tip}, nil, runtime.Mods{TestID: "ttooltip-card"}, nil)
+				m.BindControlRef(&u.popupRef, _n0)
 				m.MountConditional([]runtime.CondClause{{
 					Cond: runtime.Fn(func() bool {
-
 //line tooltip.gx:29
 						return u.Content != nil
 					}),
 					Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-						_sb3 := &_tTooltipSubBlock3{}
-						_, _fin := m.InitAOTBlock(&_sb3.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
 						m.Project(u.Content)
-						_fin()
 					}),
 				}}, runtime.ViewFunc(func(m *runtime.Assembler) {
-					_sb4 := &_tTooltipSubBlock4{}
-					_, _fin := m.InitAOTBlock(&_sb4.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-					_sb4.n0 = m.ElemBegin(schema.Label)
-					m.ElemEnd()
+					_sb := &_tTooltipSubBlock1{}
+					_sb.n0 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
 					_host := m.Host()
-					m.WatchBlock(&_sb4.BlockHead, false, func() {
+					m.WatchBlock(m.CurrentBlock(), false, func() {
 //line tooltip.gx:32
 						_v0 := u.Text.Get()
-						if !_sb4.init || _v0 != _sb4.prev0 {
-							_sb4.prev0 = _v0
-							_host.SetString(_sb4.n0, schema.PropText.ID, _v0)
+						if !_sb.init || _v0 != _sb.prev0 {
+							_sb.prev0 = _v0
+							_host.SetString(_sb.n0, schema.PropText.ID, _v0)
 						}
-						_sb4.init = true
+						_sb.init = true
 					})
-					_fin()
 				}), anim.Transition{})
 //line tooltip.gx:34
 				(popupAnchor{
@@ -137,12 +111,9 @@ func (u TTooltip) Mount(m *runtime.Assembler) {
 //line tooltip.gx:34
 					Cfg: u.anchorCfg()}).Mount(m)
 				m.ElemEnd()
-				_fin()
 			}), anim.Fade(80*1_000_000))
-			_fin()
 		}),
 	}}, nil, anim.Transition{})
 	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
-	_finish()
+	m.LeaveAOT()
 }

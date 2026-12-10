@@ -31,28 +31,31 @@ var _gxStyle_TInput_clearBtn = style.NewClass("TInput.clearBtn",
 	style.BgToken(style.TokenSurfaceElevated),
 	style.FontColorToken(style.TokenTextSecondary))
 
-type _tInputSubBlock1 struct {
-	runtime.BlockHead
-	n0 runtime.NodeID
-}
+var _gxTView_TInput = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TInput", File: "input.gx", Line: 3}
 
-type _tInputSubBlock2 struct {
-	runtime.BlockHead
+var (
+	_gxLayout_TInput_0      = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}
+	_gxClasses_TInput_0     = []*style.Class{_gxStyle_TInput_field}
+	_gxCondClasses_TInput_0 = []*style.Class{_gxStyle_TInput_invalid}
+	_gxClasses_TInput_1     = []*style.Class{_gxStyle_TInput_clearBtn}
+	_gxClasses_TInput_2     = []*style.Class{_gxStyle_TInput_errText}
+)
+
+type _tInputSubBlock1 struct {
 	n0    runtime.NodeID
-	init  bool
 	prev0 string
+	init  bool
 }
 
 type _tInputRootBlock struct {
 	runtime.BlockHead
-	n0    runtime.NodeID
-	n1    runtime.NodeID
-	n2    runtime.NodeID
-	init  bool
-	prev0 string
-	prev1 bool
-	prev2 bool
-	prev3 int
+	n0         runtime.NodeID
+	prev0      string
+	prev1      bool
+	prev2      bool
+	prev3      int
+	init       bool
+	prevClass0 uint8
 }
 
 type TInput struct {
@@ -86,87 +89,73 @@ func (u TInput) Mount(m *runtime.Assembler) {
 //line input.gx:10
 	u.MaxLength = u.MaxLength.WithDefault(0)
 	_b := &_tInputRootBlock{}
-	_ctx, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TInput", File: "input.gx", Line: 3}, func(_ctx *runtime.Ctx) {
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TInput, u.Mods, func(_ctx *runtime.Ctx) {
 //line input.gx:4
 		u.Value = runtime.UseModel(_ctx, u.Value, "")
 	})
-	_ = _ctx
-	_b.n0 = m.ElemBegin(schema.VBox)
-	runtime.SetStatic(m, _b.n0, schema.PropGap, 4)
-	m.ApplyStyleAndMods(_b.n0, schema.VBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
-	_b.n1 = m.ElemBegin(schema.HBox)
-	runtime.SetStatic(m, _b.n1, schema.PropGap, 4)
-	m.ApplyStyleAndMods(_b.n1, schema.HBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
-	_b.n2 = m.ElemBegin(schema.LineEdit)
+	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, _gxLayout_TInput_0, u.Mods, false)
+	runtime.SetStatic(m, _n0, schema.PropGap, 4)
+	_n1 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TInput_0)
+	runtime.SetStatic(m, _n1, schema.PropGap, 4)
+	_b.n0 = m.ElemLeaf(schema.LineEdit, nil, style.LayoutSpec{})
 //line input.gx:33
-	m.BindControlRef(trackFocus(m, u.Disabled), _b.n2)
+	m.BindControlRef(trackFocus(m, u.Disabled), _b.n0)
 //line input.gx:36
-	runtime.BindModel(m, _b.n2, schema.ModelText, u.Value)
-	runtime.On(m, _b.n2, schema.EvTextSubmit, func(_ev string) {
+	runtime.BindModel(m, _b.n0, schema.ModelText, u.Value)
+	runtime.On(m, _b.n0, schema.EvTextSubmit, func(_ev string) {
 		_ = _ev
-
 //line input.gx:42
 		u.Submit.Emit(nil, _ev)
 	})
-	m.ApplyStyleAndMods(_b.n2, schema.LineEdit.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), []*style.Class{_gxStyle_TInput_field}, []runtime.CondClass{runtime.CondClass{Class: _gxStyle_TInput_invalid, When: runtime.Fn(func() bool {
-
-//line input.gx:35
-		return u.Error.Get() != ""
-	})}}, runtime.Mods{}, nil)
-	m.ElemEnd()
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-
 //line input.gx:44
 			return u.Clearable.Get() && u.Value.Get() != "" && !u.Disabled.Get()
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-			_sb1 := &_tInputSubBlock1{}
-			_, _fin := m.InitAOTBlock(&_sb1.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-			_sb1.n0 = m.ElemBegin(schema.Button)
+			_n0 := m.ElemLeaf(schema.Button, _gxClasses_TInput_1, style.LayoutSpec{})
 //line input.gx:45
-			m.BindControlRef(trackFocus(m, falseIn()), _sb1.n0)
-			runtime.SetStatic(m, _sb1.n0, schema.PropText, "×")
-			runtime.OnAction(m, _sb1.n0, schema.EvClick, func() {
-
+			m.BindControlRef(trackFocus(m, falseIn()), _n0)
+			runtime.SetStatic(m, _n0, schema.PropText, "×")
+			runtime.OnAction(m, _n0, schema.EvClick, func() {
 //line input.gx:45
 				u.Value.Set(nil, "")
 			})
-			m.ApplyStyleAndMods(_sb1.n0, schema.Button.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TInput_clearBtn}, nil, runtime.Mods{}, nil)
-			m.ElemEnd()
-			_fin()
 		}),
 	}}, nil, anim.Transition{})
 	m.ElemEnd()
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-
 //line input.gx:48
 			return u.Error.Get() != ""
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-			_sb2 := &_tInputSubBlock2{}
-			_, _fin := m.InitAOTBlock(&_sb2.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-			_sb2.n0 = m.ElemBegin(schema.Label)
-			m.ApplyStyleAndMods(_sb2.n0, schema.Label.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TInput_errText}, nil, runtime.Mods{}, nil)
-			m.ElemEnd()
+			_sb := &_tInputSubBlock1{}
+			_sb.n0 = m.ElemLeaf(schema.Label, _gxClasses_TInput_2, style.LayoutSpec{})
 			_host := m.Host()
-			m.WatchBlock(&_sb2.BlockHead, false, func() {
+			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line input.gx:49
 				_v0 := u.Error.Get()
-				if !_sb2.init || _v0 != _sb2.prev0 {
-					_sb2.prev0 = _v0
-					_host.SetString(_sb2.n0, schema.PropText.ID, _v0)
+				if !_sb.init || _v0 != _sb.prev0 {
+					_sb.prev0 = _v0
+					_host.SetString(_sb.n0, schema.PropText.ID, _v0)
 				}
-				_sb2.init = true
+				_sb.init = true
 			})
-			_fin()
 		}),
 	}}, nil, anim.Transition{})
 	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
+		var _cMask0 uint8
+//line input.gx:35
+		if u.Error.Get() != "" {
+			_cMask0 |= 1 << 0
+		}
+		if !_b.init || _cMask0 != _b.prevClass0 {
+			_b.prevClass0 = _cMask0
+			runtime.SyncClasses(_host, _b.n0, schema.LineEdit.BaseTheme, _gxClasses_TInput_0, _gxCondClasses_TInput_0, uint64(_cMask0), _gxLayout_TInput_0, _b.init)
+		}
 //line input.gx:37
 		_v0 := u.Placeholder.Get()
 //line input.gx:38
@@ -177,21 +166,21 @@ func (u TInput) Mount(m *runtime.Assembler) {
 		_v3 := u.MaxLength.Get()
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
-			_host.SetString(_b.n2, schema.PropPlaceholder.ID, _v0)
+			_host.SetString(_b.n0, schema.PropPlaceholder.ID, _v0)
 		}
 		if !_b.init || _v1 != _b.prev1 {
 			_b.prev1 = _v1
-			_host.SetBool(_b.n2, schema.PropEditable.ID, _v1)
+			_host.SetBool(_b.n0, schema.PropEditable.ID, _v1)
 		}
 		if !_b.init || _v2 != _b.prev2 {
 			_b.prev2 = _v2
-			_host.SetBool(_b.n2, schema.PropSecret.ID, _v2)
+			_host.SetBool(_b.n0, schema.PropSecret.ID, _v2)
 		}
 		if !_b.init || _v3 != _b.prev3 {
 			_b.prev3 = _v3
-			_host.SetInt(_b.n2, schema.PropMaxLength.ID, _v3)
+			_host.SetInt(_b.n0, schema.PropMaxLength.ID, _v3)
 		}
 		_b.init = true
 	})
-	_finish()
+	m.LeaveAOT()
 }

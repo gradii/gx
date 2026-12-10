@@ -27,41 +27,24 @@ var _gxStyle_TMenu_itemActive = style.NewClass("TMenu.itemActive",
 	style.BgToken(style.TokenSurfaceHover),
 	style.BorderToken(1, style.TokenBorderFocus))
 
+var _gxTView_TMenu = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TMenu", File: "menu.gx", Line: 5}
+
+var (
+	_gxClasses_TMenu_0     = []*style.Class{_gxStyle_TMenu_menu}
+	_gxClasses_TMenu_1     = []*style.Class{_gxStyle_TMenu_item}
+	_gxCondClasses_TMenu_0 = []*style.Class{_gxStyle_TMenu_itemActive}
+)
+
 type _tMenuSubBlock1 struct {
-	runtime.BlockHead
-	n0 runtime.NodeID
-}
-
-type _tMenuSubBlock5 struct {
-	runtime.BlockHead
-	n0 runtime.NodeID
-}
-
-type _tMenuSubBlock6 struct {
-	runtime.BlockHead
-	n0    runtime.NodeID
-	init  bool
-	prev0 string
-	prev1 bool
-}
-
-type _tMenuSubBlock4 struct {
-	runtime.BlockHead
-}
-
-type _tMenuSubBlock3 struct {
-	runtime.BlockHead
-	n0 runtime.NodeID
-	n1 runtime.NodeID
-}
-
-type _tMenuSubBlock2 struct {
-	runtime.BlockHead
+	n0         runtime.NodeID
+	prev0      string
+	prev1      bool
+	init       bool
+	prevClass0 uint8
 }
 
 type _tMenuRootBlock struct {
 	runtime.BlockHead
-	n0 runtime.NodeID
 }
 
 type TMenu struct {
@@ -84,68 +67,55 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 //line menu.gx:7
 	u.Items = u.Items.WithDefault(nil)
 	_b := &_tMenuRootBlock{}
-	_ctx, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TMenu", File: "menu.gx", Line: 5}, func(_ctx *runtime.Ctx) {
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TMenu, u.Mods, func(_ctx *runtime.Ctx) {
 //line menu.gx:6
 		u.Open = runtime.UseModel(_ctx, u.Open, false)
 		u.Init(_ctx)
 	})
-	_ = _ctx
-	_b.n0 = m.ElemBegin(schema.VBox)
+	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, style.LayoutSpec{}, u.Mods, false)
 //line menu.gx:25
-	m.BindControlRef(&u.rootRef, _b.n0)
-	runtime.SetStatic(m, _b.n0, schema.PropGap, 0)
+	m.BindControlRef(&u.rootRef, _n0)
+	runtime.SetStatic(m, _n0, schema.PropGap, 0)
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-
 //line menu.gx:26
 			return u.Trigger != nil
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-			_sb1 := &_tMenuSubBlock1{}
-			_, _fin := m.InitAOTBlock(&_sb1.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-			_sb1.n0 = m.ElemBegin(schema.HBox)
+			_n0 := m.ElemBegin(schema.HBox)
 //line menu.gx:27
-			m.BindControlRef(&u.triggerRef, _sb1.n0)
-			runtime.On(m, _sb1.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
+			m.BindControlRef(&u.triggerRef, _n0)
+			runtime.On(m, _n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 				_ = _ev
-
 //line menu.gx:27
 				u.onKeyDown(_ev)
 			})
 			m.Project(u.Trigger)
 			m.ElemEnd()
-			_fin()
 		}),
 	}}, nil, anim.Transition{})
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-
 //line menu.gx:31
 			return u.Open.Get()
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-			_sb2 := &_tMenuSubBlock2{}
-			_, _fin := m.InitAOTBlock(&_sb2.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
 			m.MountPortal("popover", runtime.ViewFunc(func(m *runtime.Assembler) {
-				_sb3 := &_tMenuSubBlock3{}
-				_, _fin := m.InitAOTBlock(&_sb3.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-				_sb3.n0 = m.ElemBegin(schema.Panel)
+				_n0 := m.ElemBeginStyled(schema.Panel, _gxClasses_TMenu_0, style.LayoutSpec{})
+				m.Host().SetTestID(_n0, "tmenu-panel")
 //line menu.gx:33
-				m.BindControlRef(&u.menuRef, _sb3.n0)
-				runtime.On(m, _sb3.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
+				m.BindControlRef(&u.menuRef, _n0)
+				runtime.On(m, _n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 					_ = _ev
-
 //line menu.gx:33
 					u.onKeyDown(_ev)
 				})
-				m.ApplyStyleAndMods(_sb3.n0, schema.Panel.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TMenu_menu}, nil, runtime.Mods{TestID: "tmenu-panel"}, nil)
-				_sb3.n1 = m.ElemBegin(schema.VBox)
-				runtime.SetStatic(m, _sb3.n1, schema.PropGap, 2)
+				_n1 := m.ElemBegin(schema.VBox)
+				runtime.SetStatic(m, _n1, schema.PropGap, 2)
 				{
 					var _for1 runtime.ForScope
 					_for1.Init(m, false, nil, anim.Transition{})
 					_for1.Watch(func() {
-
 //line menu.gx:35
 						_items1 := u.entries()
 						if len(_items1) == 0 {
@@ -163,77 +133,68 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 							_keys[_i] = ent.Key
 						}
 						runtime.SyncFor(&_for1, _items1, _keys, func(m *runtime.Assembler, _row1 *runtime.ForRow) {
-							(runtime.ViewFunc(func(m *runtime.Assembler) {
-								_sb4 := &_tMenuSubBlock4{}
-								_, _fin := m.InitAOTBlock(&_sb4.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-								ent := runtime.RowVal(_row1, _items1[0])
-								_ = ent
-								m.MountConditional([]runtime.CondClause{{
-									Cond: runtime.Fn(func() bool {
-										ent := runtime.RowVal(_row1, _items1[0])
-										_ = ent
-//line menu.gx:36
-										return ent.Item.Separator
-									}),
-									Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-										_sb5 := &_tMenuSubBlock5{}
-										_, _fin := m.InitAOTBlock(&_sb5.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-										ent := runtime.RowVal(_row1, _items1[0])
-										_ = ent
-										_sb5.n0 = m.ElemBegin(schema.HSeparator)
-										m.ElemEnd()
-										_fin()
-									}),
-								}}, runtime.ViewFunc(func(m *runtime.Assembler) {
-									_sb6 := &_tMenuSubBlock6{}
-									_, _fin := m.InitAOTBlock(&_sb6.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
+							ent := runtime.RowVal(_row1, _items1[0])
+							_ = ent
+							m.MountConditional([]runtime.CondClause{{
+								Cond: runtime.Fn(func() bool {
 									ent := runtime.RowVal(_row1, _items1[0])
 									_ = ent
-									_sb6.n0 = m.ElemBegin(schema.Button)
+//line menu.gx:36
+									return ent.Item.Separator
+								}),
+								Render: runtime.ViewFunc(func(m *runtime.Assembler) {
+									ent := runtime.RowVal(_row1, _items1[0])
+									_ = ent
+									m.ElemLeaf(schema.HSeparator, nil, style.LayoutSpec{})
+								}),
+							}}, runtime.ViewFunc(func(m *runtime.Assembler) {
+								_sb := &_tMenuSubBlock1{}
+								ent := runtime.RowVal(_row1, _items1[0])
+								_ = ent
+								_sb.n0 = m.ElemLeaf(schema.Button, nil, style.LayoutSpec{})
 //line menu.gx:40
-									m.BindControlRef(u.bindItemRef(ent.Key), _sb6.n0)
-									runtime.OnAction(m, _sb6.n0, schema.EvClick, func() {
-										ent := runtime.RowVal(_row1, _items1[0])
-										_ = ent
+								m.BindControlRef(u.bindItemRef(ent.Key), _sb.n0)
+								runtime.OnAction(m, _sb.n0, schema.EvClick, func() {
+									ent := runtime.RowVal(_row1, _items1[0])
+									_ = ent
 //line menu.gx:45
-										u.pick(ent.Item.ID)
-									})
-									runtime.On(m, _sb6.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
-										_ = _ev
-										ent := runtime.RowVal(_row1, _items1[0])
-										_ = ent
+									u.pick(ent.Item.ID)
+								})
+								runtime.On(m, _sb.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
+									_ = _ev
+									ent := runtime.RowVal(_row1, _items1[0])
+									_ = ent
 //line menu.gx:46
-										u.onKeyDown(_ev)
-									})
-									m.ApplyStyleAndMods(_sb6.n0, schema.Button.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TMenu_item}, []runtime.CondClass{runtime.CondClass{Class: _gxStyle_TMenu_itemActive, When: runtime.Fn(func() bool {
-										ent := runtime.RowVal(_row1, _items1[0])
-										_ = ent
+									u.onKeyDown(_ev)
+								})
+								_host := m.Host()
+								m.WatchBlock(m.CurrentBlock(), false, func() {
+									ent := runtime.RowVal(_row1, _items1[0])
+									_ = ent
+									var _cMask0 uint8
 //line menu.gx:42
-										return ent.Index == u.activeIdx.Get()
-									})}}, runtime.Mods{}, nil)
-									m.ElemEnd()
-									_host := m.Host()
-									m.WatchBlock(&_sb6.BlockHead, false, func() {
-										ent := runtime.RowVal(_row1, _items1[0])
-										_ = ent
+									if ent.Index == u.activeIdx.Get() {
+										_cMask0 |= 1 << 0
+									}
+									if !_sb.init || _cMask0 != _sb.prevClass0 {
+										_sb.prevClass0 = _cMask0
+										runtime.SyncClasses(_host, _sb.n0, schema.Button.BaseTheme, _gxClasses_TMenu_1, _gxCondClasses_TMenu_0, uint64(_cMask0), style.LayoutSpec{}, _sb.init)
+									}
 //line menu.gx:43
-										_v0 := ent.Item.Label
+									_v0 := ent.Item.Label
 //line menu.gx:44
-										_v1 := ent.Item.Disabled
-										if !_sb6.init || _v0 != _sb6.prev0 {
-											_sb6.prev0 = _v0
-											_host.SetString(_sb6.n0, schema.PropText.ID, _v0)
-										}
-										if !_sb6.init || _v1 != _sb6.prev1 {
-											_sb6.prev1 = _v1
-											_host.SetBool(_sb6.n0, schema.PropDisabled.ID, _v1)
-										}
-										_sb6.init = true
-									})
-									_fin()
-								}), anim.Transition{})
-								_fin()
-							})).Mount(m)
+									_v1 := ent.Item.Disabled
+									if !_sb.init || _v0 != _sb.prev0 {
+										_sb.prev0 = _v0
+										_host.SetString(_sb.n0, schema.PropText.ID, _v0)
+									}
+									if !_sb.init || _v1 != _sb.prev1 {
+										_sb.prev1 = _v1
+										_host.SetBool(_sb.n0, schema.PropDisabled.ID, _v1)
+									}
+									_sb.init = true
+								})
+							}), anim.Transition{})
 						})
 					})
 				}
@@ -251,12 +212,9 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 //line menu.gx:56
 					OnUnmount: u.clearOverlay}).Mount(m)
 				m.ElemEnd()
-				_fin()
 			}), anim.Fade(100*1_000_000))
-			_fin()
 		}),
 	}}, nil, anim.Transition{})
 	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
-	_finish()
+	m.LeaveAOT()
 }

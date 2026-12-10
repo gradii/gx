@@ -197,31 +197,6 @@ func (m *Assembler) LeaveAOT() {
 	m.rootBase = f.prevRootBase
 }
 
-// InitAOTBlock is retained solely as a transition bridge for pre-Step-7 generated
-// *_gx.go files; all hand-written and newly generated code uses EnterAOT / LeaveAOT.
-func (m *Assembler) InitAOTBlock(head *BlockHead, meta CompMeta, initFn func(*Ctx)) (*Ctx, func()) {
-	var tv *TView
-	if meta.Name == "" && meta.Kind == "Branch" {
-		tv = &TViewBranch
-	} else {
-		cp := meta
-		if cp.Kind == "" || cp.Kind == "Comp" {
-			cp.Type = TViewComponent
-		} else {
-			cp.Type = TViewEmbedded
-		}
-		tv = &cp
-	}
-	m.EnterAOTSub(head, tv)
-	ctx := &Ctx{block: head}
-	if initFn != nil {
-		runConstructorScope(head, func() {
-			initFn(ctx)
-		})
-	}
-	return ctx, m.LeaveAOT
-}
-
 // WatchBlock attaches a single coalesced CreateWatch onto a compiler-generated AOT BlockHead.
 func (m *Assembler) WatchBlock(head *BlockHead, allowWrites bool, fn func()) {
 	head.attachWatch(fn, allowWrites)

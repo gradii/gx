@@ -142,9 +142,16 @@ func ToModel[T any](rw ReadWriter[T]) Model[T] {
 	return Bind[T](rw)
 }
 
+// LazyProp wraps a derived template expression in a lazy, memoized Computed[T]
+// In[T] input (0 evaluations while the receiving child component is hidden/suspended,
+// memoized across multiple .Get() reads, and read-only under NG0600).
+func LazyProp[T any](m *Assembler, fn func() T) In[T] {
+	return S[T](m.tree.rt.NewComputed(fn))
+}
+
 // NewLiveProp allocates a type-inferred *signals.Signal[T] initialized to initial,
-// used by AOT-compiled .gx templates to pass arbitrary reactive Go expressions
-// into child component In[T] fields without requiring go/types type-name lookup.
+// retained as a fallback when compiling .gx calls to external third-party components
+// whose Go struct types cannot be resolved locally.
 func NewLiveProp[T any](m *Assembler, initial T) *signals.Signal[T] {
 	return m.tree.rt.NewSignal(initial)
 }

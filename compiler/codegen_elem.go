@@ -510,6 +510,12 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 			fields = append(fields, fmt.Sprintf("\n//line %s:%d\n\t\t%s: %s", sb.gc.file.Filename, a.Pos.Line, a.Name, expr))
 
 		case a.Kind == AttrModel:
+			if hasPeerSig && !peerSig.HasEmbeddedFields {
+				if pDecl, ok := peerSig.Params[a.Name]; !ok || pDecl.Kind != ParamModel {
+					return fmt.Errorf("%s:%d: component <%s> has no 'model %s' two-way parameter",
+						sb.gc.file.Filename, a.Pos.Line, el.Tag, a.Name)
+				}
+			}
 			fields = append(fields, fmt.Sprintf("\n//line %s:%d\n\t\t%s: %s", sb.gc.file.Filename, a.Pos.Line, a.Name, sb.gc.wrapModelArg(a.Value)))
 
 		case a.Kind == AttrEvent:
@@ -522,18 +528,35 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 		case a.Kind == AttrExpr:
 			trimmed := strings.TrimSpace(a.Value)
 			isDirect := sb.gc.isAlreadyInExpr(trimmed)
-			if !isDirect && hasPeerSig {
-				if pDecl, ok := peerSig.Params[a.Name]; ok && (pDecl.Kind == ParamSlot || pDecl.Kind == ParamOut || pDecl.Kind == ParamModel) {
+			var pDecl ParamDecl
+			var hasParam bool
+			if hasPeerSig {
+				pDecl, hasParam = peerSig.Params[a.Name]
+				if !hasParam && !peerSig.HasEmbeddedFields {
+					return fmt.Errorf("%s:%d: component <%s> has no input or field %q",
+						sb.gc.file.Filename, a.Pos.Line, el.Tag, a.Name)
+				}
+				if !isDirect && hasParam && (pDecl.Kind == ParamSlot || pDecl.Kind == ParamOut || pDecl.Kind == ParamModel || pDecl.Kind == ParamRawField) {
 					isDirect = true
 				}
 			}
+			expr := rewriteDollarVars(trimmed, sb.loops)
 			if isDirect {
-				expr := rewriteDollarVars(trimmed, sb.loops)
 				fields = append(fields, fmt.Sprintf("\n//line %s:%d\n\t\t%s: %s", sb.gc.file.Filename, a.Pos.Line, a.Name, expr))
+			} else if hasParam && pDecl.Kind == ParamIn {
+				if targetType, ok := sb.gc.resolvePeerPropType(pDecl.TypeExpr, peerSig, el.TypeArgs); ok {
+					fields = append(fields, fmt.Sprintf("%s: %s.LazyProp(m, func() %s {\n%s//line %s:%d\n\t\treturn %s\n\t})",
+						a.Name, rt, targetType, pLine, sb.gc.file.Filename, a.Pos.Line, expr))
+					continue
+				}
+				sb.gc.livePropCounter++
+				lpVar := fmt.Sprintf("_lp%d", sb.gc.livePropCounter)
+				fmt.Fprintf(&sb.buf, "//line %s:%d\n\t%s := %s.NewLiveProp(m, %s)\n", sb.gc.file.Filename, a.Pos.Line, lpVar, rt, expr)
+				sb.liveProps = append(sb.liveProps, livePropSync{sigVar: lpVar, expr: trimmed, line: a.Pos.Line})
+				fields = append(fields, fmt.Sprintf("%s: %s.S(%s)", a.Name, rt, lpVar))
 			} else {
 				sb.gc.livePropCounter++
 				lpVar := fmt.Sprintf("_lp%d", sb.gc.livePropCounter)
-				expr := rewriteDollarVars(trimmed, sb.loops)
 				fmt.Fprintf(&sb.buf, "//line %s:%d\n\t%s := %s.NewLiveProp(m, %s)\n", sb.gc.file.Filename, a.Pos.Line, lpVar, rt, expr)
 				sb.liveProps = append(sb.liveProps, livePropSync{sigVar: lpVar, expr: trimmed, line: a.Pos.Line})
 				fields = append(fields, fmt.Sprintf("%s: %s.S(%s)", a.Name, rt, lpVar))
@@ -541,6 +564,17 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 
 		default:
 			lit := formatUntypedStaticLiteral(a)
+			if hasPeerSig {
+				pDecl, ok := peerSig.Params[a.Name]
+				if !ok && !peerSig.HasEmbeddedFields {
+					return fmt.Errorf("%s:%d: component <%s> has no input or field %q",
+						sb.gc.file.Filename, a.Pos.Line, el.Tag, a.Name)
+				}
+				if ok && pDecl.Kind == ParamRawField {
+					fields = append(fields, fmt.Sprintf("%s: %s", a.Name, lit))
+					continue
+				}
+			}
 			fields = append(fields, fmt.Sprintf("%s: %s.V(%s)", a.Name, rt, lit))
 		}
 	}
@@ -581,7 +615,10 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 					return fmt.Errorf("%s:%d: named slot <:%s> on <%s> is not a scoped slot (takes no parameter)",
 						sb.gc.file.Filename, ns.Line, ns.Name, el.Tag)
 				}
-				argType := substituteTypeParams(pDecl.SlotArgType, peerSig.TypeParamNames, el.TypeArgs)
+				argType, ok := sb.gc.resolvePeerPropType(pDecl.SlotArgType, peerSig, el.TypeArgs)
+				if !ok {
+					argType = substituteTypeParams(pDecl.SlotArgType, peerSig.TypeParamNames, el.TypeArgs)
+				}
 				nsView, err := sb.gc.emitSubBlockView(ns.Content, sb.loops, false, sb.subDecls)
 				if err != nil {
 					return err
@@ -658,7 +695,10 @@ func (sb *subBlockBuilder) emitCustomComponentEventField(
 			return fmt.Sprintf("\n//line %s:%d\n\t\t%s: %s", sb.gc.file.Filename, a.Pos.Line, a.Name, expr), nil
 		}
 
-		argType := substituteTypeParams(pDecl.OutArgType, peerSig.TypeParamNames, el.TypeArgs)
+		argType, ok := sb.gc.resolvePeerPropType(pDecl.OutArgType, peerSig, el.TypeArgs)
+		if !ok {
+			argType = substituteTypeParams(pDecl.OutArgType, peerSig.TypeParamNames, el.TypeArgs)
+		}
 		if strings.HasPrefix(argType, "schema.") {
 			sb.gc.needsSchema = true
 		} else if strings.HasPrefix(argType, "style.") {

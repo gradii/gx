@@ -13,22 +13,24 @@ var _gxStyle_TNumberInput_errText = style.NewClass("TNumberInput.errText",
 	style.FontSize(12),
 	style.FontColorToken(style.TokenDanger))
 
+var _gxTView_TNumberInput = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TNumberInput", File: "number_input.gx", Line: 3}
+
+var _gxClasses_TNumberInput_0 = []*style.Class{_gxStyle_TNumberInput_errText}
+
 type _tNumberInputSubBlock1 struct {
-	runtime.BlockHead
 	n0    runtime.NodeID
-	init  bool
 	prev0 string
+	init  bool
 }
 
 type _tNumberInputRootBlock struct {
 	runtime.BlockHead
 	n0    runtime.NodeID
-	n1    runtime.NodeID
-	init  bool
 	prev0 float64
 	prev1 float64
 	prev2 float64
 	prev3 bool
+	init  bool
 }
 
 type TNumberInput struct {
@@ -58,46 +60,38 @@ func (u TNumberInput) Mount(m *runtime.Assembler) {
 //line number_input.gx:9
 	u.Error = u.Error.WithDefault("")
 	_b := &_tNumberInputRootBlock{}
-	_ctx, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TNumberInput", File: "number_input.gx", Line: 3}, func(_ctx *runtime.Ctx) {
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TNumberInput, u.Mods, func(_ctx *runtime.Ctx) {
 //line number_input.gx:4
 		u.Value = runtime.UseModel(_ctx, u.Value, 0)
 	})
-	_ = _ctx
-	_b.n0 = m.ElemBegin(schema.VBox)
-	runtime.SetStatic(m, _b.n0, schema.PropGap, 4)
-	_b.n1 = m.ElemBegin(schema.SpinBox)
+	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, style.LayoutSpec{}, u.Mods, false)
+	runtime.SetStatic(m, _n0, schema.PropGap, 4)
+	_b.n0 = m.ElemLeaf(schema.SpinBox, nil, style.LayoutSpec{})
 //line number_input.gx:17
-	m.BindControlRef(trackFocus(m, u.Disabled), _b.n1)
+	m.BindControlRef(trackFocus(m, u.Disabled), _b.n0)
 //line number_input.gx:18
-	runtime.BindModel(m, _b.n1, schema.ModelValue, u.Value)
-	m.ElemEnd()
+	runtime.BindModel(m, _b.n0, schema.ModelValue, u.Value)
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-
 //line number_input.gx:24
 			return u.Error.Get() != ""
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-			_sb1 := &_tNumberInputSubBlock1{}
-			_, _fin := m.InitAOTBlock(&_sb1.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-			_sb1.n0 = m.ElemBegin(schema.Label)
-			m.ApplyStyleAndMods(_sb1.n0, schema.Label.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TNumberInput_errText}, nil, runtime.Mods{}, nil)
-			m.ElemEnd()
+			_sb := &_tNumberInputSubBlock1{}
+			_sb.n0 = m.ElemLeaf(schema.Label, _gxClasses_TNumberInput_0, style.LayoutSpec{})
 			_host := m.Host()
-			m.WatchBlock(&_sb1.BlockHead, false, func() {
+			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line number_input.gx:25
 				_v0 := u.Error.Get()
-				if !_sb1.init || _v0 != _sb1.prev0 {
-					_sb1.prev0 = _v0
-					_host.SetString(_sb1.n0, schema.PropText.ID, _v0)
+				if !_sb.init || _v0 != _sb.prev0 {
+					_sb.prev0 = _v0
+					_host.SetString(_sb.n0, schema.PropText.ID, _v0)
 				}
-				_sb1.init = true
+				_sb.init = true
 			})
-			_fin()
 		}),
 	}}, nil, anim.Transition{})
 	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line number_input.gx:19
@@ -108,23 +102,23 @@ func (u TNumberInput) Mount(m *runtime.Assembler) {
 		_v2 := u.Step.Get()
 //line number_input.gx:22
 		_v3 := !u.Disabled.Get()
-		if !_b.init || _v0 != _b.prev0 {
+		if !_b.init || !runtime.EqFloat64(_v0, _b.prev0) {
 			_b.prev0 = _v0
-			_host.SetFloat(_b.n1, schema.PropMinValue.ID, _v0)
+			_host.SetFloat(_b.n0, schema.PropMinValue.ID, _v0)
 		}
-		if !_b.init || _v1 != _b.prev1 {
+		if !_b.init || !runtime.EqFloat64(_v1, _b.prev1) {
 			_b.prev1 = _v1
-			_host.SetFloat(_b.n1, schema.PropMaxValue.ID, _v1)
+			_host.SetFloat(_b.n0, schema.PropMaxValue.ID, _v1)
 		}
-		if !_b.init || _v2 != _b.prev2 {
+		if !_b.init || !runtime.EqFloat64(_v2, _b.prev2) {
 			_b.prev2 = _v2
-			_host.SetFloat(_b.n1, schema.PropStep.ID, _v2)
+			_host.SetFloat(_b.n0, schema.PropStep.ID, _v2)
 		}
 		if !_b.init || _v3 != _b.prev3 {
 			_b.prev3 = _v3
-			_host.SetBool(_b.n1, schema.PropEditable.ID, _v3)
+			_host.SetBool(_b.n0, schema.PropEditable.ID, _v3)
 		}
 		_b.init = true
 	})
-	_finish()
+	m.LeaveAOT()
 }

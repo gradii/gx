@@ -22,19 +22,20 @@ var _gxStyle_TToastViewport_danger = style.NewClass("TToastViewport.danger",
 var _gxStyle_TToastViewport_success = style.NewClass("TToastViewport.success",
 	style.BorderToken(1, style.TokenSuccess))
 
-type _tToastViewportSubBlock2 struct {
-	runtime.BlockHead
-	n0    runtime.NodeID
-	n1    runtime.NodeID
-	n2    runtime.NodeID
-	n3    runtime.NodeID
-	init  bool
-	prev0 string
-}
+var _gxTView_TToastViewport = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TToastViewport", File: "toast.gx", Line: 3}
+
+var (
+	_gxClasses_TToastViewport_0     = []*style.Class{_gxStyle_TToastViewport_toast}
+	_gxCondClasses_TToastViewport_0 = []*style.Class{_gxStyle_TToastViewport_danger, _gxStyle_TToastViewport_success}
+	_gxLayout_TToastViewport_0      = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}
+)
 
 type _tToastViewportSubBlock1 struct {
-	runtime.BlockHead
-	n0 runtime.NodeID
+	n0         runtime.NodeID
+	n1         runtime.NodeID
+	prev0      string
+	init       bool
+	prevClass0 uint8
 }
 
 type _tToastViewportRootBlock struct {
@@ -53,21 +54,17 @@ func (_v TToastViewport) WithMods(mods runtime.Mods) TToastViewport {
 
 func (u TToastViewport) Mount(m *runtime.Assembler) {
 	_b := &_tToastViewportRootBlock{}
-	_ctx, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TToastViewport", File: "toast.gx", Line: 3}, func(_ctx *runtime.Ctx) {
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TToastViewport, u.Mods, func(_ctx *runtime.Ctx) {
 		u.Init(_ctx)
 	})
-	_ = _ctx
 	m.MountPortal("toast", runtime.ViewFunc(func(m *runtime.Assembler) {
-		_sb1 := &_tToastViewportSubBlock1{}
-		_, _fin := m.InitAOTBlock(&_sb1.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-		_sb1.n0 = m.ElemBegin(schema.VBox)
-		runtime.SetStatic(m, _sb1.n0, schema.PropGap, 8)
-		m.ApplyStyleAndMods(_sb1.n0, schema.VBox.BaseTheme, style.LayoutSpec{}, nil, nil, runtime.Mods{TestID: "ttoast-viewport"}, nil)
+		_n0 := m.ElemBegin(schema.VBox)
+		m.Host().SetTestID(_n0, "ttoast-viewport")
+		runtime.SetStatic(m, _n0, schema.PropGap, 8)
 		{
 			var _for1 runtime.ForScope
 			_for1.Init(m, false, nil, anim.Transition{})
 			_for1.Watch(func() {
-
 //line toast.gx:18
 				_items1 := u.svc.Items.Get()
 				if len(_items1) == 0 {
@@ -85,60 +82,54 @@ func (u TToastViewport) Mount(m *runtime.Assembler) {
 					_keys[_i] = item.ID
 				}
 				runtime.SyncFor(&_for1, _items1, _keys, func(m *runtime.Assembler, _row1 *runtime.ForRow) {
-					(runtime.ViewFunc(func(m *runtime.Assembler) {
-						_sb2 := &_tToastViewportSubBlock2{}
-						_, _fin := m.InitAOTBlock(&_sb2.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
+					_sb := &_tToastViewportSubBlock1{}
+					item := runtime.RowVal(_row1, _items1[0])
+					_ = item
+					_sb.n0 = m.ElemBegin(schema.Panel)
+					m.StartEnterTransition(_sb.n0, (anim.Slide(150*1_000_000, 0, 8)).Enter)
+					_n0 := m.ElemBegin(schema.HBox)
+					runtime.SetStatic(m, _n0, schema.PropGap, 8)
+					_sb.n1 = m.ElemLeaf(schema.Label, nil, _gxLayout_TToastViewport_0)
+					_n1 := m.ElemLeaf(schema.Button, nil, style.LayoutSpec{})
+					runtime.SetStatic(m, _n1, schema.PropText, "×")
+					runtime.SetStatic(m, _n1, schema.PropFlat, true)
+					runtime.OnAction(m, _n1, schema.EvClick, func() {
 						item := runtime.RowVal(_row1, _items1[0])
 						_ = item
-						_sb2.n0 = m.ElemBegin(schema.Panel)
-						m.ApplyStyleAndMods(_sb2.n0, schema.Panel.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TToastViewport_toast}, []runtime.CondClass{runtime.CondClass{Class: _gxStyle_TToastViewport_danger, When: runtime.Fn(func() bool {
-							item := runtime.RowVal(_row1, _items1[0])
-							_ = item
-//line toast.gx:19
-							return item.Kind == ToastDanger
-						})}, runtime.CondClass{Class: _gxStyle_TToastViewport_success, When: runtime.Fn(func() bool {
-							item := runtime.RowVal(_row1, _items1[0])
-							_ = item
-//line toast.gx:19
-							return item.Kind == ToastSuccess
-						})}}, runtime.Mods{Transition: anim.Slide(150*1_000_000, 0, 8)}, nil)
-						_sb2.n1 = m.ElemBegin(schema.HBox)
-						runtime.SetStatic(m, _sb2.n1, schema.PropGap, 8)
-						_sb2.n2 = m.ElemBegin(schema.Label)
-						m.ApplyStyleAndMods(_sb2.n2, schema.Label.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
-						m.ElemEnd()
-						_sb2.n3 = m.ElemBegin(schema.Button)
-						runtime.SetStatic(m, _sb2.n3, schema.PropText, "×")
-						runtime.SetStatic(m, _sb2.n3, schema.PropFlat, true)
-						runtime.OnAction(m, _sb2.n3, schema.EvClick, func() {
-							item := runtime.RowVal(_row1, _items1[0])
-							_ = item
 //line toast.gx:22
-							u.svc.Dismiss(item.ID)
-						})
-						m.ElemEnd()
-						m.ElemEnd()
-						m.ElemEnd()
-						_host := m.Host()
-						m.WatchBlock(&_sb2.BlockHead, false, func() {
-							item := runtime.RowVal(_row1, _items1[0])
-							_ = item
+						u.svc.Dismiss(item.ID)
+					})
+					m.ElemEnd()
+					m.ElemEnd()
+					_host := m.Host()
+					m.WatchBlock(m.CurrentBlock(), false, func() {
+						item := runtime.RowVal(_row1, _items1[0])
+						_ = item
+						var _cMask0 uint8
+//line toast.gx:19
+						if item.Kind == ToastDanger {
+							_cMask0 |= 1 << 0
+						}
+//line toast.gx:19
+						if item.Kind == ToastSuccess {
+							_cMask0 |= 1 << 1
+						}
+						if !_sb.init || _cMask0 != _sb.prevClass0 {
+							_sb.prevClass0 = _cMask0
+							runtime.SyncClasses(_host, _sb.n0, schema.Panel.BaseTheme, _gxClasses_TToastViewport_0, _gxCondClasses_TToastViewport_0, uint64(_cMask0), style.LayoutSpec{}, _sb.init)
+						}
 //line toast.gx:21
-							_v0 := item.Message
-							if !_sb2.init || _v0 != _sb2.prev0 {
-								_sb2.prev0 = _v0
-								_host.SetString(_sb2.n2, schema.PropText.ID, _v0)
-							}
-							_sb2.init = true
-						})
-						_fin()
-					})).Mount(m)
+						_v0 := item.Message
+						if !_sb.init || _v0 != _sb.prev0 {
+							_sb.prev0 = _v0
+							_host.SetString(_sb.n1, schema.PropText.ID, _v0)
+						}
+						_sb.init = true
+					})
 				})
 			})
 		}
 		m.ElemEnd()
-		_fin()
 	}), anim.Transition{})
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
-	_finish()
+	m.LeaveAOT()
 }

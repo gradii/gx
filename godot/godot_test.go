@@ -47,6 +47,18 @@ func requireSceneTree(t *testing.T) SceneTree.Instance {
 	return tree
 }
 
+func isFreedOrQueuedForDeletion(id Object.ID) bool {
+	if id == 0 {
+		return false
+	}
+	inst := id.Instance()
+	if inst == Object.Nil {
+		return true
+	}
+	n, ok := Object.As[Node.Instance](inst)
+	return ok && n.IsQueuedForDeletion()
+}
+
 func mountStage(t *testing.T, tree SceneTree.Instance) Control.Instance {
 	t.Helper()
 	stage := Control.New()
@@ -878,7 +890,9 @@ func TestGodotZeroCGoFeedbackLoopsTweenAndGenerationalControlOf(t *testing.T) {
 		t.Fatal("expected gd-tween-modal held while C++ Leave Tween is active")
 	}
 	modalNode, _ := app.Host().NodeOf(modalID)
-	appRootNode := app.Control().AsNode()
+	modalObjID := Object.Instance(modalNode.AsObject()).ID()
+	leObjID := Object.Instance(le.AsObject()).ID()
+	appRootObjID := Object.Instance(app.Control().AsObject()).ID()
 
 	app.Destroy()
 
@@ -891,7 +905,7 @@ func TestGodotZeroCGoFeedbackLoopsTweenAndGenerationalControlOf(t *testing.T) {
 	if stage.AsNode().GetChildCount() != 0 {
 		t.Fatalf("expected 0 remaining stage children, got %d", stage.AsNode().GetChildCount())
 	}
-	if !modalNode.IsQueuedForDeletion() || !le.AsNode().IsQueuedForDeletion() || !appRootNode.IsQueuedForDeletion() {
-		t.Fatal("expected all unmounted Godot C++ nodes queued for deletion (0 un-freed orphan leaks)")
+	if !isFreedOrQueuedForDeletion(modalObjID) || !isFreedOrQueuedForDeletion(leObjID) || !isFreedOrQueuedForDeletion(appRootObjID) {
+		t.Fatal("expected all unmounted Godot C++ nodes freed or queued for deletion (0 un-freed orphan leaks)")
 	}
 }

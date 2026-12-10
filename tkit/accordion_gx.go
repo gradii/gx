@@ -26,24 +26,20 @@ var _gxStyle_TAccordion_body = style.NewClass("TAccordion.body",
 	style.PaddingXY(12, 10),
 	style.BgToken(style.TokenSurfaceCard))
 
-type _tAccordionSubBlock1 struct {
-	runtime.BlockHead
-}
+var _gxTView_TAccordion = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TAccordion", File: "accordion.gx", Line: 3}
 
-type _tAccordionSubBlock2 struct {
-	runtime.BlockHead
-	n0 runtime.NodeID
-	n1 runtime.NodeID
-}
+var (
+	_gxClasses_TAccordion_0 = []*style.Class{_gxStyle_TAccordion_wrap}
+	_gxLayout_TAccordion_0  = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}
+	_gxClasses_TAccordion_1 = []*style.Class{_gxStyle_TAccordion_hdr}
+	_gxClasses_TAccordion_2 = []*style.Class{_gxStyle_TAccordion_body}
+)
 
 type _tAccordionRootBlock struct {
 	runtime.BlockHead
 	n0    runtime.NodeID
-	n1    runtime.NodeID
-	n2    runtime.NodeID
-	n3    runtime.NodeID
-	init  bool
 	prev0 string
+	init  bool
 }
 
 type TAccordion struct {
@@ -64,76 +60,58 @@ func (u TAccordion) Mount(m *runtime.Assembler) {
 //line accordion.gx:4
 	u.Title = u.Title.WithDefault("")
 	_b := &_tAccordionRootBlock{}
-	_ctx, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TAccordion", File: "accordion.gx", Line: 3}, func(_ctx *runtime.Ctx) {
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TAccordion, u.Mods, func(_ctx *runtime.Ctx) {
 //line accordion.gx:5
 		u.Open = runtime.UseModel(_ctx, u.Open, true)
 		u.Init(_ctx)
 	})
-	_ = _ctx
-	_b.n0 = m.ElemBegin(schema.Panel)
-	m.ApplyStyleAndMods(_b.n0, schema.Panel.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), []*style.Class{_gxStyle_TAccordion_wrap}, nil, runtime.Mods{}, nil)
-	_b.n1 = m.ElemBegin(schema.VBox)
-	runtime.SetStatic(m, _b.n1, schema.PropGap, 0)
-	m.ApplyStyleAndMods(_b.n1, schema.VBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
-	_b.n2 = m.ElemBegin(schema.HBox)
-	runtime.SetStatic(m, _b.n2, schema.PropGap, 6)
-	m.ApplyStyleAndMods(_b.n2, schema.HBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
-	_b.n3 = m.ElemBegin(schema.Button)
+	m.ElemBeginRoot(&_b.BlockHead, schema.Panel, _gxClasses_TAccordion_0, _gxLayout_TAccordion_0, u.Mods, false)
+	_n0 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TAccordion_0)
+	runtime.SetStatic(m, _n0, schema.PropGap, 0)
+	_n1 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TAccordion_0)
+	runtime.SetStatic(m, _n1, schema.PropGap, 6)
+	_b.n0 = m.ElemLeaf(schema.Button, _gxClasses_TAccordion_1, _gxLayout_TAccordion_0)
 //line accordion.gx:25
-	m.BindControlRef(trackFocus(m, falseIn()), _b.n3)
-	runtime.OnAction(m, _b.n3, schema.EvClick, func() {
-
+	m.BindControlRef(trackFocus(m, falseIn()), _b.n0)
+	runtime.OnAction(m, _b.n0, schema.EvClick, func() {
 //line accordion.gx:29
 		u.toggle()
 	})
-	m.ApplyStyleAndMods(_b.n3, schema.Button.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), []*style.Class{_gxStyle_TAccordion_hdr}, nil, runtime.Mods{}, nil)
-	m.ElemEnd()
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-
 //line accordion.gx:31
 			return u.Header != nil
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-			_sb1 := &_tAccordionSubBlock1{}
-			_, _fin := m.InitAOTBlock(&_sb1.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
 			m.Project(u.Header)
-			_fin()
 		}),
 	}}, nil, anim.Transition{})
 	m.ElemEnd()
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-
 //line accordion.gx:35
 			return u.Open.Get()
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-			_sb2 := &_tAccordionSubBlock2{}
-			_, _fin := m.InitAOTBlock(&_sb2.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-			_sb2.n0 = m.ElemBegin(schema.Panel)
-			m.ApplyStyleAndMods(_sb2.n0, schema.Panel.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), []*style.Class{_gxStyle_TAccordion_body}, nil, runtime.Mods{}, nil)
-			_sb2.n1 = m.ElemBegin(schema.VBox)
-			runtime.SetStatic(m, _sb2.n1, schema.PropGap, 6)
-			m.ApplyStyleAndMods(_sb2.n1, schema.VBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
+			m.ElemBeginStyled(schema.Panel, _gxClasses_TAccordion_2, _gxLayout_TAccordion_0)
+			_n0 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TAccordion_0)
+			runtime.SetStatic(m, _n0, schema.PropGap, 6)
 			m.Project(u.Children)
 			m.ElemEnd()
 			m.ElemEnd()
-			_fin()
 		}),
 	}}, nil, anim.Transition{})
 	m.ElemEnd()
 	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line accordion.gx:27
 		_v0 := u.headerText()
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
-			_host.SetString(_b.n3, schema.PropText.ID, _v0)
+			_host.SetString(_b.n0, schema.PropText.ID, _v0)
 		}
 		_b.init = true
 	})
-	_finish()
+	m.LeaveAOT()
 }

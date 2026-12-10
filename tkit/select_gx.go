@@ -35,41 +35,29 @@ var _gxStyle_TSelect_optSelected = style.NewClass("TSelect.optSelected",
 	style.BgToken(style.TokenAccentPrimary),
 	style.FontColorToken(style.TokenTextInverse))
 
-type _tSelectSubBlock3 struct {
-	runtime.BlockHead
-	n0 runtime.NodeID
-}
+var _gxTView_TSelect = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TSelect", File: "select.gx", Line: 5}
 
-type _tSelectSubBlock4 struct {
-	runtime.BlockHead
-	n0 runtime.NodeID
-}
-
-type _tSelectSubBlock5 struct {
-	runtime.BlockHead
-	n0    runtime.NodeID
-	init  bool
-	prev0 string
-	prev1 bool
-}
-
-type _tSelectSubBlock2 struct {
-	runtime.BlockHead
-	n0 runtime.NodeID
-	n1 runtime.NodeID
-}
+var (
+	_gxClasses_TSelect_0     = []*style.Class{_gxStyle_TSelect_trigger}
+	_gxClasses_TSelect_1     = []*style.Class{_gxStyle_TSelect_menu}
+	_gxClasses_TSelect_2     = []*style.Class{_gxStyle_TSelect_opt}
+	_gxCondClasses_TSelect_0 = []*style.Class{_gxStyle_TSelect_optSelected}
+)
 
 type _tSelectSubBlock1 struct {
-	runtime.BlockHead
+	n0         runtime.NodeID
+	prev0      string
+	prev1      bool
+	init       bool
+	prevClass0 uint8
 }
 
 type _tSelectRootBlock struct {
 	runtime.BlockHead
 	n0    runtime.NodeID
-	n1    runtime.NodeID
-	init  bool
 	prev0 string
 	prev1 bool
+	init  bool
 }
 
 type TSelect struct {
@@ -100,96 +88,72 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 //line select.gx:11
 	u.Disabled = u.Disabled.WithDefault(false)
 	_b := &_tSelectRootBlock{}
-	_ctx, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TSelect", File: "select.gx", Line: 5}, func(_ctx *runtime.Ctx) {
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TSelect, u.Mods, func(_ctx *runtime.Ctx) {
 //line select.gx:7
 		u.Value = runtime.UseModel(_ctx, u.Value, "")
 //line select.gx:8
 		u.Open = runtime.UseModel(_ctx, u.Open, false)
 		u.Init(_ctx)
 	})
-	_ = _ctx
-	_b.n0 = m.ElemBegin(schema.VBox)
+	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, style.LayoutSpec{}, u.Mods, false)
 //line select.gx:35
-	m.BindControlRef(&u.rootRef, _b.n0)
-	runtime.SetStatic(m, _b.n0, schema.PropGap, 0)
-	_b.n1 = m.ElemBegin(schema.Button)
+	m.BindControlRef(&u.rootRef, _n0)
+	runtime.SetStatic(m, _n0, schema.PropGap, 0)
+	_b.n0 = m.ElemLeaf(schema.Button, _gxClasses_TSelect_0, style.LayoutSpec{})
 //line select.gx:37
-	m.BindControlRef(u.bindTriggerRef(m), _b.n1)
-	runtime.OnAction(m, _b.n1, schema.EvClick, func() {
-
+	m.BindControlRef(u.bindTriggerRef(m), _b.n0)
+	runtime.OnAction(m, _b.n0, schema.EvClick, func() {
 //line select.gx:41
 		u.toggleOpen()
 	})
-	runtime.On(m, _b.n1, schema.EvKeyDown, func(_ev schema.KeyEvent) {
+	runtime.On(m, _b.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 		_ = _ev
-
 //line select.gx:42
 		u.onKey(_ev)
 	})
-	m.ApplyStyleAndMods(_b.n1, schema.Button.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TSelect_trigger}, nil, runtime.Mods{}, nil)
-	m.ElemEnd()
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-
 //line select.gx:44
 			return u.Open.Get()
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-			_sb1 := &_tSelectSubBlock1{}
-			_, _fin := m.InitAOTBlock(&_sb1.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
 			m.MountPortal("popover", runtime.ViewFunc(func(m *runtime.Assembler) {
-				_sb2 := &_tSelectSubBlock2{}
-				_, _fin := m.InitAOTBlock(&_sb2.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-				_sb2.n0 = m.ElemBegin(schema.Panel)
+				_n0 := m.ElemBeginStyled(schema.Panel, _gxClasses_TSelect_1, style.LayoutSpec{})
+				m.Host().SetTestID(_n0, "tselect-popup")
 //line select.gx:46
-				m.BindControlRef(&u.popupRef, _sb2.n0)
-				runtime.On(m, _sb2.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
+				m.BindControlRef(&u.popupRef, _n0)
+				runtime.On(m, _n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 					_ = _ev
-
 //line select.gx:46
 					u.onKey(_ev)
 				})
-				m.ApplyStyleAndMods(_sb2.n0, schema.Panel.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TSelect_menu}, nil, runtime.Mods{TestID: "tselect-popup"}, nil)
-				_sb2.n1 = m.ElemBegin(schema.VBox)
-				runtime.SetStatic(m, _sb2.n1, schema.PropGap, 4)
+				_n1 := m.ElemBegin(schema.VBox)
+				runtime.SetStatic(m, _n1, schema.PropGap, 4)
 				m.MountConditional([]runtime.CondClause{{
 					Cond: runtime.Fn(func() bool {
-
 //line select.gx:48
 						return u.Searchable.Get()
 					}),
 					Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-						_sb3 := &_tSelectSubBlock3{}
-						_, _fin := m.InitAOTBlock(&_sb3.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-						_sb3.n0 = m.ElemBegin(schema.LineEdit)
+						_n0 := m.ElemLeaf(schema.LineEdit, nil, style.LayoutSpec{})
+						m.Host().SetTestID(_n0, "tselect-filter")
 //line select.gx:49
-						runtime.BindModel(m, _sb3.n0, schema.ModelText, runtime.ToModel(u.filter))
-						runtime.SetStatic(m, _sb3.n0, schema.PropPlaceholder, "Filter...")
-						runtime.On(m, _sb3.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
+						runtime.BindModel(m, _n0, schema.ModelText, runtime.ToModel(u.filter))
+						runtime.SetStatic(m, _n0, schema.PropPlaceholder, "Filter...")
+						runtime.On(m, _n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 							_ = _ev
-
 //line select.gx:49
 							u.onKey(_ev)
 						})
-						m.ApplyStyleAndMods(_sb3.n0, schema.LineEdit.BaseTheme, style.LayoutSpec{}, nil, nil, runtime.Mods{TestID: "tselect-filter"}, nil)
-						m.ElemEnd()
-						_fin()
 					}),
 				}}, nil, anim.Transition{})
 				{
 					var _for1 runtime.ForScope
 					_for1.Init(m, true, func(m *runtime.Assembler) {
-						(runtime.ViewFunc(func(m *runtime.Assembler) {
-							_sb4 := &_tSelectSubBlock4{}
-							_, _fin := m.InitAOTBlock(&_sb4.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-							_sb4.n0 = m.ElemBegin(schema.Label)
-							runtime.SetStatic(m, _sb4.n0, schema.PropText, "No matching options")
-							m.ElemEnd()
-							_fin()
-						})).Mount(m)
+						_n0 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
+						runtime.SetStatic(m, _n0, schema.PropText, "No matching options")
 					}, anim.Transition{})
 					_for1.Watch(func() {
-
 //line select.gx:51
 						_items1 := u.filteredOptions()
 						if len(_items1) == 0 {
@@ -207,52 +171,50 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 							_keys[_i] = opt.Value
 						}
 						runtime.SyncFor(&_for1, _items1, _keys, func(m *runtime.Assembler, _row1 *runtime.ForRow) {
-							(runtime.ViewFunc(func(m *runtime.Assembler) {
-								_sb5 := &_tSelectSubBlock5{}
-								_, _fin := m.InitAOTBlock(&_sb5.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
+							_sb := &_tSelectSubBlock1{}
+							opt := runtime.RowVal(_row1, _items1[0])
+							_ = opt
+							_sb.n0 = m.ElemLeaf(schema.Button, nil, style.LayoutSpec{})
+							runtime.OnAction(m, _sb.n0, schema.EvClick, func() {
 								opt := runtime.RowVal(_row1, _items1[0])
 								_ = opt
-								_sb5.n0 = m.ElemBegin(schema.Button)
-								runtime.OnAction(m, _sb5.n0, schema.EvClick, func() {
-									opt := runtime.RowVal(_row1, _items1[0])
-									_ = opt
 //line select.gx:57
-									u.choose(opt.Value)
-								})
-								runtime.On(m, _sb5.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
-									_ = _ev
-									opt := runtime.RowVal(_row1, _items1[0])
-									_ = opt
+								u.choose(opt.Value)
+							})
+							runtime.On(m, _sb.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
+								_ = _ev
+								opt := runtime.RowVal(_row1, _items1[0])
+								_ = opt
 //line select.gx:58
-									u.onKey(_ev)
-								})
-								m.ApplyStyleAndMods(_sb5.n0, schema.Button.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TSelect_opt}, []runtime.CondClass{runtime.CondClass{Class: _gxStyle_TSelect_optSelected, When: runtime.Fn(func() bool {
-									opt := runtime.RowVal(_row1, _items1[0])
-									_ = opt
+								u.onKey(_ev)
+							})
+							_host := m.Host()
+							m.WatchBlock(m.CurrentBlock(), false, func() {
+								opt := runtime.RowVal(_row1, _items1[0])
+								_ = opt
+								var _cMask0 uint8
 //line select.gx:54
-									return opt.Value == u.Value.Get() || _row1.Index() == u.highlightIdx.Get()
-								})}}, runtime.Mods{}, nil)
-								m.ElemEnd()
-								_host := m.Host()
-								m.WatchBlock(&_sb5.BlockHead, false, func() {
-									opt := runtime.RowVal(_row1, _items1[0])
-									_ = opt
+								if opt.Value == u.Value.Get() || _row1.Index() == u.highlightIdx.Get() {
+									_cMask0 |= 1 << 0
+								}
+								if !_sb.init || _cMask0 != _sb.prevClass0 {
+									_sb.prevClass0 = _cMask0
+									runtime.SyncClasses(_host, _sb.n0, schema.Button.BaseTheme, _gxClasses_TSelect_2, _gxCondClasses_TSelect_0, uint64(_cMask0), style.LayoutSpec{}, _sb.init)
+								}
 //line select.gx:55
-									_v0 := opt.Label
+								_v0 := opt.Label
 //line select.gx:56
-									_v1 := opt.Disabled
-									if !_sb5.init || _v0 != _sb5.prev0 {
-										_sb5.prev0 = _v0
-										_host.SetString(_sb5.n0, schema.PropText.ID, _v0)
-									}
-									if !_sb5.init || _v1 != _sb5.prev1 {
-										_sb5.prev1 = _v1
-										_host.SetBool(_sb5.n0, schema.PropDisabled.ID, _v1)
-									}
-									_sb5.init = true
-								})
-								_fin()
-							})).Mount(m)
+								_v1 := opt.Disabled
+								if !_sb.init || _v0 != _sb.prev0 {
+									_sb.prev0 = _v0
+									_host.SetString(_sb.n0, schema.PropText.ID, _v0)
+								}
+								if !_sb.init || _v1 != _sb.prev1 {
+									_sb.prev1 = _v1
+									_host.SetBool(_sb.n0, schema.PropDisabled.ID, _v1)
+								}
+								_sb.init = true
+							})
 						})
 					})
 				}
@@ -270,13 +232,10 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 //line select.gx:69
 					OnUnmount: u.clearOverlay}).Mount(m)
 				m.ElemEnd()
-				_fin()
 			}), anim.Fade(120*1_000_000))
-			_fin()
 		}),
 	}}, nil, anim.Transition{})
 	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line select.gx:39
@@ -285,13 +244,13 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 		_v1 := u.Disabled.Get()
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
-			_host.SetString(_b.n1, schema.PropText.ID, _v0)
+			_host.SetString(_b.n0, schema.PropText.ID, _v0)
 		}
 		if !_b.init || _v1 != _b.prev1 {
 			_b.prev1 = _v1
-			_host.SetBool(_b.n1, schema.PropDisabled.ID, _v1)
+			_host.SetBool(_b.n0, schema.PropDisabled.ID, _v1)
 		}
 		_b.init = true
 	})
-	_finish()
+	m.LeaveAOT()
 }

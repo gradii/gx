@@ -17,6 +17,7 @@ const gxRuntimeImportPath = "github.com/gradii/gx/runtime"
 type CompileOptions struct {
 	Catalog        *Catalog
 	PeerComponents map[string]ComponentSig
+	BaseDir        string
 }
 
 func (o CompileOptions) withDefaults() CompileOptions {
@@ -82,9 +83,12 @@ func IndexDirectoryPeers(dir string, cat *Catalog) (map[string]ComponentSig, err
 			return nil, QualifyFileError(fullPath, ent.Name(), err)
 		}
 		for _, c := range ast.Components {
-			peers[c.Name] = InspectComponentSig(c, cat)
+			sig := InspectComponentSig(c, cat)
+			sig.TypeImports = defaultGXTypeImports(ast.Imports)
+			peers[c.Name] = sig
 		}
 	}
+	_ = scanGoPeerComponents(dir, peers)
 	resolveTransitiveRootKinds(peers)
 	return peers, nil
 }
@@ -116,6 +120,9 @@ func CompileAndWrite(gxPath string, opts ...CompileOptions) (*CompileResult, err
 	opt = opt.withDefaults()
 
 	dir := filepath.Dir(gxPath)
+	if opt.BaseDir == "" {
+		opt.BaseDir = dir
+	}
 	if opt.PeerComponents == nil {
 		if peers, err := IndexDirectoryPeers(dir, opt.Catalog); err == nil {
 			opt.PeerComponents = peers
@@ -264,8 +271,11 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 		peers[k] = v
 	}
 	for _, c := range file.Components {
-		peers[c.Name] = InspectComponentSig(c, opts.Catalog)
+		sig := InspectComponentSig(c, opts.Catalog)
+		sig.TypeImports = defaultGXTypeImports(file.Imports)
+		peers[c.Name] = sig
 	}
+	resolveImportedPeers(opts.BaseDir, file.Imports, opts.Catalog, peers)
 	resolveTransitiveRootKinds(peers)
 
 	rtPkg, rtImportLine := resolveRuntimeImportAlias(file.Imports)

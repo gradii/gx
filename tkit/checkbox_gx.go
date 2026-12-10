@@ -5,14 +5,17 @@ package tkit
 import (
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
+	"github.com/gradii/gx/style"
 )
+
+var _gxTView_TCheckbox = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TCheckbox", File: "checkbox.gx", Line: 3}
 
 type _tCheckboxRootBlock struct {
 	runtime.BlockHead
 	n0    runtime.NodeID
-	init  bool
 	prev0 string
 	prev1 bool
+	init  bool
 }
 
 type TCheckbox struct {
@@ -33,18 +36,15 @@ func (u TCheckbox) Mount(m *runtime.Assembler) {
 //line checkbox.gx:6
 	u.Disabled = u.Disabled.WithDefault(false)
 	_b := &_tCheckboxRootBlock{}
-	_ctx, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TCheckbox", File: "checkbox.gx", Line: 3}, func(_ctx *runtime.Ctx) {
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TCheckbox, u.Mods, func(_ctx *runtime.Ctx) {
 //line checkbox.gx:4
 		u.Checked = runtime.UseModel(_ctx, u.Checked, false)
 	})
-	_ = _ctx
-	_b.n0 = m.ElemBegin(schema.CheckBox)
+	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.CheckBox, nil, style.LayoutSpec{}, u.Mods, false)
 //line checkbox.gx:8
 	m.BindControlRef(trackFocus(m, u.Disabled), _b.n0)
 //line checkbox.gx:8
 	runtime.BindModel(m, _b.n0, schema.ModelPressed, u.Checked)
-	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line checkbox.gx:8
@@ -61,5 +61,5 @@ func (u TCheckbox) Mount(m *runtime.Assembler) {
 		}
 		_b.init = true
 	})
-	_finish()
+	m.LeaveAOT()
 }

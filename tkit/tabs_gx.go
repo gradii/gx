@@ -14,12 +14,16 @@ var _gxStyle_TTabs_bar = style.NewClass("TTabs.bar",
 	style.BgToken(style.TokenSurfaceInput),
 	style.BorderToken(1, style.TokenBorderSubtle))
 
+var _gxTView_TTabs = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TTabs", File: "tabs.gx", Line: 3}
+
+var (
+	_gxLayout_TTabs_0  = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}
+	_gxClasses_TTabs_0 = []*style.Class{_gxStyle_TTabs_bar}
+	_gxLayout_TTabs_1  = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}
+)
+
 type _tTabsRootBlock struct {
 	runtime.BlockHead
-	n0 runtime.NodeID
-	n1 runtime.NodeID
-	n2 runtime.NodeID
-	n3 runtime.NodeID
 }
 
 type TTabs struct {
@@ -37,31 +41,25 @@ func (_v TTabs) WithMods(mods runtime.Mods) TTabs {
 
 func (u TTabs) Mount(m *runtime.Assembler) {
 	_b := &_tTabsRootBlock{}
-	_ctx, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TTabs", File: "tabs.gx", Line: 3}, func(_ctx *runtime.Ctx) {
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TTabs, u.Mods, func(_ctx *runtime.Ctx) {
 //line tabs.gx:4
 		u.Active = runtime.UseModel(_ctx, u.Active, "")
 		u.Init(_ctx)
 	})
-	_ = _ctx
-	_b.n0 = m.ElemBegin(schema.VBox)
-	runtime.SetStatic(m, _b.n0, schema.PropGap, 10)
-	m.ApplyStyleAndMods(_b.n0, schema.VBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
-	_b.n1 = m.ElemBegin(schema.Panel)
-	m.ApplyStyleAndMods(_b.n1, schema.Panel.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), []*style.Class{_gxStyle_TTabs_bar}, nil, runtime.Mods{}, nil)
-	_b.n2 = m.ElemBegin(schema.HBox)
-	runtime.SetStatic(m, _b.n2, schema.PropGap, 4)
-	m.ApplyStyleAndMods(_b.n2, schema.HBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
+	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, _gxLayout_TTabs_0, u.Mods, false)
+	runtime.SetStatic(m, _n0, schema.PropGap, 10)
+	m.ElemBeginStyled(schema.Panel, _gxClasses_TTabs_0, _gxLayout_TTabs_1)
+	_n1 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TTabs_1)
+	runtime.SetStatic(m, _n1, schema.PropGap, 4)
 	m.Project(u.Bar)
 	m.ElemEnd()
 	m.ElemEnd()
-	_b.n3 = m.ElemBegin(schema.VBox)
-	runtime.SetStatic(m, _b.n3, schema.PropGap, 0)
-	m.ApplyStyleAndMods(_b.n3, schema.VBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
+	_n2 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TTabs_0)
+	runtime.SetStatic(m, _n2, schema.PropGap, 0)
 	m.Project(u.Children)
 	m.ElemEnd()
 	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
-	_finish()
+	m.LeaveAOT()
 }
 
 var _gxStyle_TTab_tab = style.NewClass("TTab.tab",
@@ -76,12 +74,20 @@ var _gxStyle_TTab_active = style.NewClass("TTab.active",
 	style.FontColorToken(style.TokenTextInverse),
 	style.OnHover(style.StateBgToken(style.TokenAccentHover)))
 
+var _gxTView_TTab = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TTab", File: "tabs.gx", Line: 24}
+
+var (
+	_gxClasses_TTab_0     = []*style.Class{_gxStyle_TTab_tab}
+	_gxCondClasses_TTab_0 = []*style.Class{_gxStyle_TTab_active}
+)
+
 type _tTabRootBlock struct {
 	runtime.BlockHead
-	n0    runtime.NodeID
-	init  bool
-	prev0 string
-	prev1 bool
+	n0         runtime.NodeID
+	prev0      string
+	prev1      bool
+	init       bool
+	prevClass0 uint32
 }
 
 type TTab struct {
@@ -101,27 +107,27 @@ func (u TTab) Mount(m *runtime.Assembler) {
 //line tabs.gx:27
 	u.Disabled = u.Disabled.WithDefault(false)
 	_b := &_tTabRootBlock{}
-	_ctx, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TTab", File: "tabs.gx", Line: 24}, func(_ctx *runtime.Ctx) {
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TTab, u.Mods, func(_ctx *runtime.Ctx) {
 		u.Init(_ctx)
 	})
-	_ = _ctx
-	_b.n0 = m.ElemBegin(schema.Button)
+	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.Button, nil, style.LayoutSpec{}, u.Mods, true)
 //line tabs.gx:45
 	m.BindControlRef(trackFocus(m, u.Disabled), _b.n0)
 	runtime.OnAction(m, _b.n0, schema.EvClick, func() {
-
 //line tabs.gx:50
 		u.selectSelf()
 	})
-	m.ApplyStyleAndMods(_b.n0, schema.Button.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TTab_tab}, []runtime.CondClass{runtime.CondClass{Class: _gxStyle_TTab_active, When: runtime.Fn(func() bool {
-
-//line tabs.gx:47
-		return u.isActive()
-	})}}, runtime.Mods{}, nil)
-	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
+		_cMask0 := runtime.ExtCondMask(u.Mods)
+//line tabs.gx:47
+		if u.isActive() {
+			_cMask0 |= 1 << 0
+		}
+		if !_b.init || _cMask0 != _b.prevClass0 {
+			_b.prevClass0 = _cMask0
+			runtime.SyncRootClasses(_host, _b.n0, schema.Button.BaseTheme, _gxClasses_TTab_0, _gxCondClasses_TTab_0, _cMask0, style.LayoutSpec{}, u.Mods, _b.init)
+		}
 //line tabs.gx:48
 		_v0 := u.Label.Get()
 //line tabs.gx:49
@@ -136,16 +142,15 @@ func (u TTab) Mount(m *runtime.Assembler) {
 		}
 		_b.init = true
 	})
-	_finish()
+	m.LeaveAOT()
 }
 
-type _tTabPanelSubBlock1 struct {
-	runtime.BlockHead
-}
+var _gxTView_TTabPanel = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TTabPanel", File: "tabs.gx", Line: 54}
+
+var _gxLayout_TTabPanel_0 = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}
 
 type _tTabPanelRootBlock struct {
 	runtime.BlockHead
-	n0 runtime.NodeID
 }
 
 type TTabPanel struct {
@@ -162,24 +167,17 @@ func (_v TTabPanel) WithMods(mods runtime.Mods) TTabPanel {
 
 func (u TTabPanel) Mount(m *runtime.Assembler) {
 	_b := &_tTabPanelRootBlock{}
-	_ctx, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TTabPanel", File: "tabs.gx", Line: 54}, func(_ctx *runtime.Ctx) {
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TTabPanel, u.Mods, func(_ctx *runtime.Ctx) {
 		u.Init(_ctx)
 	})
-	_ = _ctx
-	_b.n0 = m.ElemBegin(schema.VBox)
-	runtime.SetStatic(m, _b.n0, schema.PropGap, 8)
-	m.ApplyStyleAndMods(_b.n0, schema.VBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
-	m.MountHiddenChildren(_b.n0, runtime.Fn(func() bool {
-
+	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, _gxLayout_TTabPanel_0, u.Mods, false)
+	runtime.SetStatic(m, _n0, schema.PropGap, 8)
+	m.MountHiddenChildren(_n0, runtime.Fn(func() bool {
 //line tabs.gx:58
 		return !u.isActive()
 	}), runtime.ViewFunc(func(m *runtime.Assembler) {
-		_sb1 := &_tTabPanelSubBlock1{}
-		_, _fin := m.InitAOTBlock(&_sb1.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
 		m.Project(u.Children)
-		_fin()
 	}))
 	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
-	_finish()
+	m.LeaveAOT()
 }

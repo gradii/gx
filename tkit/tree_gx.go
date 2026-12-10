@@ -8,11 +8,15 @@ import (
 	"github.com/gradii/gx/style"
 )
 
+var _gxTView_TTree = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TTree", File: "tree.gx", Line: 3}
+
+var _gxLayout_TTree_0 = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}
+
 type _tTreeRootBlock struct {
 	runtime.BlockHead
 	n0    runtime.NodeID
-	init  bool
 	prev0 schema.TreeSpec
+	init  bool
 }
 
 type TTree struct {
@@ -30,31 +34,25 @@ func (_v TTree) WithMods(mods runtime.Mods) TTree {
 
 func (u TTree) Mount(m *runtime.Assembler) {
 	_b := &_tTreeRootBlock{}
-	_, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TTree", File: "tree.gx", Line: 3}, nil)
-	_b.n0 = m.ElemBegin(schema.Tree)
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TTree, u.Mods, nil)
+	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.Tree, nil, _gxLayout_TTree_0, u.Mods, false)
 //line tree.gx:10
 	m.BindControlRef(trackFocus(m, falseIn()), _b.n0)
 	runtime.On(m, _b.n0, schema.EvTreeSelect, func(_ev string) {
 		_ = _ev
-
 //line tree.gx:13
 		u.Select.Emit(nil, _ev)
 	})
 	runtime.On(m, _b.n0, schema.EvTreeCollapse, func(_ev schema.TreeCollapseEvent) {
 		_ = _ev
-
 //line tree.gx:14
 		u.Collapse.Emit(nil, _ev)
 	})
 	runtime.On(m, _b.n0, schema.EvTreeButton, func(_ev schema.TreeButtonEvent) {
 		_ = _ev
-
 //line tree.gx:15
 		u.ButtonClick.Emit(nil, _ev)
 	})
-	m.ApplyStyleAndMods(_b.n0, schema.Tree.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
-	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line tree.gx:11
@@ -65,5 +63,5 @@ func (u TTree) Mount(m *runtime.Assembler) {
 		}
 		_b.init = true
 	})
-	_finish()
+	m.LeaveAOT()
 }

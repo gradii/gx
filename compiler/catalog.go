@@ -47,13 +47,17 @@ const (
 )
 
 // ComponentSig records a component's parameter kinds, generic type parameter names,
-// and root arity for intra-package (same-file and cross-file) validation.
+// package type imports, and root arity for intra-package and local cross-package
+// compilation and validation.
 type ComponentSig struct {
-	Name            string
-	TypeParamNames  []string
-	Params          map[string]ParamDecl
-	RootKind        ComponentRootKind
-	rootDelegateTag string
+	Name              string
+	PkgQualifier      string
+	TypeParamNames    []string
+	Params            map[string]ParamDecl
+	TypeImports       map[string]string
+	RootKind          ComponentRootKind
+	HasEmbeddedFields bool
+	rootDelegateTag   string
 }
 
 // Catalog holds the extensible native widget, property, two-way model, event,
@@ -449,6 +453,7 @@ func InspectComponentSig(c ComponentDecl, cat *Catalog) ComponentSig {
 		Name:            c.Name,
 		TypeParamNames:  parseTypeArgIdentList(c.TypeArgs),
 		Params:          pm,
+		TypeImports:     defaultGXTypeImports(nil),
 		RootKind:        rk,
 		rootDelegateTag: delegate,
 	}

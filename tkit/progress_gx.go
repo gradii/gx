@@ -8,14 +8,18 @@ import (
 	"github.com/gradii/gx/style"
 )
 
+var _gxTView_TProgress = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TProgress", File: "progress.gx", Line: 3}
+
+var _gxLayout_TProgress_0 = style.LayoutSpec{Mask: style.LayoutHasMinHeight | style.LayoutHasSizeFlagsH, MinSize: style.Vec2{X: 0, Y: 18}, SizeFlagsH: style.SizeExpandFill}
+
 type _tProgressRootBlock struct {
 	runtime.BlockHead
 	n0    runtime.NodeID
-	init  bool
 	prev0 float64
 	prev1 float64
 	prev2 float64
 	prev3 bool
+	init  bool
 }
 
 type TProgress struct {
@@ -41,11 +45,8 @@ func (u TProgress) Mount(m *runtime.Assembler) {
 //line progress.gx:7
 	u.ShowPercent = u.ShowPercent.WithDefault(true)
 	_b := &_tProgressRootBlock{}
-	_, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TProgress", File: "progress.gx", Line: 3}, nil)
-	_b.n0 = m.ElemBegin(schema.ProgressBar)
-	m.ApplyStyleAndMods(_b.n0, schema.ProgressBar.BaseTheme, ((style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasMinHeight, MinSize: style.V2(0, 18)})).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
-	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TProgress, u.Mods, nil)
+	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.ProgressBar, nil, _gxLayout_TProgress_0, u.Mods, false)
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line progress.gx:10
@@ -56,15 +57,15 @@ func (u TProgress) Mount(m *runtime.Assembler) {
 		_v2 := u.Max.Get()
 //line progress.gx:13
 		_v3 := u.ShowPercent.Get()
-		if !_b.init || _v0 != _b.prev0 {
+		if !_b.init || !runtime.EqFloat64(_v0, _b.prev0) {
 			_b.prev0 = _v0
 			_host.SetFloat(_b.n0, schema.PropValue.ID, _v0)
 		}
-		if !_b.init || _v1 != _b.prev1 {
+		if !_b.init || !runtime.EqFloat64(_v1, _b.prev1) {
 			_b.prev1 = _v1
 			_host.SetFloat(_b.n0, schema.PropMinValue.ID, _v1)
 		}
-		if !_b.init || _v2 != _b.prev2 {
+		if !_b.init || !runtime.EqFloat64(_v2, _b.prev2) {
 			_b.prev2 = _v2
 			_host.SetFloat(_b.n0, schema.PropMaxValue.ID, _v2)
 		}
@@ -74,5 +75,5 @@ func (u TProgress) Mount(m *runtime.Assembler) {
 		}
 		_b.init = true
 	})
-	_finish()
+	m.LeaveAOT()
 }

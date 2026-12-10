@@ -16,19 +16,12 @@ var _gxStyle_TPopover_pop = style.NewClass("TPopover.pop",
 	style.BgToken(style.TokenSurfaceElevated),
 	style.BorderToken(1, style.TokenBorderDefault))
 
-type _tPopoverSubBlock2 struct {
-	runtime.BlockHead
-	n0 runtime.NodeID
-}
+var _gxTView_TPopover = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TPopover", File: "popover.gx", Line: 5}
 
-type _tPopoverSubBlock1 struct {
-	runtime.BlockHead
-}
+var _gxClasses_TPopover_0 = []*style.Class{_gxStyle_TPopover_pop}
 
 type _tPopoverRootBlock struct {
 	runtime.BlockHead
-	n0 runtime.NodeID
-	n1 runtime.NodeID
 }
 
 type TPopover struct {
@@ -48,37 +41,31 @@ func (_v TPopover) WithMods(mods runtime.Mods) TPopover {
 
 func (u TPopover) Mount(m *runtime.Assembler) {
 	_b := &_tPopoverRootBlock{}
-	_ctx, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TPopover", File: "popover.gx", Line: 5}, func(_ctx *runtime.Ctx) {
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TPopover, u.Mods, func(_ctx *runtime.Ctx) {
 //line popover.gx:6
 		u.Open = runtime.UseModel(_ctx, u.Open, false)
 		u.Init(_ctx)
 	})
-	_ = _ctx
-	_b.n0 = m.ElemBegin(schema.VBox)
+	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, style.LayoutSpec{}, u.Mods, false)
 //line popover.gx:16
-	m.BindControlRef(&u.rootRef, _b.n0)
-	runtime.SetStatic(m, _b.n0, schema.PropGap, 0)
-	_b.n1 = m.ElemBegin(schema.HBox)
+	m.BindControlRef(&u.rootRef, _n0)
+	runtime.SetStatic(m, _n0, schema.PropGap, 0)
+	_n1 := m.ElemBegin(schema.HBox)
 //line popover.gx:17
-	m.BindControlRef(&u.triggerRef, _b.n1)
+	m.BindControlRef(&u.triggerRef, _n1)
 	m.Project(u.Trigger)
 	m.ElemEnd()
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-
 //line popover.gx:20
 			return u.Open.Get()
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-			_sb1 := &_tPopoverSubBlock1{}
-			_, _fin := m.InitAOTBlock(&_sb1.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
 			m.MountPortal("popover", runtime.ViewFunc(func(m *runtime.Assembler) {
-				_sb2 := &_tPopoverSubBlock2{}
-				_, _fin := m.InitAOTBlock(&_sb2.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-				_sb2.n0 = m.ElemBegin(schema.Panel)
+				_n0 := m.ElemBeginStyled(schema.Panel, _gxClasses_TPopover_0, style.LayoutSpec{})
+				m.Host().SetTestID(_n0, "tpopover-card")
 //line popover.gx:22
-				m.BindControlRef(&u.popupRef, _sb2.n0)
-				m.ApplyStyleAndMods(_sb2.n0, schema.Panel.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TPopover_pop}, nil, runtime.Mods{TestID: "tpopover-card"}, nil)
+				m.BindControlRef(&u.popupRef, _n0)
 				m.Project(u.Content)
 //line popover.gx:24
 				(popupAnchor{
@@ -93,12 +80,9 @@ func (u TPopover) Mount(m *runtime.Assembler) {
 //line popover.gx:29
 					OnUnmount: u.clearOverlay}).Mount(m)
 				m.ElemEnd()
-				_fin()
 			}), anim.Fade(120*1_000_000))
-			_fin()
 		}),
 	}}, nil, anim.Transition{})
 	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
-	_finish()
+	m.LeaveAOT()
 }

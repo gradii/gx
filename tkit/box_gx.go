@@ -15,12 +15,18 @@ var _gxStyle_TVBox_surface = style.NewClass("TVBox.surface",
 	style.BgToken(style.TokenSurfaceCard),
 	style.BorderToken(1, style.TokenBorderSubtle))
 
+var _gxTView_TVBox = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TVBox", File: "box.gx", Line: 3}
+
+var (
+	_gxClasses_TVBox_0 = []*style.Class{_gxStyle_TVBox_surface}
+	_gxLayout_TVBox_0  = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}
+)
+
 type _tVBoxRootBlock struct {
 	runtime.BlockHead
 	n0    runtime.NodeID
-	n1    runtime.NodeID
-	init  bool
 	prev0 int
+	init  bool
 }
 
 type TVBox struct {
@@ -38,26 +44,23 @@ func (u TVBox) Mount(m *runtime.Assembler) {
 //line box.gx:4
 	u.Gap = u.Gap.WithDefault(8)
 	_b := &_tVBoxRootBlock{}
-	_, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TVBox", File: "box.gx", Line: 3}, nil)
-	_b.n0 = m.ElemBegin(schema.Panel)
-	m.ApplyStyleAndMods(_b.n0, schema.Panel.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TVBox_surface}, nil, runtime.Mods{}, nil)
-	_b.n1 = m.ElemBegin(schema.VBox)
-	m.ApplyStyleAndMods(_b.n1, schema.VBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TVBox, u.Mods, nil)
+	m.ElemBeginRoot(&_b.BlockHead, schema.Panel, _gxClasses_TVBox_0, style.LayoutSpec{}, u.Mods, false)
+	_b.n0 = m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TVBox_0)
 	m.Project(u.Children)
 	m.ElemEnd()
 	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line box.gx:12
 		_v0 := u.Gap.Get()
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
-			_host.SetInt(_b.n1, schema.PropGap.ID, _v0)
+			_host.SetInt(_b.n0, schema.PropGap.ID, _v0)
 		}
 		_b.init = true
 	})
-	_finish()
+	m.LeaveAOT()
 }
 
 var _gxStyle_THBox_surface = style.NewClass("THBox.surface",
@@ -66,12 +69,18 @@ var _gxStyle_THBox_surface = style.NewClass("THBox.surface",
 	style.BgToken(style.TokenSurfaceCard),
 	style.BorderToken(1, style.TokenBorderSubtle))
 
+var _gxTView_THBox = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "THBox", File: "box.gx", Line: 18}
+
+var (
+	_gxClasses_THBox_0 = []*style.Class{_gxStyle_THBox_surface}
+	_gxLayout_THBox_0  = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}
+)
+
 type _tHBoxRootBlock struct {
 	runtime.BlockHead
 	n0    runtime.NodeID
-	n1    runtime.NodeID
-	init  bool
 	prev0 int
+	init  bool
 }
 
 type THBox struct {
@@ -89,26 +98,23 @@ func (u THBox) Mount(m *runtime.Assembler) {
 //line box.gx:19
 	u.Gap = u.Gap.WithDefault(8)
 	_b := &_tHBoxRootBlock{}
-	_, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "THBox", File: "box.gx", Line: 18}, nil)
-	_b.n0 = m.ElemBegin(schema.Panel)
-	m.ApplyStyleAndMods(_b.n0, schema.Panel.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_THBox_surface}, nil, runtime.Mods{}, nil)
-	_b.n1 = m.ElemBegin(schema.HBox)
-	m.ApplyStyleAndMods(_b.n1, schema.HBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
+	m.EnterAOT(&_b.BlockHead, &_gxTView_THBox, u.Mods, nil)
+	m.ElemBeginRoot(&_b.BlockHead, schema.Panel, _gxClasses_THBox_0, style.LayoutSpec{}, u.Mods, false)
+	_b.n0 = m.ElemBeginStyled(schema.HBox, nil, _gxLayout_THBox_0)
 	m.Project(u.Children)
 	m.ElemEnd()
 	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line box.gx:27
 		_v0 := u.Gap.Get()
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
-			_host.SetInt(_b.n1, schema.PropGap.ID, _v0)
+			_host.SetInt(_b.n0, schema.PropGap.ID, _v0)
 		}
 		_b.init = true
 	})
-	_finish()
+	m.LeaveAOT()
 }
 
 var _gxStyle_TBox_surface = style.NewClass("TBox.surface",
@@ -117,23 +123,27 @@ var _gxStyle_TBox_surface = style.NewClass("TBox.surface",
 	style.BgToken(style.TokenSurfaceCard),
 	style.BorderToken(1, style.TokenBorderSubtle))
 
+var _gxTView_TBox = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TBox", File: "box.gx", Line: 34}
+
+var (
+	_gxClasses_TBox_0 = []*style.Class{_gxStyle_TBox_surface}
+	_gxLayout_TBox_0  = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}
+)
+
 type _tBoxSubBlock1 struct {
-	runtime.BlockHead
 	n0    runtime.NodeID
-	init  bool
 	prev0 int
+	init  bool
 }
 
 type _tBoxSubBlock2 struct {
-	runtime.BlockHead
 	n0    runtime.NodeID
-	init  bool
 	prev0 int
+	init  bool
 }
 
 type _tBoxRootBlock struct {
 	runtime.BlockHead
-	n0 runtime.NodeID
 }
 
 type TBox struct {
@@ -154,54 +164,45 @@ func (u TBox) Mount(m *runtime.Assembler) {
 //line box.gx:36
 	u.Gap = u.Gap.WithDefault(8)
 	_b := &_tBoxRootBlock{}
-	_, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TBox", File: "box.gx", Line: 34}, nil)
-	_b.n0 = m.ElemBegin(schema.Panel)
-	m.ApplyStyleAndMods(_b.n0, schema.Panel.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TBox_surface}, nil, runtime.Mods{}, nil)
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TBox, u.Mods, nil)
+	m.ElemBeginRoot(&_b.BlockHead, schema.Panel, _gxClasses_TBox_0, style.LayoutSpec{}, u.Mods, false)
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-
 //line box.gx:44
 			return u.Horizontal.Get()
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-			_sb1 := &_tBoxSubBlock1{}
-			_, _fin := m.InitAOTBlock(&_sb1.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-			_sb1.n0 = m.ElemBegin(schema.HBox)
-			m.ApplyStyleAndMods(_sb1.n0, schema.HBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
+			_sb := &_tBoxSubBlock1{}
+			_sb.n0 = m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TBox_0)
 			m.Project(u.Children)
 			m.ElemEnd()
 			_host := m.Host()
-			m.WatchBlock(&_sb1.BlockHead, false, func() {
+			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line box.gx:45
 				_v0 := u.Gap.Get()
-				if !_sb1.init || _v0 != _sb1.prev0 {
-					_sb1.prev0 = _v0
-					_host.SetInt(_sb1.n0, schema.PropGap.ID, _v0)
+				if !_sb.init || _v0 != _sb.prev0 {
+					_sb.prev0 = _v0
+					_host.SetInt(_sb.n0, schema.PropGap.ID, _v0)
 				}
-				_sb1.init = true
+				_sb.init = true
 			})
-			_fin()
 		}),
 	}}, runtime.ViewFunc(func(m *runtime.Assembler) {
-		_sb2 := &_tBoxSubBlock2{}
-		_, _fin := m.InitAOTBlock(&_sb2.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-		_sb2.n0 = m.ElemBegin(schema.VBox)
-		m.ApplyStyleAndMods(_sb2.n0, schema.VBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
+		_sb := &_tBoxSubBlock2{}
+		_sb.n0 = m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TBox_0)
 		m.Project(u.Children)
 		m.ElemEnd()
 		_host := m.Host()
-		m.WatchBlock(&_sb2.BlockHead, false, func() {
+		m.WatchBlock(m.CurrentBlock(), false, func() {
 //line box.gx:49
 			_v0 := u.Gap.Get()
-			if !_sb2.init || _v0 != _sb2.prev0 {
-				_sb2.prev0 = _v0
-				_host.SetInt(_sb2.n0, schema.PropGap.ID, _v0)
+			if !_sb.init || _v0 != _sb.prev0 {
+				_sb.prev0 = _v0
+				_host.SetInt(_sb.n0, schema.PropGap.ID, _v0)
 			}
-			_sb2.init = true
+			_sb.init = true
 		})
-		_fin()
 	}), anim.Transition{})
 	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
-	_finish()
+	m.LeaveAOT()
 }

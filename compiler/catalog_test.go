@@ -149,7 +149,8 @@ component (b *Badge) Badge(in Label: string) {
 component (u *TankMeter) TankMeter(in Done: float64, in Total: float64, in Alpha: float32) {
 	<VBox>
 		<ProgressBar value={u.Done.Get() / u.Total.Get()} opacity32={u.Alpha.Get()} tooltip={runtime.GOOS} />
-		<Badge label={runtime.GOARCH} />
+		<Badge Label={runtime.GOARCH} />
+		<ExternalUnknownBadge label={runtime.GOARCH} />
 	</VBox>
 }
 `

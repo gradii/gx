@@ -102,7 +102,7 @@ func TestCompileGXGeneratesFlatAOTBlocksStylesAndOneTimeScaffold(t *testing.T) {
 		"_row1.Odd()",
 		"_row1.Index()",
 		"_row1.Last()",
-		"runtime.NewLiveProp(m,",
+		"runtime.LazyProp(m, func() string",
 		"var _gxTView_Badge = runtime.TView{Type: runtime.TViewComponent",
 		"m.EnterAOT(&_b.BlockHead, &_gxTView_Badge, u.Mods, nil)",
 		"m.LeaveAOT()",

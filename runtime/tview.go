@@ -38,10 +38,6 @@ func (tv *TView) label(includeRootKind bool) string {
 	return label
 }
 
-// CompMeta is a temporary type alias for TView used solely by pre-Step-7 generated
-// *_gx.go files calling InitAOTBlock; all hand-written and newly compiled code uses *TView.
-type CompMeta = TView
-
 // Shared immutable TView descriptors for built-in runtime blocks (0 mount allocations).
 var (
 	TViewRootBlock     = TView{Type: TViewRoot, Kind: "Root", Name: "Root"}
