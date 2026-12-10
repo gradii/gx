@@ -36,6 +36,7 @@ type Tree struct {
 	env            *Env
 	root           *BlockHead
 	onError        func(err any, stack []byte)
+	onDiag         func(Diagnostic)
 	portalTargets  map[string]NodeID
 	defaultOverlay NodeID
 	buckets        [][]*BlockHead
@@ -46,6 +47,7 @@ type Tree struct {
 	forceImmediate int
 	inLeaveHold    int
 	flushing       bool
+	strictDiag     bool
 }
 
 // MountOption configures MountRoot.

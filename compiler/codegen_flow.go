@@ -109,6 +109,8 @@ func (sb *subBlockBuilder) emitFor(n *ForNode) error {
 
 	outerPreamble := sb.gc.emitInlineLoopCaptures(sb.loops)
 	itemsExpr := rewriteDollarVars(n.ItemsExpr, sb.loops)
+	firstTrackExpr := rewriteTrackDollarVars(n.TrackExpr, "0", "len("+itemsVar+")")
+	loopTrackExpr := rewriteTrackDollarVars(n.TrackExpr, "_i", "len("+itemsVar+")")
 
 	fmt.Fprintf(&sb.buf, "\t{\n\t\tvar %s %s.ForScope\n", forVar, rt)
 	fmt.Fprintf(&sb.buf, "\t\t%s.Init(m, %v, %s, anim.Transition{})\n", forVar, trackIdx, emptyFn)
@@ -116,14 +118,30 @@ func (sb *subBlockBuilder) emitFor(n *ForNode) error {
 	fmt.Fprintf(&sb.buf, "//line %s:%d\n\t\t\t%s := %s\n", sb.gc.file.Filename, n.Pos.Line, itemsVar, itemsExpr)
 	fmt.Fprintf(&sb.buf, "\t\t\tif len(%s) == 0 {\n\t\t\t\t%s.ClearToEmpty()\n\t\t\t\treturn\n\t\t\t}\n", itemsVar, forVar)
 	fmt.Fprintf(&sb.buf, "\t\t\t%s := %s[0]\n\t\t\t_ = %s\n", n.ItemVar, itemsVar, n.ItemVar)
-	fmt.Fprintf(&sb.buf, "//line %s:%d\n\t\t\t_firstKey := %s\n", sb.gc.file.Filename, n.Pos.Line, n.TrackExpr)
+	fmt.Fprintf(&sb.buf, "//line %s:%d\n\t\t\t_firstKey := %s\n", sb.gc.file.Filename, n.Pos.Line, firstTrackExpr)
 	fmt.Fprintf(&sb.buf, "\t\t\t_keys := %s.AcquireKeyBuf(&%s, _firstKey, len(%s))\n", rt, forVar, itemsVar)
 	fmt.Fprintf(&sb.buf, "\t\t\tfor _i := range %s {\n\t\t\t\t%s := %s[_i]\n\t\t\t\t_ = %s\n\t\t\t\t_keys[_i] = %s\n\t\t\t}\n",
-		itemsVar, n.ItemVar, itemsVar, n.ItemVar, n.TrackExpr)
+		itemsVar, n.ItemVar, itemsVar, n.ItemVar, loopTrackExpr)
 	fmt.Fprintf(&sb.buf, "\t\t\t%s.SyncFor(&%s, %s, _keys, func(m *%s.Assembler, %s *%s.ForRow) {\n\t\t\t\t(%s).Mount(m)\n\t\t\t})\n",
 		rt, forVar, itemsVar, rt, rowVar, rt, rowView)
 	sb.buf.WriteString("\t\t})\n\t}\n")
 	return nil
+}
+
+func rewriteTrackDollarVars(expr, idxExpr, countExpr string) string {
+	if !strings.Contains(expr, "$") {
+		return expr
+	}
+	return transformDollarTokens(expr, func(ident string) (string, bool) {
+		switch ident {
+		case "index":
+			return idxExpr, true
+		case "count":
+			return countExpr, true
+		default:
+			return "", false
+		}
+	})
 }
 
 func (gc *genCtx) emitLoopPreamble(loops []forLoopCtx) string {

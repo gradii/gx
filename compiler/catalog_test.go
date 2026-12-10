@@ -172,3 +172,25 @@ component (u *TankMeter) TankMeter(in Done: float64, in Total: float64, in Alpha
 		t.Fatalf("expected WatchBlock(..., false, ...), got:\n%s", code)
 	}
 }
+
+func TestCompileForTrackDollarIndex(t *testing.T) {
+	src := `package hud
+
+component (u *TagStrip) TagStrip(in Tags: []string) {
+	<HBox>
+		@for (tag of u.Tags.Get(); track $index) {
+			<Label text={tag} />
+		}
+	</HBox>
+}
+`
+	res, err := CompileFile("tag_strip.gx", []byte(src))
+	if err != nil {
+		t.Fatalf("CompileFile failed on track $index: %v", err)
+	}
+	mustParseValidGo(t, "tag_strip_gx.go", res.GoCode)
+	code := string(res.GoCode)
+	if !strings.Contains(code, "_firstKey := 0") || !strings.Contains(code, "_keys[_i] = _i") {
+		t.Fatalf("expected track $index to compile to _firstKey := 0 and _keys[_i] = _i, got:\n%s", code)
+	}
+}

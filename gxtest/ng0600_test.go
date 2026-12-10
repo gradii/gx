@@ -75,6 +75,21 @@ func TestNG0600TemplateAndStructuralDirectivesForbidSignalWrites(t *testing.T) {
 		})
 	})
 
+	expectWritePanic(t, "RepeaterKeyFn", func(_ *signals.Runtime, victim *signals.Signal[int]) runtime.View {
+		return runtime.ViewFunc(func(m *runtime.Assembler) {
+			runtime.MountRepeater(m, runtime.RepeaterConfig[int, int]{
+				Items: runtime.V([]int{1}),
+				KeyFn: func(v int) int {
+					victim.Set(33)
+					return v
+				},
+				Row: func(_ *runtime.RowCtx[int, int]) runtime.View {
+					return nil
+				},
+			})
+		})
+	})
+
 	expectWritePanic(t, "KeyedExpr", func(_ *signals.Runtime, victim *signals.Signal[int]) runtime.View {
 		return runtime.ViewFunc(func(m *runtime.Assembler) {
 			runtime.MountKeyed(m, runtime.Fn(func() int {
