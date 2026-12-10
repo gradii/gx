@@ -909,3 +909,77 @@ func TestGodotZeroCGoFeedbackLoopsTweenAndGenerationalControlOf(t *testing.T) {
 		t.Fatal("expected all unmounted Godot C++ nodes freed or queued for deletion (0 un-freed orphan leaks)")
 	}
 }
+
+func TestGodotAfterRenderSameFramePopupDynamicTextGrowthAutoFlip(t *testing.T) {
+	tree := requireSceneTree(t)
+	stage := mountStage(t, tree)
+
+	srt := godot.NewRuntime()
+	popOpen := srt.NewSignal(true)
+	popText := srt.NewSignal("Short 1-line note")
+
+	var wrapRef runtime.Ref[runtime.ControlHandle]
+	app := godot.MountApp(stage, ui.Control(
+		ui.VBox(
+			tkit.TPopover{
+				Open:    runtime.Bind[bool](popOpen),
+				Trigger: ui.Button("Anchor Trigger").MinSize(120, 28),
+				Content: ui.Label().BindText(runtime.S[string](popText)),
+			},
+		).Ref(&wrapRef),
+	), godot.MountOptions{Runtime: srt})
+
+	vp := app.Host().ViewportRect()
+	// Leave 90px below the 28px-tall trigger: fits a 1-line popover below, overflows when 12 lines are appended.
+	trigY := Float.X(vp.Bottom() - 118)
+	trigPos := Vector2.XY{X: 160, Y: trigY}
+	wrapH, _ := wrapRef.Get()
+	wrapCtrl, _ := godot.ControlOf(app.Host(), wrapH)
+	wrapCtrl.SetSize(Vector2.XY{X: 120, Y: 28})
+	wrapCtrl.SetGlobalPosition(trigPos)
+	if innerVBox, ok := Object.As[Control.Instance](wrapCtrl.AsNode().GetChild(0)); ok {
+		innerVBox.SetSize(Vector2.XY{X: 120, Y: 28})
+		innerVBox.SetGlobalPosition(trigPos)
+	}
+
+	app.Root().Tree().RequestAfterRender()
+	app.Flush()
+
+	popID, ok := app.Host().FindByTestID("tpopover-card")
+	if !ok {
+		t.Fatal("missing tpopover-card")
+	}
+	initialRect := app.Host().GlobalRect(popID)
+	trigBottom := float32(trigY) + 28
+	if initialRect.Pos.Y <= trigBottom {
+		t.Fatalf("expected 1-line Godot TPopover placed BELOW trigger (Y > %.1f), got %+v", trigBottom, initialRect)
+	}
+
+	// Same-frame dynamic text growth: 14 lines -> height > 2x and overflows viewport bottom -> flips ABOVE trigger!
+	popText.Set(strings.Repeat("Godot 4.7 dynamic multiline diagnostic line\n", 13) + "Line 14")
+	app.Flush()
+
+	grownSize := app.Host().CombinedMinSize(popID)
+	grownRect := app.Host().GlobalRect(popID)
+	if grownSize.Y < initialRect.Size.Y*2 {
+		t.Fatalf("expected Godot popup height to more than double, got initial=%.1f grown=%.1f", initialRect.Size.Y, grownSize.Y)
+	}
+	if grownRect.Pos.Y+grownSize.Y > float32(trigY) {
+		t.Fatalf("expected grown Godot TPopover (H=%.1f) to flip ABOVE trigger (Y=%.1f) in same frame, got Pos=%+v",
+			grownSize.Y, float32(trigY), grownRect.Pos)
+	}
+
+	// Shrink back to 1 line -> flips back BELOW trigger and shrinks bounding box in the same frame!
+	popText.Set("Short 1-line note")
+	app.Flush()
+	shrunkRect := app.Host().GlobalRect(popID)
+	if shrunkRect.Pos.Y <= trigBottom {
+		t.Fatalf("expected shrunk Godot TPopover to flip back BELOW trigger (Y > %.1f), got %+v", trigBottom, shrunkRect)
+	}
+	if shrunkRect.Size.Y > initialRect.Size.Y+1 {
+		t.Fatalf("expected shrunk Godot TPopover bounding box height to reset back to ~%.1f, got %.1f",
+			initialRect.Size.Y, shrunkRect.Size.Y)
+	}
+
+	app.Destroy()
+}

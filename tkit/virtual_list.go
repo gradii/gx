@@ -157,6 +157,46 @@ func (vl TVirtualList[T]) build(c *runtime.Ctx) runtime.View {
 		})
 	})
 
+	if vl.VariableHeight {
+		measuredHeights := make([]float32, poolSize)
+		c.AfterRenderEffect(runtime.AfterRenderSpec{
+			EarlyRead: func() {
+				// Track list items, scroll offset, and visible slot items so unrelated
+				// HUD updates (e.g. 60Hz FPS counters) trigger 0 row measurements.
+				_ = vl.Items.Get()
+				_ = scrollY.Get()
+				for p, sl := range slots {
+					measuredHeights[p] = 0
+					if !sl.visibleSig.Get() || sl.assignedIdx < 0 {
+						continue
+					}
+					_ = sl.itemSig.Get()
+					if h, ok := sl.rowRef.Get(); ok {
+						if y := h.CombinedMinSize().Y; y > 0 {
+							measuredHeights[p] = y
+						}
+					}
+				}
+			},
+			Write: func() {
+				anyChanged := false
+				for p, sl := range slots {
+					mh := measuredHeights[p]
+					if sl.assignedIdx < 0 || mh <= 0 {
+						continue
+					}
+					if ht.RowHeight(sl.assignedIdx) != mh {
+						ht.SetRowHeight(sl.assignedIdx, mh)
+						anyChanged = true
+					}
+				}
+				if anyChanged {
+					reconcileViewport(vl.Items.Get(), scrollY.Get())
+				}
+			},
+		})
+	}
+
 	slotViews := make([]runtime.View, 0, poolSize)
 	for p := 0; p < poolSize; p++ {
 		sl := slots[p]
@@ -215,7 +255,11 @@ func positionedSlotView(
 	return runtime.ViewFunc(func(m *runtime.Assembler) {
 		var b runtime.BlockHead
 		m.EnterAOTSub(&b, &_tviewVirtualSlot)
-		id := m.ElemBegin(schema.Control)
+		slotWidget := schema.Control
+		if measureOnResize {
+			slotWidget = schema.Margin
+		}
+		id := m.ElemBegin(slotWidget)
 		m.BindControlRef(ref, id)
 		if measureOnResize && reportH != nil {
 			runtime.OnAction(m, id, schema.EvResized, func() {

@@ -35,6 +35,16 @@ func closeProvideScope(head *BlockHead) {
 	head.flags &^= flagCanProvide | flagCanInject
 }
 
+func assertAfterRenderScope(b *BlockHead, method string) {
+	if b == nil || !b.canInject() {
+		var path string
+		if b != nil {
+			path = b.Path()
+		}
+		panic(fmt.Sprintf("gx/runtime: Ctx.%s called outside component constructor/init context (NG0203) at %s", method, path))
+	}
+}
+
 func formatDebugSignalName(c *Ctx, suffix string) string {
 	if c == nil || c.block == nil {
 		return suffix

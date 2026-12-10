@@ -13,6 +13,7 @@ func runConstructorScope(_ *BlockHead, fn func()) {
 
 func openProvideScope(_ *BlockHead)                 {}
 func closeProvideScope(_ *BlockHead)                {}
+func assertAfterRenderScope(_ *BlockHead, _ string) {}
 func formatDebugSignalName(_ *Ctx, _ string) string { return "" }
 func setBlockDebugName(_ *BlockHead, _ string)      {}
 func setBlockDebugKey[K any](_ *BlockHead, _ K)     {}

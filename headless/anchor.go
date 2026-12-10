@@ -178,6 +178,20 @@ func ComputePlacement(
 	}
 }
 
+func measurePopupSize(popup runtime.Measurable) style.Vec2 {
+	popSize := popup.CombinedMinSize()
+	if popSize.X <= 0 || popSize.Y <= 0 {
+		curRect := popup.GlobalRect()
+		if popSize.X <= 0 {
+			popSize.X = curRect.Size.X
+		}
+		if popSize.Y <= 0 {
+			popSize.Y = curRect.Size.Y
+		}
+	}
+	return popSize
+}
+
 // PositionMeasurableNow synchronously measures popup & trigger via runtime.Measurable,
 // solves 4-edge auto-flip against popup.Host().ViewportRect(), and writes
 // popup.SetGlobalPosition(res.Pos) before first draw (0 flicker).
@@ -189,14 +203,7 @@ func PositionMeasurableNow(popup, trigger runtime.Measurable, cfg AnchorConfig) 
 	if host == nil {
 		return PlacementResult{}
 	}
-	popSize := popup.CombinedMinSize()
-	curRect := popup.GlobalRect()
-	if curRect.Size.X > popSize.X {
-		popSize.X = curRect.Size.X
-	}
-	if curRect.Size.Y > popSize.Y {
-		popSize.Y = curRect.Size.Y
-	}
+	popSize := measurePopupSize(popup)
 	vp := host.ViewportRect()
 	if vp.Size.X <= 0 || vp.Size.Y <= 0 {
 		return PlacementResult{}
@@ -204,6 +211,79 @@ func PositionMeasurableNow(popup, trigger runtime.Measurable, cfg AnchorConfig) 
 	res := ComputePlacement(trigger.GlobalRect(), popSize, vp, cfg.Placement, cfg.Gap, cfg.ViewportMargin)
 	popup.SetGlobalPosition(res.Pos)
 	return res
+}
+
+// BindPopupAnchorInTree positions popup immediately relative to trigger, registers a
+// phased EarlyRead -> Write AfterRender hook on m so same-frame dynamic content growth
+// or shrinkage re-anchors and 4-edge auto-flips before pixels are drawn, and attaches
+// an out-of-band EvResized listener.
+func BindPopupAnchorInTree(
+	m *runtime.Assembler,
+	popupRef, triggerRef *runtime.Ref[runtime.ControlHandle],
+	cfg AnchorConfig,
+) (detach func()) {
+	baseDetach := BindPopupAnchor(popupRef, triggerRef, cfg)
+	if m == nil {
+		return baseDetach
+	}
+	var (
+		valid    bool
+		pop      runtime.ControlHandle
+		trigRect style.Rect
+		popSize  style.Vec2
+		vp       style.Rect
+		hasLast  bool
+		lastPos  style.Vec2
+		lastSize style.Vec2
+	)
+	if popupRef != nil && triggerRef != nil {
+		if p, ok1 := popupRef.Get(); ok1 {
+			if _, ok2 := triggerRef.Get(); ok2 && p.Host() != nil {
+				lastSize = measurePopupSize(p)
+				lastPos = p.GlobalRect().Pos
+				hasLast = true
+			}
+		}
+	}
+	unreg := m.AfterEveryRender(runtime.AfterRenderSpec{
+		EarlyRead: func() {
+			valid = false
+			if popupRef == nil || triggerRef == nil {
+				return
+			}
+			p, ok1 := popupRef.Get()
+			t, ok2 := triggerRef.Get()
+			if !ok1 || !ok2 || p.Host() == nil {
+				return
+			}
+			vp = p.Host().ViewportRect()
+			if vp.Size.X <= 0 || vp.Size.Y <= 0 {
+				return
+			}
+			pop = p
+			trigRect = t.GlobalRect()
+			popSize = measurePopupSize(p)
+			valid = true
+		},
+		Write: func() {
+			if !valid {
+				return
+			}
+			res := ComputePlacement(trigRect, popSize, vp, cfg.Placement, cfg.Gap, cfg.ViewportMargin)
+			if !hasLast || res.Pos != lastPos || popSize != lastSize {
+				hasLast = true
+				lastPos = res.Pos
+				lastSize = popSize
+				pop.SetGlobalPosition(res.Pos)
+			}
+		},
+	})
+	return func() {
+		unreg()
+		if baseDetach != nil {
+			baseDetach()
+		}
+	}
 }
 
 // BindPopupAnchor positions popup immediately relative to trigger and re-anchors

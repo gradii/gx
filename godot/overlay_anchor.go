@@ -100,18 +100,21 @@ func PositionPopup(
 		return headless.PlacementResult{}
 	}
 	minSize := fromGDVec2(popup.GetCombinedMinimumSize())
-	curRect := fromGDRect(popup.GetRect())
-	if curRect.Size.X > minSize.X {
-		minSize.X = curRect.Size.X
-	}
-	if curRect.Size.Y > minSize.Y {
-		minSize.Y = curRect.Size.Y
+	if minSize.X <= 0 || minSize.Y <= 0 {
+		curRect := fromGDRect(popup.GetRect())
+		if minSize.X <= 0 {
+			minSize.X = curRect.Size.X
+		}
+		if minSize.Y <= 0 {
+			minSize.Y = curRect.Size.Y
+		}
 	}
 
 	trigRect := fromGDRect(trigger.GetGlobalRect())
 	vpRect := resolveViewportRect(popup, Control.Nil)
 
 	res := headless.ComputePlacement(trigRect, minSize, vpRect, preferred, gapPx, marginPx)
+	popup.SetSize(Vector2.XY{})
 	popup.SetGlobalPosition(Vector2.XY{
 		X: Float.X(res.Pos.X),
 		Y: Float.X(res.Pos.Y),

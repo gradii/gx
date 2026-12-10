@@ -39,7 +39,10 @@ type scheduledAnim struct {
 	onDone    func()
 }
 
-var _ runtime.Host = (*Host)(nil)
+var (
+	_ runtime.Host          = (*Host)(nil)
+	_ runtime.LayoutFlusher = (*Host)(nil)
+)
 
 // Host implements runtime.Host deterministically in pure Go memory.
 type Host struct {
@@ -170,6 +173,10 @@ func (h *Host) CreateNode(w runtime.WidgetDesc) runtime.NodeID {
 	h.nextID++
 	id := h.nextID
 	h.CreateCount++
+	minSz := h.defaultMinSize
+	if w.Name == schema.Control.Name || w.Name == schema.Margin.Name {
+		minSz = style.Vec2{}
+	}
 	h.nodes[id] = &MockNode{
 		ID:       id,
 		Widget:   w,
@@ -184,7 +191,7 @@ func (h *Host) CreateNode(w runtime.WidgetDesc) runtime.NodeID {
 		Insets:   make(map[runtime.PropID]style.Insets),
 		Customs:  make(map[runtime.PropID]any),
 		Events:   make(map[runtime.EventID][]any),
-		MinSize:  h.defaultMinSize,
+		MinSize:  minSz,
 	}
 	return id
 }
@@ -437,6 +444,151 @@ func (h *Host) CombinedMinSize(id runtime.NodeID) style.Vec2 {
 	return style.Vec2{}
 }
 
+// FlushLayout propagates intrinsic multi-line text and explicit child MinSizes
+// bottom-up across simulated containers before AfterRender EarlyRead executes.
+func (h *Host) FlushLayout() {
+	if h.rootID != 0 {
+		h.measureMockSubtree(h.rootID)
+	}
+	if h.overlayID != 0 {
+		h.measureMockSubtree(h.overlayID)
+	}
+}
+
+func (h *Host) measureMockSubtree(id runtime.NodeID) (style.Vec2, bool) {
+	n := h.nodes[id]
+	if n == nil || !n.Visible {
+		return style.Vec2{}, false
+	}
+	if n.ExplicitSize {
+		return n.MinSize, true
+	}
+
+	applyLayoutMinFloor := func(sz style.Vec2) (style.Vec2, bool) {
+		hasFloor := false
+		if (n.Layout.Mask & style.LayoutHasMinWidth) != 0 {
+			if n.Layout.MinSize.X > sz.X {
+				sz.X = n.Layout.MinSize.X
+			}
+			hasFloor = true
+		}
+		if (n.Layout.Mask & style.LayoutHasMinHeight) != 0 {
+			if n.Layout.MinSize.Y > sz.Y {
+				sz.Y = n.Layout.MinSize.Y
+			}
+			hasFloor = true
+		}
+		return sz, hasFloor
+	}
+
+	switch n.Widget.Name {
+	case schema.Label.Name, schema.RichText.Name:
+		txt := n.Text()
+		if strings.Contains(txt, "\n") {
+			lines := float32(strings.Count(txt, "\n") + 1)
+			sz, _ := applyLayoutMinFloor(style.V2(h.defaultMinSize.X, lines*h.defaultMinSize.Y))
+			n.MinSize = sz
+			return sz, true
+		}
+		sz, hasFloor := applyLayoutMinFloor(h.defaultMinSize)
+		n.MinSize = sz
+		return sz, hasFloor
+
+	case "Root", "OverlayRoot", schema.Control.Name:
+		for _, list := range n.Children {
+			for _, ch := range list {
+				h.measureMockSubtree(ch)
+			}
+		}
+		sz, hasFloor := applyLayoutMinFloor(style.Vec2{})
+		if n.Widget.Name == schema.Control.Name {
+			n.MinSize = sz
+		}
+		return sz, hasFloor
+
+	case schema.Panel.Name, schema.Margin.Name, schema.VBox.Name, schema.HBox.Name:
+		var (
+			anyChildMeasured bool
+			visCount         int
+			sumX, sumY       float32
+			maxX, maxY       float32
+		)
+		for _, list := range n.Children {
+			for _, ch := range list {
+				csz, cm := h.measureMockSubtree(ch)
+				cn := h.nodes[ch]
+				if cn == nil || !cn.Visible {
+					continue
+				}
+				visCount++
+				if cm {
+					anyChildMeasured = true
+				}
+				sumX += csz.X
+				sumY += csz.Y
+				if csz.X > maxX {
+					maxX = csz.X
+				}
+				if csz.Y > maxY {
+					maxY = csz.Y
+				}
+			}
+		}
+		baseFallback := h.defaultMinSize
+		if n.Widget.Name == schema.Margin.Name {
+			baseFallback = style.Vec2{}
+		}
+		if !anyChildMeasured {
+			sz, hasFloor := applyLayoutMinFloor(baseFallback)
+			n.MinSize = sz
+			return sz, hasFloor
+		}
+
+		gap := float32(n.Ints[schema.PropGap.ID])
+		var vis style.VisualStyle
+		for _, cls := range n.Classes {
+			if cls != nil {
+				vis = vis.Merge(cls.Base())
+			}
+		}
+		if (vis.Mask&style.VisHasGap) != 0 && gap == 0 {
+			gap = float32(vis.Gap)
+		}
+		padX := float32(vis.Padding.Left + vis.Padding.Right + n.Insets[schema.PropMargins.ID].Left + n.Insets[schema.PropMargins.ID].Right)
+		padY := float32(vis.Padding.Top + vis.Padding.Bottom + n.Insets[schema.PropMargins.ID].Top + n.Insets[schema.PropMargins.ID].Bottom)
+
+		var agg style.Vec2
+		switch n.Widget.Name {
+		case schema.VBox.Name:
+			extra := float32(0)
+			if visCount > 1 {
+				extra = gap * float32(visCount-1)
+			}
+			agg = style.V2(maxX+padX, sumY+extra+padY)
+		case schema.HBox.Name:
+			extra := float32(0)
+			if visCount > 1 {
+				extra = gap * float32(visCount-1)
+			}
+			agg = style.V2(sumX+extra+padX, maxY+padY)
+		default:
+			agg = style.V2(maxX+padX, maxY+padY)
+		}
+		agg, _ = applyLayoutMinFloor(agg)
+		n.MinSize = agg
+		return agg, true
+	}
+
+	for _, list := range n.Children {
+		for _, ch := range list {
+			h.measureMockSubtree(ch)
+		}
+	}
+	sz, hasFloor := applyLayoutMinFloor(n.MinSize)
+	n.MinSize = sz
+	return sz, hasFloor
+}
+
 // SetGlobalPosition updates the node's global position so GlobalRect(id) reflects
 // floating popup placement solved by headless.BindPopupAnchor / PositionMeasurableNow.
 func (h *Host) SetGlobalPosition(id runtime.NodeID, pos style.Vec2) {
@@ -450,6 +602,7 @@ func (h *Host) SetMockGeometry(id runtime.NodeID, rect style.Rect, minSize style
 	if n := h.nodes[id]; n != nil {
 		n.Rect = rect
 		n.MinSize = minSize
+		n.ExplicitSize = true
 	}
 }
 

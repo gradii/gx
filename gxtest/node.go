@@ -12,31 +12,32 @@ import (
 
 // MockNode stores the in-memory retained state of a single simulated UI control.
 type MockNode struct {
-	ID         runtime.NodeID
-	Widget     runtime.WidgetDesc
-	Parent     runtime.NodeID
-	SubSlot    runtime.SubSlotID
-	Children   map[runtime.SubSlotID][]runtime.NodeID
-	Visible    bool
-	TestID     string
-	Layout     style.LayoutSpec
-	BaseTheme  runtime.BaseThemeKind
-	Classes    []*style.Class
-	Bools      map[runtime.PropID]bool
-	Ints       map[runtime.PropID]int
-	Floats     map[runtime.PropID]float64
-	Strings    map[runtime.PropID]string
-	Colors     map[runtime.PropID]style.RGBA
-	Vec2s      map[runtime.PropID]style.Vec2
-	Insets     map[runtime.PropID]style.Insets
-	Customs    map[runtime.PropID]any
-	Events     map[runtime.EventID][]any
-	ScrollX    int
-	ScrollY    int
-	Rect       style.Rect
-	MinSize    style.Vec2
-	IMEActive  bool
-	IMEPreedit string
+	ID           runtime.NodeID
+	Widget       runtime.WidgetDesc
+	Parent       runtime.NodeID
+	SubSlot      runtime.SubSlotID
+	Children     map[runtime.SubSlotID][]runtime.NodeID
+	Visible      bool
+	TestID       string
+	Layout       style.LayoutSpec
+	BaseTheme    runtime.BaseThemeKind
+	Classes      []*style.Class
+	Bools        map[runtime.PropID]bool
+	Ints         map[runtime.PropID]int
+	Floats       map[runtime.PropID]float64
+	Strings      map[runtime.PropID]string
+	Colors       map[runtime.PropID]style.RGBA
+	Vec2s        map[runtime.PropID]style.Vec2
+	Insets       map[runtime.PropID]style.Insets
+	Customs      map[runtime.PropID]any
+	Events       map[runtime.EventID][]any
+	ScrollX      int
+	ScrollY      int
+	Rect         style.Rect
+	MinSize      style.Vec2
+	ExplicitSize bool
+	IMEActive    bool
+	IMEPreedit   string
 }
 
 // Node aliases MockNode for callers inspecting retained host nodes.

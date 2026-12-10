@@ -141,6 +141,7 @@ func (h *Host) ResizeNode(id runtime.NodeID, minSize style.Vec2) {
 	}
 	n.MinSize = minSize
 	n.Rect.Size = minSize
+	n.ExplicitSize = true
 	evID := schema.EvResized.ID
 	h.fireActionEvent(id, evID)
 	if runtime.ResizedEventID != 0 && runtime.ResizedEventID != evID {

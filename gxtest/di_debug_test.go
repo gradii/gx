@@ -175,3 +175,38 @@ func TestDebugDumpTreeDynamicRowAndBranchLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestDebugAfterRenderOutsideInitPanicsNG0203(t *testing.T) {
+	var leakedCtx *runtime.Ctx
+	app := Mount(runtime.ViewFunc(func(m *runtime.Assembler) {
+		m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "LateHookBox"}, runtime.Mods{}, func(c *runtime.Ctx) {
+			leakedCtx = c
+		}, func(_ *runtime.Ctx) runtime.View {
+			return runtime.ViewFunc(func(m *runtime.Assembler) {
+				btn := m.ElemBegin(schema.Button)
+				m.Host().SetTestID(btn, "late-ar-btn")
+				runtime.OnAction(m, btn, schema.EvClick, func() {
+					leakedCtx.AfterRenderEffect(runtime.AfterRenderSpec{
+						Read: func() {},
+					})
+				})
+				m.ElemEnd()
+			})
+		})
+	}))
+	defer app.Destroy()
+
+	var panicMsg string
+	func() {
+		defer func() {
+			if rec := recover(); rec != nil {
+				panicMsg = fmt.Sprint(rec)
+			}
+		}()
+		app.Host.Click(app.Host.MustFind("late-ar-btn"))
+	}()
+
+	if !strings.Contains(panicMsg, "NG0203") || !strings.Contains(panicMsg, "Root > LateHookBox") {
+		t.Fatalf("expected NG0203 constructor scope panic with hierarchy path, got: %q", panicMsg)
+	}
+}

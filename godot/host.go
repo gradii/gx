@@ -5,6 +5,7 @@ import (
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/style"
 	"graphics.gd/classdb/ButtonGroup"
+	"graphics.gd/classdb/Container"
 	"graphics.gd/classdb/Control"
 	"graphics.gd/classdb/FoldableContainer"
 	"graphics.gd/classdb/LineEdit"
@@ -413,10 +414,15 @@ func (h *Host) ViewportRect() style.Rect {
 	return resolveViewportRect(ctrl, h.rootCtrl)
 }
 
-// SetGlobalPosition positions a mounted Control in global viewport coordinates
-// (used by headless.BindPopupAnchor for zero-flicker 4-edge auto-flip overlays).
+// SetGlobalPosition positions a mounted floating Control in global viewport coordinates
+// (used by headless.BindPopupAnchor for zero-flicker 4-edge auto-flip overlays) and
+// resets free-positioned Container boxes to their fresh GetCombinedMinimumSize() so
+// shrunk popup content never lingers at an oversized bounding box.
 func (h *Host) SetGlobalPosition(id runtime.NodeID, pos style.Vec2) {
 	if s := h.resolveSlot(id); s != nil && s.ctrl != Control.Nil {
+		if _, isCont := Object.As[Container.Instance](s.node); isCont {
+			s.ctrl.SetSize(Vector2.XY{})
+		}
 		s.ctrl.SetGlobalPosition(Vector2.XY{
 			X: Float.X(pos.X),
 			Y: Float.X(pos.Y),

@@ -204,7 +204,7 @@ type popupAnchor struct {
 }
 
 func (a popupAnchor) Mount(m *runtime.Assembler) {
-	detach := headless.BindPopupAnchor(a.Popup, a.Trigger, a.Cfg)
+	detach := headless.BindPopupAnchorInTree(m, a.Popup, a.Trigger, a.Cfg)
 	if detach != nil {
 		m.OnDestroy(detach)
 	}

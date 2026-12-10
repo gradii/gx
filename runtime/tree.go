@@ -1,32 +1,12 @@
 package runtime
 
 import (
-	"fmt"
 	"runtime/debug"
 	"strings"
 
 	"github.com/gradii/gx/anim"
 	"github.com/gradii/signals"
 )
-
-// DefaultMaxFlushIterations is the circuit-breaker cap on oscillating UI Watch <-> Effect
-// cycles within a single Tree.Flush() pass (modeled on Angular NG0103).
-const DefaultMaxFlushIterations = 100
-
-// FlushCycleError is panicked (or routed to an enclosing ErrorBoundary) when reactive
-// UI Watch blocks and Effects continuously re-dirty each other beyond MaxFlushIterations.
-type FlushCycleError struct {
-	Iterations int
-	Paths      []string
-}
-
-func (e *FlushCycleError) Error() string {
-	if len(e.Paths) == 0 {
-		return fmt.Sprintf("gx/runtime: infinite reactive flush cycle (NG0103): exceeded %d iterations", e.Iterations)
-	}
-	return fmt.Sprintf("gx/runtime: infinite reactive flush cycle (NG0103): exceeded %d iterations; oscillating blocks: [%s]",
-		e.Iterations, strings.Join(e.Paths, ", "))
-}
 
 // Tree owns an isolated mounted UI hierarchy, its *signals.Runtime, its Host,
 // and its zero-allocation depth-sorted topological render queue.
@@ -41,14 +21,17 @@ type Tree struct {
 	defaultOverlay NodeID
 	buckets        [][]*BlockHead
 	leavingSlots   []*Slot
+	afterRender    []*afterRenderEntry
+	afterRenderBuf []*afterRenderEntry
 	asm            Assembler
 	treeDebugState
-	maxQueuedDepth int
-	maxFlushIters  int
-	forceImmediate int
-	inLeaveHold    int
-	flushing       bool
-	strictDiag     bool
+	maxQueuedDepth   int
+	maxFlushIters    int
+	forceImmediate   int
+	inLeaveHold      int
+	flushing         bool
+	afterRenderDirty bool
+	strictDiag       bool
 }
 
 // MountOption configures MountRoot.
@@ -140,7 +123,7 @@ func (t *Tree) enqueue(b *BlockHead) {
 	}
 }
 
-func (t *Tree) drainWatchBuckets() {
+func (t *Tree) drainWatchBuckets() (ranAny bool) {
 	for d := 0; d <= t.maxQueuedDepth; d++ {
 		for idx := 0; idx < len(t.buckets[d]); idx++ {
 			b := t.buckets[d][idx]
@@ -156,6 +139,7 @@ func (t *Tree) drainWatchBuckets() {
 				b.flags |= flagDirtyWhileHidden
 				continue
 			}
+			ranAny = true
 			t.runWatchSafe(b)
 		}
 		t.buckets[d] = t.buckets[d][:0]
@@ -169,53 +153,13 @@ func (t *Tree) drainWatchBuckets() {
 		}
 	}
 	t.maxQueuedDepth = nextMax
-}
-
-func (t *Tree) tripFlushCycle(limit int) (isolated bool) {
-	var paths []string
-	seen := make(map[string]struct{})
-	var deepestEB *errorBoundaryState
-	deepestDepth := -1
-
-	for d := 0; d < len(t.buckets); d++ {
-		for idx, b := range t.buckets[d] {
-			t.buckets[d][idx] = nil
-			if b == nil {
-				continue
-			}
-			b.flags &^= flagQueued
-			if (b.flags & flagDestroyed) != 0 {
-				continue
-			}
-			p := b.Path()
-			if _, dup := seen[p]; !dup {
-				seen[p] = struct{}{}
-				paths = append(paths, p)
-			}
-			if b.errBoundary != nil && int(b.depth) > deepestDepth {
-				deepestEB = b.errBoundary
-				deepestDepth = int(b.depth)
-			}
-		}
-		t.buckets[d] = t.buckets[d][:0]
-	}
-	t.maxQueuedDepth = -1
-
-	err := &FlushCycleError{
-		Iterations: limit,
-		Paths:      paths,
-	}
-	if deepestEB != nil && !deepestEB.tripped {
-		deepestEB.trip(err, debug.Stack())
-		return true
-	}
-	panic(err)
+	return ranAny
 }
 
 // Flush executes dirty UI Watch blocks strictly top-down (depth 0 -> maxDepth) FIRST
-// so host controls and Refs reflect the latest signal state, and THEN flushes pending
-// user Effects on Runtime (aligned 1:1 with Angular's view-refresh-before-effects order
-// and NG0103 cycle protection).
+// so host controls and Refs reflect the latest signal state, flushes pending user
+// Effects on Runtime SECOND, and runs phased AfterRender layout hooks (EarlyRead ->
+// Write -> Read) THIRD, guarded by NG0103 cycle protection.
 func (t *Tree) Flush() {
 	if t.flushing {
 		return
@@ -228,6 +172,7 @@ func (t *Tree) Flush() {
 		maxIters = DefaultMaxFlushIterations
 	}
 	iterations := 0
+	needAfterRender := t.afterRenderDirty
 
 	for {
 		if t.maxQueuedDepth >= 0 {
@@ -237,16 +182,36 @@ func (t *Tree) Flush() {
 					continue
 				}
 			}
-			t.drainWatchBuckets()
+			if t.drainWatchBuckets() {
+				needAfterRender = true
+			}
 			if t.maxQueuedDepth >= 0 {
 				continue
 			}
 		}
 
 		t.rt.Flush()
-		if t.maxQueuedDepth < 0 {
-			return
+		if t.maxQueuedDepth >= 0 {
+			continue
 		}
+
+		if (needAfterRender || t.afterRenderDirty) && len(t.afterRender) > 0 {
+			iterations++
+			if iterations > maxIters {
+				if t.tripFlushCycle(maxIters) {
+					continue
+				}
+			}
+			needAfterRender = false
+			t.runAfterRender()
+			t.rt.Flush()
+			if t.maxQueuedDepth >= 0 || t.afterRenderDirty {
+				continue
+			}
+		} else {
+			t.afterRenderDirty = false
+		}
+		return
 	}
 }
 

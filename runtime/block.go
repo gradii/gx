@@ -196,6 +196,7 @@ func (b *BlockHead) applyEffectiveHidden(nextEff bool, toggleOwnSlot bool) {
 			b.flags |= flagEffHidden
 		} else {
 			b.flags &^= flagEffHidden
+			b.tree.afterRenderDirty = true
 			// Becoming visible: flush deferred Watch BEFORE flipping SetVisible(true)
 			// so users never see a single frame of stale values!
 			if (b.flags&flagDirtyWhileHidden) != 0 && b.watch != nil {
