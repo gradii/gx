@@ -245,13 +245,16 @@ func (m *Assembler) SubSlotEnd(prev *Slot) {
 	m.curSlot = prev
 }
 
-// BindControlRef binds a ControlHandle Ref to id and automatically clears it when the current block unmounts.
+// BindControlRef binds a ControlHandle Ref to id and automatically clears it when
+// the owning block unmounts (unless ref was already rebound to a newer NodeID).
 func (m *Assembler) BindControlRef(ref *Ref[ControlHandle], id NodeID) {
 	if ref == nil {
 		return
 	}
-	ref.Set(NewControlHandle(m.tree.host, id))
-	m.OnDestroy(ref.Clear)
+	ref.bindNode(NewControlHandle(m.tree.host, id), id)
+	m.OnDestroy(func() {
+		ref.ClearIfNode(id)
+	})
 }
 
 // Project mounts a default or named slot View in the current virtual Slot (0 extra wrapper nodes).

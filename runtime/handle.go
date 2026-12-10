@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/gradii/gx/style"
+	"github.com/gradii/signals"
 )
 
 // NodeHandle exposes the underlying opaque NodeID (used by gx/godot.ControlOf).
@@ -63,30 +64,119 @@ func NewControlHandle(host Host, id NodeID) ControlHandle {
 	return hostControlHandle{host: host, id: id}
 }
 
-// Ref[H] holds a lifecycle-managed imperative handle to a mounted child widget
-// or component (automatically cleared when the target unmounts).
-type Ref[H any] struct {
+type refState[H any] struct {
 	val H
 	ok  bool
 }
 
-func (r *Ref[H]) Set(v H) {
-	if r != nil {
-		r.val = v
-		r.ok = true
+type refReactive[H any] struct {
+	srt *signals.Runtime
+	sig *signals.Signal[refState[H]]
+}
+
+// Ref[H] holds a lifecycle-managed handle to a mounted child widget or component
+// (automatically cleared when the bound target unmounts).
+//
+// Zero-value Ref[H] performs zero heap allocations for imperative reads in event
+// handlers and OnMount hooks. Calling Track(c) (or creating via NewRef(c)) upgrades
+// Ref[H] to a reactive signal (1:1 with Angular viewChild()), notifying any Effect
+// or Computed reading Get() whenever the referenced node mounts, rebinds, or unmounts.
+type Ref[H any] struct {
+	val    H
+	rx     *refReactive[H]
+	nodeID NodeID
+	ok     bool
+}
+
+// NewRef allocates a reactive *Ref[H] tracked on c's Runtime (ideal for ui.Comp
+// functional components that read the ref inside c.Effect or Computed).
+func NewRef[H any](c *Ctx) *Ref[H] {
+	r := &Ref[H]{}
+	return r.Track(c)
+}
+
+// Track upgrades r in-place so Get() records reactive dependencies on c's Runtime
+// whenever read inside c.Effect, Computed, or Watch. Idempotent if called more than once.
+func (r *Ref[H]) Track(c *Ctx) *Ref[H] {
+	if r == nil || c == nil || c.block == nil || r.rx != nil {
+		return r
 	}
+	srt := c.Runtime()
+	r.rx = &refReactive[H]{
+		srt: srt,
+		sig: srt.NewSignal(
+			refState[H]{val: r.val, ok: r.ok},
+			signals.SignalOptions[refState[H]]{Equal: AlwaysUpdate[refState[H]]},
+		),
+	}
+	return r
+}
+
+func (r *Ref[H]) notifyReactive() {
+	if r.rx != nil {
+		st := refState[H]{val: r.val, ok: r.ok}
+		r.rx.srt.UntrackDo(func() {
+			r.rx.sig.Set(st)
+		})
+	}
+}
+
+func (r *Ref[H]) bindNode(v H, id NodeID) {
+	if r == nil {
+		return
+	}
+	r.val = v
+	r.nodeID = id
+	r.ok = true
+	r.notifyReactive()
+}
+
+func (r *Ref[H]) Set(v H) {
+	if r == nil {
+		return
+	}
+	r.val = v
+	r.nodeID = 0
+	r.ok = true
+	r.notifyReactive()
 }
 
 func (r *Ref[H]) Clear() {
-	if r != nil {
-		var zero H
-		r.val = zero
-		r.ok = false
+	if r == nil || !r.ok {
+		return
 	}
+	var zero H
+	r.val = zero
+	r.nodeID = 0
+	r.ok = false
+	r.notifyReactive()
+}
+
+// ClearIfNode clears r only if r has not already been rebound to a different NodeID.
+func (r *Ref[H]) ClearIfNode(id NodeID) {
+	if r == nil || !r.ok {
+		return
+	}
+	if r.nodeID != 0 && r.nodeID != id {
+		return
+	}
+	var zero H
+	r.val = zero
+	r.nodeID = 0
+	r.ok = false
+	r.notifyReactive()
 }
 
 func (r *Ref[H]) Get() (H, bool) {
-	if r == nil || !r.ok {
+	if r == nil {
+		var zero H
+		return zero, false
+	}
+	if r.rx != nil {
+		st := r.rx.sig.Get()
+		return st.val, st.ok
+	}
+	if !r.ok {
 		var zero H
 		return zero, false
 	}
