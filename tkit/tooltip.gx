@@ -1,0 +1,39 @@
+package tkit
+
+import "github.com/gradii/gx/headless"
+
+component (u *TTooltip) TTooltip(
+	in Text: string = "",
+	model Open: bool = false,
+	in Placement: headless.Placement,
+	in Gap: float32,
+	slot Content,
+	slot Children,
+) state {
+	<style>
+		.tip {
+			padding: 6 10;
+			radius: 6;
+			bg: $surface.elevated;
+			color: $text.primary;
+			border: 1 $border.default;
+			font-size: 12;
+		}
+	</style>
+
+	<HBox ref={&u.triggerRef} @PointerEnter={u.setHovered(true)} @PointerExit={u.setHovered(false)}>
+		<slot />
+		@if u.shouldShow() {
+			<Portal layer="tooltip" @transition:fade=80ms>
+				<Panel ref={&u.popupRef} class="tip" testID="ttooltip-card">
+					@if u.Content != nil {
+						<slot name="Content" />
+					} @else {
+						<Label text={u.Text.Get()} />
+					}
+					<popupAnchor raw:Popup={&u.popupRef} raw:Trigger={&u.triggerRef} raw:Cfg={u.anchorCfg()} />
+				</Panel>
+			</Portal>
+		}
+	</HBox>
+}

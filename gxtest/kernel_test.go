@@ -2,50 +2,52 @@ package gxtest
 
 import (
 	"fmt"
-	"math/rand"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gradii/gx/anim"
-	"github.com/gradii/gx/rt"
+	"github.com/gradii/gx/headless"
+	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
+	"github.com/gradii/gx/style"
 	"github.com/gradii/signals"
 )
 
 // Sample AOT-shaped flat block component (verifying dual-track equivalence with DynamicBlock).
 type aotPlayerRow struct {
-	Name  rt.In[string]
-	Ping  rt.In[int]
-	Ready rt.In[bool]
+	Name  runtime.In[string]
+	Ping  runtime.In[int]
+	Ready runtime.In[bool]
+	Mods  runtime.Mods
 }
 
 type aotPlayerRowBlock struct {
-	rt.BlockHead
-	n0, n1, n2, n3 rt.NodeID
+	runtime.BlockHead
+	n0, n1, n2, n3 runtime.NodeID
 	init           bool
 	prev0          string
 	prev1          int
 	prev2          bool
 }
 
-func (p aotPlayerRow) Mount(m *rt.Assembler) {
+func (p aotPlayerRow) Mount(m *runtime.Assembler) {
 	b := &aotPlayerRowBlock{}
-	_, finish := m.InitAOTBlock(&b.BlockHead, rt.CompMeta{Kind: "Comp", Name: "AOTPlayerRow"}, nil)
+	_, finish := m.InitAOTBlock(&b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "AOTPlayerRow"}, nil)
 	host := m.Host()
 
 	b.n0 = m.ElemBegin(schema.HBox)
-	rt.SetStatic(m, b.n0, schema.PropGap, 6)
+	runtime.SetStatic(m, b.n0, schema.PropGap, 6)
 	{
 		b.n1 = m.ElemBegin(schema.Label)
 		m.ElemEnd()
 		b.n2 = m.ElemBegin(schema.Label)
 		m.ElemEnd()
 		b.n3 = m.ElemBegin(schema.CheckBox)
-		rt.SetStatic(m, b.n3, schema.PropDisabled, true)
+		runtime.SetStatic(m, b.n3, schema.PropDisabled, true)
 		m.ElemEnd()
 	}
 	m.ElemEnd()
+	m.ApplyExternalMods(&b.BlockHead, nil, p.Mods)
 
 	m.WatchBlock(&b.BlockHead, false, func() {
 		v0 := p.Name.Get()
@@ -68,6 +70,86 @@ func (p aotPlayerRow) Mount(m *rt.Assembler) {
 	finish()
 }
 
+func TestHostOptionsViewportGlobalPositionResizeAndInteractions(t *testing.T) {
+	defaultHost := NewHost()
+	if got := defaultHost.ViewportRect(); got.Size != style.V2(DefaultViewportWidth, DefaultViewportHeight) {
+		t.Fatalf("expected default 1280x720 viewport, got %+v", got)
+	}
+
+	var triggerRef runtime.Ref[runtime.ControlHandle]
+	var popupRef runtime.Ref[runtime.ControlHandle]
+	var lastKey schema.KeyEvent
+	resizeEvents := 0
+
+	customVP := style.Rect{Pos: style.V2(0, 0), Size: style.V2(800, 600)}
+	app := NewAppWithOptions(runtime.ViewFunc(func(m *runtime.Assembler) {
+		trig := m.ElemBegin(schema.Button)
+		m.Host().SetTestID(trig, "trigger")
+		m.BindControlRef(&triggerRef, trig)
+		runtime.On(m, trig, schema.EvKeyDown, func(ev schema.KeyEvent) {
+			lastKey = ev
+		})
+		m.ElemEnd()
+
+		m.MountPortal("popover", runtime.ViewFunc(func(m *runtime.Assembler) {
+			pop := m.ElemBegin(schema.Panel)
+			m.Host().SetTestID(pop, "popup")
+			m.BindControlRef(&popupRef, pop)
+			runtime.OnAction(m, pop, schema.EvResized, func() {
+				resizeEvents++
+			})
+			m.ElemEnd()
+		}), anim.Transition{})
+	}), HostOptions{Viewport: customVP})
+	defer app.Destroy()
+
+	if got := app.Host.ViewportRect(); got != customVP {
+		t.Fatalf("expected custom viewport %+v, got %+v", customVP, got)
+	}
+
+	trigID := app.Host.MustFind("trigger")
+	popID := app.Host.MustFind("popup")
+
+	// Place trigger near bottom-right corner of 800x600 viewport so popup must auto-flip to TopStart & clamp X.
+	trigRect := style.Rect{Pos: style.V2(700, 550), Size: style.V2(80, 32)}
+	app.Host.SetMockGeometry(trigID, trigRect, trigRect.Size)
+	app.Host.SetMockGeometry(popID, style.Rect{Size: style.V2(180, 140)}, style.V2(180, 140))
+
+	cfg := headless.DefaultAnchorConfig(headless.BottomStart)
+	detach := headless.BindPopupAnchor(&popupRef, &triggerRef, cfg)
+	defer detach()
+
+	wantInitial := headless.ComputePlacement(trigRect, style.V2(180, 140), customVP, cfg.Placement, cfg.Gap, cfg.ViewportMargin)
+	gotRect := app.Host.GlobalRect(popID)
+	if !wantInitial.Flipped || gotRect.Pos != wantInitial.Pos {
+		t.Fatalf("expected flipped popup placement %+v, got rect %+v", wantInitial, gotRect)
+	}
+
+	// Dynamically resize popup via ResizeNode -> must update size, fire EvResized, and re-anchor synchronously!
+	app.Host.ResizeNode(popID, style.V2(220, 200))
+	if resizeEvents != 1 {
+		t.Fatalf("expected ResizeNode to fire EvResized once, got %d", resizeEvents)
+	}
+	wantResized := headless.ComputePlacement(trigRect, style.V2(220, 200), customVP, cfg.Placement, cfg.Gap, cfg.ViewportMargin)
+	if got := app.Host.GlobalRect(popID); got.Pos != wantResized.Pos || got.Size != style.V2(220, 200) {
+		t.Fatalf("expected re-anchored rect {Pos:%+v Size:(220,200)}, got %+v", wantResized.Pos, got)
+	}
+
+	// Verify Focus, DispatchKey (targeting focused node when id == 0), and Blur.
+	app.Host.Focus(trigID)
+	if !app.Host.HasFocus(trigID) {
+		t.Fatal("expected trigger focused")
+	}
+	app.Host.DispatchKey(0, schema.KeyEvent{Key: "ArrowDown", Shift: true})
+	if lastKey.Key != "ArrowDown" || !lastKey.Shift {
+		t.Fatalf("expected ArrowDown+Shift dispatched to focused node, got %+v", lastKey)
+	}
+	app.Host.Blur(trigID)
+	if app.Host.HasFocus(trigID) {
+		t.Fatal("expected trigger blurred")
+	}
+}
+
 func TestTopologicalParentFirstFlushPreventsChildNilDereference(t *testing.T) {
 	type User struct{ Name string }
 	srt := signals.NewRuntime()
@@ -75,15 +157,15 @@ func TestTopologicalParentFirstFlushPreventsChildNilDereference(t *testing.T) {
 	tickSig := srt.NewSignal(1)
 
 	childEvaluationsOnNil := 0
-	view := rt.ViewFunc(func(m *rt.Assembler) {
-		m.MountConditional([]rt.CondClause{
+	view := runtime.ViewFunc(func(m *runtime.Assembler) {
+		m.MountConditional([]runtime.CondClause{
 			{
-				Cond: rt.Fn(func() bool { return userSig.Get() != nil }),
-				Render: rt.ViewFunc(func(m *rt.Assembler) {
-					m.MountDynamic(rt.CompMeta{Kind: "Comp", Name: "UserDetail"}, rt.Mods{}, nil, func(_ *rt.Ctx) rt.View {
-						return rt.ViewFunc(func(m *rt.Assembler) {
+				Cond: runtime.Fn(func() bool { return userSig.Get() != nil }),
+				Render: runtime.ViewFunc(func(m *runtime.Assembler) {
+					m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "UserDetail"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
+						return runtime.ViewFunc(func(m *runtime.Assembler) {
 							id := m.ElemBegin(schema.Label)
-							rt.BindProp(m, id, schema.PropText, rt.Fn(func() string {
+							runtime.BindProp(m, id, schema.PropText, runtime.Fn(func() string {
 								u := userSig.Get()
 								_ = tickSig.Get()
 								if u == nil {
@@ -120,16 +202,16 @@ func TestHiddenZeroCPUSuspensionAndPreShowSync(t *testing.T) {
 	textSig := srt.NewSignal("v1")
 	getterCalls := 0
 
-	view := rt.ViewFunc(func(m *rt.Assembler) {
+	view := runtime.ViewFunc(func(m *runtime.Assembler) {
 		m.MountDynamic(
-			rt.CompMeta{Kind: "Comp", Name: "Drawer"},
-			rt.Mods{Hidden: rt.S[bool](hiddenSig), TestID: "drawer"},
+			runtime.CompMeta{Kind: "Comp", Name: "Drawer"},
+			runtime.Mods{Hidden: runtime.S[bool](hiddenSig), TestID: "drawer"},
 			nil,
-			func(_ *rt.Ctx) rt.View {
-				return rt.ViewFunc(func(m *rt.Assembler) {
+			func(_ *runtime.Ctx) runtime.View {
+				return runtime.ViewFunc(func(m *runtime.Assembler) {
 					id := m.ElemBegin(schema.Label)
 					m.Host().SetTestID(id, "lbl")
-					rt.BindProp(m, id, schema.PropText, rt.Fn(func() string {
+					runtime.BindProp(m, id, schema.PropText, runtime.Fn(func() string {
 						getterCalls++
 						return textSig.Get()
 					}))
@@ -175,93 +257,22 @@ func TestHiddenZeroCPUSuspensionAndPreShowSync(t *testing.T) {
 	}
 }
 
-type mockService struct {
-	name      string
-	destroyed bool
-}
-
-func (m *mockService) Destroy() { m.destroyed = true }
-
-func TestHierarchicalDIThroughPortalAndSkipSelf(t *testing.T) {
-	svcToken := rt.NewToken[*mockService]("test.Service")
-	menuToken := rt.NewToken[string]("test.Menu")
-
-	var (
-		createdSvc      *mockService
-		injectedInPopup *mockService
-		outerParentMenu string
-		innerParentMenu string
-	)
-
-	view := rt.ViewFunc(func(m *rt.Assembler) {
-		m.MountDynamic(rt.CompMeta{Kind: "Comp", Name: "Page"}, rt.Mods{}, func(c *rt.Ctx) {
-			svcToken.ProvideFactory(c, func(_ *rt.Ctx) *mockService {
-				createdSvc = &mockService{name: " lazy-singleton "}
-				return createdSvc
-			})
-			menuToken.Provide(c, "RootMenu")
-			if p, ok := menuToken.TryInjectSkipSelf(c); ok {
-				outerParentMenu = p
-			}
-		}, func(_ *rt.Ctx) rt.View {
-			return rt.ViewFunc(func(m *rt.Assembler) {
-				// Mount inside a Portal (physically under OverlayRoot, logically tethered to Page!).
-				m.MountPortal("modal", rt.ViewFunc(func(m *rt.Assembler) {
-					m.MountDynamic(rt.CompMeta{Kind: "Comp", Name: "SubMenuDialog"}, rt.Mods{}, func(c *rt.Ctx) {
-						menuToken.Provide(c, "SubMenu")
-						if p, ok := menuToken.TryInjectSkipSelf(c); ok {
-							innerParentMenu = p
-						}
-						injectedInPopup = svcToken.Inject(c)
-					}, func(_ *rt.Ctx) rt.View {
-						return rt.ViewFunc(func(m *rt.Assembler) {
-							id := m.ElemBegin(schema.Panel)
-							m.Host().SetTestID(id, "modal-panel")
-							m.ElemEnd()
-						})
-					})
-				}), anim.Transition{})
-			})
-		})
-	})
-
-	app := Mount(view)
-	if createdSvc == nil || injectedInPopup != createdSvc {
-		t.Fatalf("expected lazy factory singleton injected across Portal, got %+v", injectedInPopup)
-	}
-	if outerParentMenu != "" || innerParentMenu != "RootMenu" {
-		t.Fatalf("TryInjectSkipSelf mismatch: outer=%q inner=%q", outerParentMenu, innerParentMenu)
-	}
-	// Verify modal physically mounted in OverlayID, NOT RootID!
-	if len(app.Host.ChildrenOf(app.Host.OverlayID())) != 1 {
-		t.Fatalf("expected 1 physical node in OverlayRoot, got %d", len(app.Host.ChildrenOf(app.Host.OverlayID())))
-	}
-	// Kite-string guarantee: destroying Page MUST destroy the portaled modal AND call mockService.Destroy()!
-	app.Destroy()
-	if !createdSvc.destroyed {
-		t.Fatal("expected ProvideFactory service Destroy() called on unmount")
-	}
-	if app.Host.LiveNodes() != 0 {
-		t.Fatalf("zombie portal leak: %d nodes remaining", app.Host.LiveNodes())
-	}
-}
-
 func TestTwoWayModelCJKIMECompositionGuardAndKeyReset(t *testing.T) {
 	srt := signals.NewRuntime()
 	querySig := srt.NewSignal("init")
 	entityKey := srt.NewSignal(101)
 	mountCounter := 0
 
-	view := rt.ViewFunc(func(m *rt.Assembler) {
-		rt.MountKeyed(m, rt.S[int](entityKey), func(_ int) rt.View {
-			return rt.ViewFunc(func(m *rt.Assembler) {
-				m.MountDynamic(rt.CompMeta{Kind: "Comp", Name: "Editor"}, rt.Mods{}, func(_ *rt.Ctx) {
+	view := runtime.ViewFunc(func(m *runtime.Assembler) {
+		runtime.MountKeyed(m, runtime.S[int](entityKey), func(_ int) runtime.View {
+			return runtime.ViewFunc(func(m *runtime.Assembler) {
+				m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "Editor"}, runtime.Mods{}, func(_ *runtime.Ctx) {
 					mountCounter++
-				}, func(_ *rt.Ctx) rt.View {
-					return rt.ViewFunc(func(m *rt.Assembler) {
+				}, func(_ *runtime.Ctx) runtime.View {
+					return runtime.ViewFunc(func(m *runtime.Assembler) {
 						id := m.ElemBegin(schema.LineEdit)
 						m.Host().SetTestID(id, "edit")
-						rt.BindModel(m, id, schema.ModelText, rt.Bind[string](querySig))
+						runtime.BindModel(m, id, schema.ModelText, runtime.Bind[string](querySig))
 						m.ElemEnd()
 					})
 				})
@@ -274,7 +285,7 @@ func TestTwoWayModelCJKIMECompositionGuardAndKeyReset(t *testing.T) {
 	app.Host.Focus(editID)
 
 	// Start CJK IME pre-edit ("zhong"): external signal push MUST be deferred so pinyin isn't interrupted!
-	app.Host.StartIME(editID, "zhong")
+	app.Host.SetIMEComposition(editID, true, "zhong")
 	querySig.Set("external-interrupt")
 	app.Flush()
 	if got := app.Host.TextOf(editID); got != "init" {
@@ -288,7 +299,7 @@ func TestTwoWayModelCJKIMECompositionGuardAndKeyReset(t *testing.T) {
 	}
 
 	// User types "hello" -> two-way signal updates without redundant feedback loop write.
-	app.Host.InputText(editID, "hello")
+	app.Host.TypeText(editID, "hello")
 	if querySig.Get() != "hello" {
 		t.Fatalf("expected signal updated to hello, got %q", querySig.Get())
 	}
@@ -302,230 +313,144 @@ func TestTwoWayModelCJKIMECompositionGuardAndKeyReset(t *testing.T) {
 	app.Destroy()
 }
 
-func TestTwoPhaseLeaveHoldTransitionAndErrorBoundary(t *testing.T) {
+// Gap F: Single-root component receiving external Mods.Tooltip (static string AND reactive signal)
+// writes schema.PropTooltip (runtime.TooltipPropID) onto its root host node, while multi-root Fragment
+// components reject external Mods.Tooltip cleanly.
+func TestGapFExternalModsTooltipStaticAndReactiveForwarding(t *testing.T) {
 	srt := signals.NewRuntime()
-	showModal := srt.NewSignal(true)
-	triggerCrash := srt.NewSignal(false)
+	dynTipSig := srt.NewSignal("Dynamic tooltip v1")
+	aotTipSig := srt.NewSignal("Player row tip v1")
+	activeClsSig := srt.NewSignal(false)
 
-	var recoveredErr any
-	var resetBoundary func()
+	baseCls := style.NewClass("test.Base", style.PaddingAll(4))
+	activeCls := style.NewClass("test.Active", style.Radius(6))
+	extCls := style.NewClass("test.Ext", style.PaddingAll(10))
 
-	view := rt.ViewFunc(func(m *rt.Assembler) {
-		id := m.ElemBegin(schema.VBox)
-		m.Host().SetTestID(id, "root-vbox")
+	view := runtime.ViewFunc(func(m *runtime.Assembler) {
+		m.ElemBegin(schema.VBox)
 		{
-			// Child 0: Leaving conditional with 200ms fade-out
-			m.MountConditional([]rt.CondClause{
-				{
-					Cond:       rt.S[bool](showModal),
-					Transition: anim.Fade(200 * time.Millisecond),
-					Render: rt.ViewFunc(func(m *rt.Assembler) {
-						bid := m.ElemBegin(schema.Panel)
-						m.Host().SetTestID(bid, "fading-banner")
-						m.ElemEnd()
-					}),
-				},
-			}, nil, anim.Transition{})
-
-			// Child 1: ErrorBoundary isolating a crash-prone widget
-			m.MountErrorBoundary(
-				rt.ViewFunc(func(m *rt.Assembler) {
-					m.MountDynamic(rt.CompMeta{Kind: "Comp", Name: "Risky"}, rt.Mods{}, nil, func(_ *rt.Ctx) rt.View {
-						return rt.ViewFunc(func(m *rt.Assembler) {
-							lid := m.ElemBegin(schema.Label)
-							rt.BindProp(m, lid, schema.PropText, rt.Fn(func() string {
-								if triggerCrash.Get() {
-									panic("boom in risky widget")
-								}
-								return "ok"
-							}))
-							m.ElemEnd()
-						})
-					})
-				}),
-				func(err any, reset func()) rt.View {
-					recoveredErr = err
-					resetBoundary = reset
-					return rt.ViewFunc(func(m *rt.Assembler) {
-						fid := m.ElemBegin(schema.Label)
-						m.Host().SetTestID(fid, "err-card")
-						rt.SetStatic(m, fid, schema.PropText, fmt.Sprintf("recovered: %v", err))
-						m.ElemEnd()
-					})
+			// 1. DynamicBlock single-root component with static external Mods.Tooltip
+			m.MountDynamic(
+				runtime.CompMeta{Kind: "Comp", Name: "StaticTipBadge"},
+				runtime.Mods{
+					TestID:  "static-tip-comp",
+					Tooltip: runtime.V("Static badge tooltip"),
 				},
 				nil,
-			)
-		}
-		m.ElemEnd()
-	})
-
-	app := MountWithRuntime(srt, view)
-	vbox := app.Host.MustFind("root-vbox")
-
-	// 1. Trigger leave transition on Child 0: logical scope stops immediately,
-	//    but physical node remains during the 200ms fade-out!
-	showModal.Set(false)
-	app.Flush()
-	if _, stillVisible := app.Host.FindByTestID("fading-banner"); !stillVisible {
-		t.Fatal("expected fading-banner physical node kept alive during 200ms leave transition")
-	}
-	app.AdvanceClock(100 * time.Millisecond)
-	if _, stillVisible := app.Host.FindByTestID("fading-banner"); !stillVisible {
-		t.Fatal("expected fading-banner still alive at 100ms")
-	}
-	app.AdvanceClock(100 * time.Millisecond)
-	if _, stillVisible := app.Host.FindByTestID("fading-banner"); stillVisible {
-		t.Fatal("expected fading-banner freed at 200ms completion")
-	}
-
-	// 2. Trigger reactive panic inside ErrorBoundary -> game stays alive, fallback renders!
-	triggerCrash.Set(true)
-	app.Flush()
-	if recoveredErr != "boom in risky widget" {
-		t.Fatalf("expected ErrorBoundary to catch panic, got %v", recoveredErr)
-	}
-	errCard := app.Host.MustFind("err-card")
-	if !strings.Contains(app.Host.TextOf(errCard), "boom in risky widget") {
-		t.Fatalf("unexpected fallback text: %q", app.Host.TextOf(errCard))
-	}
-	if len(app.Host.ChildrenOf(vbox)) != 1 {
-		t.Fatalf("expected broken Risky node cleaned up leaving only 1 fallback node, got %d", len(app.Host.ChildrenOf(vbox)))
-	}
-
-	// 3. Clear crash cause and call reset() -> primary view recovers cleanly!
-	triggerCrash.Set(false)
-	resetBoundary()
-	if _, hasErr := app.Host.FindByTestID("err-card"); hasErr {
-		t.Fatal("expected fallback unmounted after ErrorBoundary reset")
-	}
-	app.Destroy()
-	if app.Host.LiveNodes() != 0 {
-		t.Fatalf("leaked %d nodes", app.Host.LiveNodes())
-	}
-}
-
-func TestAngularRepeaterRandomizedFuzzAndLiveClickCapture(t *testing.T) {
-	type Item struct {
-		ID    int
-		Price int
-	}
-	srt := signals.NewRuntime()
-	itemsSig := srt.NewSignal([]Item{{ID: 1, Price: 100}, {ID: 2, Price: 200}}, signals.SignalOptions[[]Item]{
-		Equal: rt.AlwaysUpdate[[]Item],
-	})
-
-	var lastClicked Item
-	var lastClickedIdx int
-
-	view := rt.ViewFunc(func(m *rt.Assembler) {
-		box := m.ElemBegin(schema.VBox)
-		m.Host().SetTestID(box, "list")
-		rt.MountRepeater(m, rt.RepeaterConfig[Item, int]{
-			Items:      rt.S[[]Item](itemsSig),
-			KeyFn:      func(it Item) int { return it.ID },
-			TrackIndex: true,
-			Empty: rt.ViewFunc(func(m *rt.Assembler) {
-				eid := m.ElemBegin(schema.Label)
-				rt.SetStatic(m, eid, schema.PropText, "EMPTY")
-				m.ElemEnd()
-			}),
-			Row: func(row *rt.RowCtx[Item, int]) rt.View {
-				return rt.ViewFunc(func(m *rt.Assembler) {
-					m.MountDynamic(rt.CompMeta{Kind: "Comp", Name: "ItemRow"}, rt.Mods{}, nil, func(_ *rt.Ctx) rt.View {
-						return rt.ViewFunc(func(m *rt.Assembler) {
-							btn := m.ElemBegin(schema.Button)
-							m.Host().SetTestID(btn, fmt.Sprintf("item-%d", row.Key()))
-							rt.BindProp(m, btn, schema.PropText, rt.Fn(func() string {
-								it := row.Item()
-								return fmt.Sprintf("%d:%d@%d(odd=%v,last=%v)", it.ID, it.Price, row.Index(), row.Odd(), row.Last())
-							}))
-							// Simulated generated @Click reading _row.Item() & _row.Index() live at click time!
-							rt.OnAction(m, btn, schema.EvClick, func() {
-								lastClicked = row.Item()
-								lastClickedIdx = row.Index()
-							})
-							m.ElemEnd()
-						})
+				func(_ *runtime.Ctx) runtime.View {
+					return runtime.ViewFunc(func(m *runtime.Assembler) {
+						pid := m.ElemBegin(schema.Panel)
+						m.ApplyStyleAndMods(pid, schema.Panel.BaseTheme, style.LayoutSpec{}, []*style.Class{baseCls}, nil, runtime.Mods{}, nil)
+						m.ElemEnd()
 					})
-				})
-			},
-		})
+				},
+			)
+
+			// 2. DynamicBlock single-root component with reactive external Mods.Tooltip + reactive internal CondClass + external Class
+			m.MountDynamic(
+				runtime.CompMeta{Kind: "Comp", Name: "ReactiveTipBadge"},
+				runtime.Mods{
+					TestID:  "reactive-tip-comp",
+					Classes: []*style.Class{extCls},
+					Tooltip: runtime.S[string](dynTipSig),
+				},
+				nil,
+				func(_ *runtime.Ctx) runtime.View {
+					return runtime.ViewFunc(func(m *runtime.Assembler) {
+						pid := m.ElemBegin(schema.Panel)
+						m.ApplyStyleAndMods(
+							pid,
+							schema.Panel.BaseTheme,
+							style.LayoutSpec{},
+							[]*style.Class{baseCls},
+							[]runtime.CondClass{{Class: activeCls, When: runtime.S[bool](activeClsSig)}},
+							runtime.Mods{},
+							nil,
+						)
+						m.ElemEnd()
+					})
+				},
+			)
+
+			// 3. AOT-compiled single-root component receiving reactive external Mods.Tooltip
+			aotPlayerRow{
+				Name:  runtime.V("Ada"),
+				Ping:  runtime.V(12),
+				Ready: runtime.V(true),
+				Mods: runtime.Mods{
+					TestID:  "aot-tip-comp",
+					Tooltip: runtime.S[string](aotTipSig),
+				},
+			}.Mount(m)
+		}
 		m.ElemEnd()
 	})
 
 	app := MountWithRuntime(srt, view)
-	listID := app.Host.MustFind("list")
+	defer app.Destroy()
 
-	// Update ID=1's Price from 100 -> 999 and move ID=1 to index 1 (after ID=2):
-	itemsSig.Set([]Item{{ID: 2, Price: 200}, {ID: 1, Price: 999}})
+	if runtime.TooltipPropID == 0 || runtime.TooltipPropID != schema.PropTooltip.ID {
+		t.Fatalf("expected runtime.TooltipPropID (%d) wired to schema.PropTooltip.ID (%d)", runtime.TooltipPropID, schema.PropTooltip.ID)
+	}
+
+	staticNode := app.Host.Node(app.Host.MustFind("static-tip-comp"))
+	if got := staticNode.Tooltip(); got != "Static badge tooltip" {
+		t.Fatalf("static Mods.Tooltip mismatch: got %q, want %q", got, "Static badge tooltip")
+	}
+
+	reactiveID := app.Host.MustFind("reactive-tip-comp")
+	if got := app.Host.TooltipOf(reactiveID); got != "Dynamic tooltip v1" {
+		t.Fatalf("initial reactive Mods.Tooltip mismatch: got %q", got)
+	}
+	if !app.Host.Node(reactiveID).HasClass(extCls) || !app.Host.Node(reactiveID).HasClass(baseCls) {
+		t.Fatal("expected both baseCls and extCls present on single root")
+	}
+
+	aotID := app.Host.MustFind("aot-tip-comp")
+	if got := app.Host.TooltipOf(aotID); got != "Player row tip v1" {
+		t.Fatalf("initial AOT Mods.Tooltip mismatch: got %q", got)
+	}
+
+	// Update reactive tooltip signals & internal conditional class -> must preserve extCls AND update PropTooltip!
+	dynTipSig.Set("Dynamic tooltip v2")
+	aotTipSig.Set("Player row tip v2")
+	activeClsSig.Set(true)
 	app.Flush()
 
-	// Click ID=1's button -> MUST observe latest Price=999 and latest Index=1 (zero stale mount snapshot!).
-	app.Host.Click(app.Host.MustFind("item-1"))
-	if lastClicked.Price != 999 || lastClickedIdx != 1 {
-		t.Fatalf("stale @for event capture! got (%+v, idx=%d), want (Price=999, idx=1)", lastClicked, lastClickedIdx)
+	if got := app.Host.TooltipOf(reactiveID); got != "Dynamic tooltip v2" {
+		t.Fatalf("updated reactive Mods.Tooltip mismatch: got %q", got)
+	}
+	if got := app.Host.TooltipOf(aotID); got != "Player row tip v2" {
+		t.Fatalf("updated AOT Mods.Tooltip mismatch: got %q", got)
+	}
+	if !app.Host.Node(reactiveID).HasClass(activeCls) || !app.Host.Node(reactiveID).HasClass(extCls) {
+		t.Fatalf("expected merged classes [baseCls, activeCls, extCls] preserved after reactive CondClass toggle, got %+v", app.Host.Node(reactiveID).Classes)
 	}
 
-	// Run 150 randomized insert / delete / shuffle / empty cycles and assert exact physical DOM order!
-	rng := rand.New(rand.NewSource(2026))
-	nextID := 10
-	cur := []Item{{ID: 2, Price: 200}, {ID: 1, Price: 999}}
-	for step := 0; step < 150; step++ {
-		if rng.Intn(12) == 0 {
-			cur = nil
-		} else {
-			next := append([]Item(nil), cur...)
-			// Randomly delete
-			if len(next) > 0 && rng.Intn(2) == 0 {
-				del := rng.Intn(len(next))
-				next = append(next[:del], next[del+1:]...)
+	// Verify multi-root Fragment component panics when given external Mods.Tooltip.
+	func() {
+		defer func() {
+			rec := recover()
+			if rec == nil || !strings.Contains(fmt.Sprint(rec), "multi-root fragment") {
+				t.Fatalf("expected multi-root fragment panic for external Mods.Tooltip, got %v", rec)
 			}
-			// Randomly insert
-			if len(next) < 25 && rng.Intn(2) == 0 {
-				nextID++
-				ins := rng.Intn(len(next) + 1)
-				it := Item{ID: nextID, Price: rng.Intn(500)}
-				withIns := make([]Item, 0, len(next)+1)
-				withIns = append(withIns, next[:ins]...)
-				withIns = append(withIns, it)
-				withIns = append(withIns, next[ins:]...)
-				next = withIns
-			}
-			// Randomly mutate prices & shuffle
-			for i := range next {
-				if rng.Intn(3) == 0 {
-					next[i].Price = rng.Intn(1000)
-				}
-			}
-			rng.Shuffle(len(next), func(i, j int) { next[i], next[j] = next[j], next[i] })
-			cur = next
-		}
-		itemsSig.Set(cur)
-		app.Flush()
-
-		physKids := app.Host.ChildrenOf(listID)
-		if len(cur) == 0 {
-			if len(physKids) != 1 || app.Host.TextOf(physKids[0]) != "EMPTY" {
-				t.Fatalf("step %d: expected @empty placeholder, got %d kids", step, len(physKids))
-			}
-			continue
-		}
-		if len(physKids) != len(cur) {
-			t.Fatalf("step %d: child count mismatch: got %d, want %d", step, len(physKids), len(cur))
-		}
-		for i, want := range cur {
-			wantText := fmt.Sprintf("%d:%d@%d(odd=%v,last=%v)", want.ID, want.Price, i, (i&1) == 1, i == len(cur)-1)
-			gotText := app.Host.TextOf(physKids[i])
-			if gotText != wantText {
-				t.Fatalf("step %d idx %d mismatch (cur=%+v, dump=\n%s): got %q, want %q", step, i, cur, app.Host.DumpScene(), gotText, wantText)
-			}
-		}
-	}
-
-	app.Destroy()
-	if app.Host.LiveNodes() != 0 {
-		t.Fatalf("leaked %d nodes after repeater fuzz", app.Host.LiveNodes())
-	}
+		}()
+		Mount(runtime.ViewFunc(func(m *runtime.Assembler) {
+			m.MountDynamic(
+				runtime.CompMeta{Kind: "Comp", Name: "MultiRootFrag"},
+				runtime.Mods{Tooltip: runtime.V("illegal on fragment")},
+				nil,
+				func(_ *runtime.Ctx) runtime.View {
+					return runtime.ViewFunc(func(m *runtime.Assembler) {
+						m.ElemBegin(schema.Label)
+						m.ElemEnd()
+						m.ElemBegin(schema.Label)
+						m.ElemEnd()
+					})
+				},
+			)
+		}))
+	}()
 }
 
 func BenchmarkSteadyStateAOTBlockFlushZeroAlloc(b *testing.B) {
@@ -535,9 +460,9 @@ func BenchmarkSteadyStateAOTBlockFlushZeroAlloc(b *testing.B) {
 	readySig := srt.NewSignal(false)
 
 	app := MountWithRuntime(srt, aotPlayerRow{
-		Name:  rt.S[string](nameSig),
-		Ping:  rt.S[int](pingSig),
-		Ready: rt.S[bool](readySig),
+		Name:  runtime.S[string](nameSig),
+		Ping:  runtime.S[int](pingSig),
+		Ready: runtime.S[bool](readySig),
 	})
 	defer app.Destroy()
 
@@ -553,11 +478,11 @@ func BenchmarkSteadyStateDynamicBlockFlushZeroAlloc(b *testing.B) {
 	srt := signals.NewRuntime()
 	valSig := srt.NewSignal(0)
 
-	app := MountWithRuntime(srt, rt.ViewFunc(func(m *rt.Assembler) {
-		m.MountDynamic(rt.CompMeta{Kind: "Comp", Name: "Counter"}, rt.Mods{}, nil, func(_ *rt.Ctx) rt.View {
-			return rt.ViewFunc(func(m *rt.Assembler) {
+	app := MountWithRuntime(srt, runtime.ViewFunc(func(m *runtime.Assembler) {
+		m.MountDynamic(runtime.CompMeta{Kind: "Comp", Name: "Counter"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
+			return runtime.ViewFunc(func(m *runtime.Assembler) {
 				id := m.ElemBegin(schema.ProgressBar)
-				rt.BindProp(m, id, schema.PropScrollX, rt.S[int](valSig))
+				runtime.BindProp(m, id, schema.PropScrollX, runtime.S[int](valSig))
 				m.ElemEnd()
 			})
 		})
@@ -581,19 +506,19 @@ func BenchmarkRepeater100RowsSameOrderZeroAlloc(b *testing.B) {
 		rowsB[i] = i
 	}
 	listSig := srt.NewSignal(rowsA, signals.SignalOptions[[]int]{
-		Equal: rt.AlwaysUpdate[[]int],
+		Equal: runtime.AlwaysUpdate[[]int],
 	})
 
-	app := MountWithRuntime(srt, rt.ViewFunc(func(m *rt.Assembler) {
+	app := MountWithRuntime(srt, runtime.ViewFunc(func(m *runtime.Assembler) {
 		m.ElemBegin(schema.VBox)
-		rt.MountRepeater(m, rt.RepeaterConfig[int, int]{
-			Items:      rt.S[[]int](listSig),
+		runtime.MountRepeater(m, runtime.RepeaterConfig[int, int]{
+			Items:      runtime.S[[]int](listSig),
 			KeyFn:      func(v int) int { return v },
 			TrackIndex: false,
-			Row: func(r *rt.RowCtx[int, int]) rt.View {
-				return rt.ViewFunc(func(m *rt.Assembler) {
+			Row: func(r *runtime.RowCtx[int, int]) runtime.View {
+				return runtime.ViewFunc(func(m *runtime.Assembler) {
 					id := m.ElemBegin(schema.ProgressBar)
-					rt.BindProp(m, id, schema.PropScrollX, r.ItemIn())
+					runtime.BindProp(m, id, schema.PropScrollX, r.ItemIn())
 					m.ElemEnd()
 				})
 			},

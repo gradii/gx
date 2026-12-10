@@ -1,0 +1,53 @@
+package tkit
+
+component (u *TButton) TButton(
+	in Label: string = "",
+	in Icon: string = "",
+	in Variant: ButtonVariant = VariantSecondary,
+	in Disabled: bool = false,
+	in Tooltip: string = "",
+	out Click(),
+	out RightClick(),
+) {
+	<style>
+		.base {
+			padding: 6 14;
+			radius: 6;
+			font-size: 14;
+			bg: $surface.elevated;
+			color: $text.primary;
+			border: 1 $border.default;
+			&:hover { bg: $surface.hover; border-color: $border.focus; }
+			&:pressed { bg: $surface.active; }
+			&:disabled { bg: $surface.input; color: $text.muted; }
+		}
+		.primary {
+			bg: $accent.primary;
+			color: $text.inverse;
+			border: 1 $accent.primary;
+			&:hover { bg: $accent.hover; }
+			&:pressed { bg: $accent.primary; }
+		}
+		.danger { bg: $danger; color: $text.inverse; border: 1 $danger; }
+		.ghost {
+			bg: #00000000;
+			border: 0 $border.subtle;
+			&:hover { bg: $surface.hover; }
+		}
+	</style>
+
+	<Button
+		ref={trackFocus(m, u.Disabled)}
+		class="base"
+		class:primary={u.Variant.Get() == VariantPrimary}
+		class:danger={u.Variant.Get() == VariantDanger}
+		class:ghost={u.Variant.Get() == VariantGhost}
+		label={u.Label.Get()}
+		icon={u.Icon.Get()}
+		disabled={u.Disabled.Get()}
+		tooltip={u.Tooltip.Get()}
+		flat={u.Variant.Get() == VariantGhost}
+		@Click={u.Click.Emit(nil)}
+		@RightClick={u.RightClick.Emit(nil)}
+	/>
+}

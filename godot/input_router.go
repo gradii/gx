@@ -4,7 +4,7 @@ import (
 	"sync"
 
 	"github.com/gradii/gx/headless"
-	"github.com/gradii/gx/rt"
+	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
 	"github.com/gradii/signals"
@@ -48,7 +48,7 @@ type MountOptions struct {
 	HostOptions
 	Runtime             *signals.Runtime
 	ThemeSig            *signals.Signal[style.Tokens]
-	Bindings            []rt.Binding
+	Bindings            []runtime.Binding
 	AutoQuitAfterFrames int
 }
 
@@ -143,7 +143,7 @@ type App struct {
 	srt            *signals.Runtime
 	host           *Host
 	overlays       *headless.OverlayStack
-	rootRef        *rt.RootRef
+	rootRef        *runtime.RootRef
 	themeSig       *signals.Signal[style.Tokens]
 	themeFx        *signals.EffectRef
 	contentLayer   Control.Instance
@@ -157,7 +157,7 @@ type App struct {
 
 // MountApp creates and attaches a full-rect UIRootNode mounting view with stacked
 // portal layers, OverlayStack LIFO Esc handling, and reactive theme token hot-swapping.
-func MountApp(parent Control.Instance, view rt.View, opts MountOptions) *App {
+func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *App {
 	RegisterClasses()
 
 	uiNode := new(UIRootNode)
@@ -230,25 +230,25 @@ func MountApp(parent Control.Instance, view rt.View, opts MountOptions) *App {
 		})
 	})
 
-	bindings := make([]rt.Binding, 0, len(opts.Bindings)+2)
+	bindings := make([]runtime.Binding, 0, len(opts.Bindings)+2)
 	bindings = append(bindings,
 		headless.OverlayToken.Bind(app.overlays),
 		schema.ThemeToken.Bind(themeSig.AsReadonly()),
 	)
 	bindings = append(bindings, opts.Bindings...)
 
-	app.rootRef = rt.MountRoot(
+	app.rootRef = runtime.MountRoot(
 		srt,
 		host,
 		contentID,
 		view,
-		rt.WithEnv(rt.NewEnv(bindings...)),
-		rt.WithOverlayRoot(popoverID),
-		rt.WithPortalLayer("overlay", popoverID),
-		rt.WithPortalLayer("popover", popoverID),
-		rt.WithPortalLayer("modal", modalID),
-		rt.WithPortalLayer("tooltip", tooltipID),
-		rt.WithPortalLayer("toast", toastID),
+		runtime.WithEnv(runtime.NewEnv(bindings...)),
+		runtime.WithOverlayRoot(popoverID),
+		runtime.WithPortalLayer("overlay", popoverID),
+		runtime.WithPortalLayer("popover", popoverID),
+		runtime.WithPortalLayer("modal", modalID),
+		runtime.WithPortalLayer("tooltip", tooltipID),
+		runtime.WithPortalLayer("toast", toastID),
 	)
 
 	rootCtrl.AsNode().SetProcess(true)
@@ -262,7 +262,7 @@ func (a *App) Control() Control.Instance                  { return a.node.Super(
 func (a *App) Runtime() *signals.Runtime                  { return a.srt }
 func (a *App) Host() *Host                                { return a.host }
 func (a *App) Overlays() *headless.OverlayStack           { return a.overlays }
-func (a *App) Root() *rt.RootRef                          { return a.rootRef }
+func (a *App) Root() *runtime.RootRef                     { return a.rootRef }
 func (a *App) ThemeSignal() *signals.Signal[style.Tokens] { return a.themeSig }
 func (a *App) Flush() {
 	if a.rootRef != nil {

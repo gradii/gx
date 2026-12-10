@@ -5,7 +5,7 @@ import (
 
 	"github.com/gradii/gx/godot"
 	"github.com/gradii/gx/godot/examples/gallery/app"
-	"github.com/gradii/gx/rt"
+	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
 	"github.com/gradii/gx/tkit"
@@ -17,10 +17,10 @@ import (
 	"graphics.gd/variant/Object"
 )
 
-func TestGalleryFullMountThemeSwitchTabs100kVirtualAndCleanTeardown(t *testing.T) {
+func TestGalleryFullMountThemeSwitchTabsPortalVisibilityCrashRecoveryAndCleanTeardown(t *testing.T) {
 	tree, ok := Object.As[SceneTree.Instance](Engine.GetMainLoop())
 	if !ok {
-		t.Fatal("gallery integration test requires Godot 4.7 SceneTree runner (gd test)")
+		t.Fatal("gallery integration test requires Godot 4.7 SceneTree headless runner")
 	}
 
 	stage := Control.New()
@@ -38,7 +38,7 @@ func TestGalleryFullMountThemeSwitchTabs100kVirtualAndCleanTeardown(t *testing.T
 	gxApp := godot.MountApp(stage, app.BuildGalleryRoot(srt), godot.MountOptions{
 		Runtime:  srt,
 		ThemeSig: themeSig,
-		Bindings: []rt.Binding{
+		Bindings: []runtime.Binding{
 			app.ThemeControllerToken.Bind(themeSig),
 			tkit.ToastToken.Bind(toastSvc),
 		},
@@ -50,13 +50,66 @@ func TestGalleryFullMountThemeSwitchTabs100kVirtualAndCleanTeardown(t *testing.T
 		t.Fatalf("unexpected live Godot node count for 100k-row Gallery: got %d (want 1..250)", live)
 	}
 
-	// Switch themes via themeSig -> LightTokens -> DarkTokens
+	// Open the TSelect <Portal> dropdown inside the "controls" tab, then switch tabs to verify
+	// Gap A: hiding the owning tab panel immediately marks the physical portal node in OverlayRoot invisible!
+	selRootID, ok := gxApp.Host().FindByTestID("gallery-select-backend")
+	if !ok {
+		t.Fatal("missing gallery-select-backend")
+	}
+	selRootNode, _ := gxApp.Host().NodeOf(selRootID)
+	if selRootNode.GetChildCount() == 0 {
+		t.Fatal("expected trigger button child inside gallery-select-backend")
+	}
+	Object.Call(selRootNode.GetChild(0), "emit_signal", "pressed")
+	gxApp.Flush()
+
+	popupID, ok := gxApp.Host().FindByTestID("tselect-popup")
+	if !ok {
+		t.Fatal("expected tselect-popup mounted inside OverlayRoot (GXPopovers)")
+	}
+	popupNode, _ := gxApp.Host().NodeOf(popupID)
+	popupCtrl, _ := Object.As[Control.Instance](popupNode)
+	if !popupCtrl.AsCanvasItem().Visible() {
+		t.Fatal("expected open tselect-popup visible while 'controls' tab is active")
+	}
+
+	// Switch to "tab-data" -> "controls" TTabPanel becomes hidden=true -> open <Portal> in OverlayRoot MUST become hidden!
+	tabDataID, ok := gxApp.Host().FindByTestID("tab-data")
+	if !ok {
+		t.Fatal("missing tab-data")
+	}
+	tabDataNode, _ := gxApp.Host().NodeOf(tabDataID)
+	Object.Call(tabDataNode, "emit_signal", "pressed")
+	gxApp.Flush()
+
+	if popupCtrl.AsCanvasItem().Visible() {
+		t.Fatal("expected open <Portal> inside hidden 'controls' tab to be hidden (Visible == false) in OverlayRoot")
+	}
+
+	// Switch back to "tab-controls" -> open <Portal> in OverlayRoot MUST restore Visible == true!
+	tabControlsID, ok := gxApp.Host().FindByTestID("tab-controls")
+	if !ok {
+		t.Fatal("missing tab-controls")
+	}
+	tabControlsNode, _ := gxApp.Host().NodeOf(tabControlsID)
+	Object.Call(tabControlsNode, "emit_signal", "pressed")
+	gxApp.Flush()
+
+	if !popupCtrl.AsCanvasItem().Visible() {
+		t.Fatal("expected <Portal> in OverlayRoot to restore Visible == true when 'controls' tab reactivates")
+	}
+
+	// Close TSelect dropdown cleanly before exercising remaining tabs.
+	Object.Call(selRootNode.GetChild(0), "emit_signal", "pressed")
+	gxApp.Flush()
+
+	// Switch themes via themeSig -> LightTokens -> DarkTokens.
 	themeSig.Set(style.LightTokens())
 	gxApp.Flush()
 	themeSig.Set(style.DarkTokens())
 	gxApp.Flush()
 
-	// Switch tabs by firing real Godot BaseButton press on tab-data & tab-richtext!
+	// Switch tabs by firing real Godot BaseButton press on tab-data, tab-hierarchy & tab-richtext!
 	for _, tabTestID := range []string{"tab-data", "tab-hierarchy", "tab-richtext"} {
 		tabID, ok := gxApp.Host().FindByTestID(tabTestID)
 		if !ok {

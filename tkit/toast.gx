@@ -1,0 +1,28 @@
+package tkit
+
+component (u *TToastViewport) TToastViewport() state {
+	<style>
+		.toast {
+			padding: 10 14;
+			radius: 8;
+			bg: $surface.elevated;
+			color: $text.primary;
+			border: 1 $border.default;
+		}
+		.danger { border: 1 $danger; }
+		.success { border: 1 $success; }
+	</style>
+
+	<Portal layer="toast">
+		<VBox gap=8 testID="ttoast-viewport">
+			@for (item of u.svc.Items.Get(); track item.ID) {
+				<Panel class="toast" class:danger={item.Kind == ToastDanger} class:success={item.Kind == ToastSuccess} @transition:slide=150ms>
+					<HBox gap=8>
+						<Label text={item.Message} expand="h" />
+						<Button label="×" flat=true @Click={u.svc.Dismiss(item.ID)} />
+					</HBox>
+				</Panel>
+			}
+		</VBox>
+	</Portal>
+}

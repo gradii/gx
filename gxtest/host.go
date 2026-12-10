@@ -1,6 +1,3 @@
-// Package gxtest provides a pure-Go (CGO_ENABLED=0) deterministic Host,
-// simulated clock for Enter/Leave transitions, CJK IME composition simulator,
-// interaction helpers, and zero-allocation / zero-leak test assertions.
 package gxtest
 
 import (
@@ -9,97 +6,126 @@ import (
 	"time"
 
 	"github.com/gradii/gx/anim"
-	"github.com/gradii/gx/headless"
-	"github.com/gradii/gx/richtext"
-	"github.com/gradii/gx/rt"
+	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
 	"github.com/gradii/signals"
 )
 
+const (
+	// DefaultViewportWidth is the default simulated viewport width in pixels when HostOptions.Viewport is zero.
+	DefaultViewportWidth float32 = 1280
+	// DefaultViewportHeight is the default simulated viewport height in pixels when HostOptions.Viewport is zero.
+	DefaultViewportHeight float32 = 720
+	// DefaultNodeMinWidth is the fallback CombinedMinSize width assigned to newly created controls.
+	DefaultNodeMinWidth float32 = 80
+	// DefaultNodeMinHeight is the fallback CombinedMinSize height assigned to newly created controls.
+	DefaultNodeMinHeight float32 = 28
+)
+
+// HostOptions configures deterministic geometry and runtime options for a pure-Go test Host or App.
+type HostOptions struct {
+	Viewport       style.Rect
+	DefaultMinSize style.Vec2
+	Runtime        *signals.Runtime
+	Bindings       []runtime.Binding
+}
+
 type scheduledAnim struct {
-	id        rt.NodeID
+	id        runtime.NodeID
 	dir       anim.Direction
 	dueAt     time.Duration
 	cancelled bool
 	onDone    func()
 }
 
-// MockNode stores the in-memory state of a single simulated UI control.
-type MockNode struct {
-	ID         rt.NodeID
-	Widget     rt.WidgetDesc
-	Parent     rt.NodeID
-	SubSlot    rt.SubSlotID
-	Children   map[rt.SubSlotID][]rt.NodeID
-	Visible    bool
-	TestID     string
-	Layout     style.LayoutSpec
-	BaseTheme  rt.BaseThemeKind
-	Classes    []*style.Class
-	Bools      map[rt.PropID]bool
-	Ints       map[rt.PropID]int
-	Floats     map[rt.PropID]float64
-	Strings    map[rt.PropID]string
-	Colors     map[rt.PropID]style.RGBA
-	Vec2s      map[rt.PropID]style.Vec2
-	Insets     map[rt.PropID]style.Insets
-	Customs    map[rt.PropID]any
-	Events     map[rt.EventID][]any
-	ScrollX    int
-	ScrollY    int
-	Rect       style.Rect
-	MinSize    style.Vec2
-	IMEActive  bool
-	IMEPreedit string
-}
+var _ runtime.Host = (*Host)(nil)
 
-// Host implements rt.Host deterministically in pure Go memory.
+// Host implements runtime.Host deterministically in pure Go memory.
 type Host struct {
-	nextID         rt.NodeID
-	rootID         rt.NodeID
-	overlayID      rt.NodeID
-	focusedID      rt.NodeID
-	nodes          map[rt.NodeID]*MockNode
-	byTestID       map[string]rt.NodeID
+	nextID         runtime.NodeID
+	rootID         runtime.NodeID
+	overlayID      runtime.NodeID
+	focusedID      runtime.NodeID
+	viewport       style.Rect
+	defaultMinSize style.Vec2
+	nodes          map[runtime.NodeID]*MockNode
+	byTestID       map[string]runtime.NodeID
 	now            time.Duration
 	anims          []*scheduledAnim
+
 	CreateCount    int
 	FreeCount      int
 	MoveCount      int
 	PropWriteCount int
+
+	// Optional instrumentation hooks for ordering assertions in kernel tests.
+	OnSetVisible func(id runtime.NodeID, visible bool)
+	OnPropWrite  func(id runtime.NodeID, prop runtime.PropID)
 }
 
-// NewHost creates a new headless Host with pre-allocated RootID and OverlayID containers.
+// NewHost creates a headless Host with default 1280x720 viewport and pre-allocated RootID and OverlayID containers.
 func NewHost() *Host {
+	return NewHostWithOptions(HostOptions{})
+}
+
+// NewHostWithOptions creates a headless Host configured with opts (defaulting Viewport to 1280x720 when zero).
+func NewHostWithOptions(opts HostOptions) *Host {
+	vp := opts.Viewport
+	if vp.Size.X <= 0 || vp.Size.Y <= 0 {
+		vp = style.Rect{
+			Pos:  vp.Pos,
+			Size: style.V2(DefaultViewportWidth, DefaultViewportHeight),
+		}
+	}
+	minSz := opts.DefaultMinSize
+	if minSz.X <= 0 && minSz.Y <= 0 {
+		minSz = style.V2(DefaultNodeMinWidth, DefaultNodeMinHeight)
+	}
 	h := &Host{
-		nodes:    make(map[rt.NodeID]*MockNode, 64),
-		byTestID: make(map[string]rt.NodeID, 16),
+		viewport:       vp,
+		defaultMinSize: minSz,
+		nodes:          make(map[runtime.NodeID]*MockNode, 64),
+		byTestID:       make(map[string]runtime.NodeID, 16),
 	}
 	h.rootID = h.allocContainer("Root")
 	h.overlayID = h.allocContainer("OverlayRoot")
 	return h
 }
 
-func (h *Host) allocContainer(name string) rt.NodeID {
+func (h *Host) allocContainer(name string) runtime.NodeID {
 	h.nextID++
 	id := h.nextID
 	h.nodes[id] = &MockNode{
 		ID:       id,
-		Widget:   rt.WidgetDesc{Name: name},
-		Children: make(map[rt.SubSlotID][]rt.NodeID),
+		Widget:   runtime.WidgetDesc{Name: name},
+		Children: make(map[runtime.SubSlotID][]runtime.NodeID),
 		Visible:  true,
+		Rect:     h.viewport,
 	}
 	return id
 }
 
-func (h *Host) RootID() rt.NodeID    { return h.rootID }
-func (h *Host) OverlayID() rt.NodeID { return h.overlayID }
-func (h *Host) FocusedID() rt.NodeID { return h.focusedID }
+func (h *Host) RootID() runtime.NodeID    { return h.rootID }
+func (h *Host) OverlayID() runtime.NodeID { return h.overlayID }
+func (h *Host) FocusedID() runtime.NodeID { return h.focusedID }
+
+// ViewportRect returns the current simulated viewport rectangle.
+func (h *Host) ViewportRect() style.Rect { return h.viewport }
+
+// SetViewportRect updates the simulated viewport rectangle (for testing edge-collision popup auto-flip).
+func (h *Host) SetViewportRect(r style.Rect) {
+	h.viewport = r
+	if root := h.nodes[h.rootID]; root != nil {
+		root.Rect = r
+	}
+	if ov := h.nodes[h.overlayID]; ov != nil {
+		ov.Rect = r
+	}
+}
 
 // LiveNodes returns the number of non-root allocated nodes still alive (must return 0 after RootRef.Destroy()).
 func (h *Host) LiveNodes() int {
-	// Subtract the 2 permanent root & overlay containers.
 	n := len(h.nodes) - 2
 	if n < 0 {
 		return 0
@@ -107,10 +133,10 @@ func (h *Host) LiveNodes() int {
 	return n
 }
 
-func (h *Host) Node(id rt.NodeID) *MockNode { return h.nodes[id] }
+func (h *Host) Node(id runtime.NodeID) *MockNode { return h.nodes[id] }
 
-func (h *Host) ChildrenOf(parent rt.NodeID, sub ...rt.SubSlotID) []rt.NodeID {
-	slot := rt.SubSlotDefault
+func (h *Host) ChildrenOf(parent runtime.NodeID, sub ...runtime.SubSlotID) []runtime.NodeID {
+	slot := runtime.SubSlotDefault
 	if len(sub) > 0 {
 		slot = sub[0]
 	}
@@ -121,7 +147,7 @@ func (h *Host) ChildrenOf(parent rt.NodeID, sub ...rt.SubSlotID) []rt.NodeID {
 	return n.Children[slot]
 }
 
-func (h *Host) FindByTestID(testID string) (rt.NodeID, bool) {
+func (h *Host) FindByTestID(testID string) (runtime.NodeID, bool) {
 	id, ok := h.byTestID[testID]
 	if !ok {
 		return 0, false
@@ -132,7 +158,7 @@ func (h *Host) FindByTestID(testID string) (rt.NodeID, bool) {
 	return id, true
 }
 
-func (h *Host) MustFind(testID string) rt.NodeID {
+func (h *Host) MustFind(testID string) runtime.NodeID {
 	id, ok := h.FindByTestID(testID)
 	if !ok {
 		panic(fmt.Sprintf("gxtest: node with testID %q not found", testID))
@@ -140,30 +166,30 @@ func (h *Host) MustFind(testID string) rt.NodeID {
 	return id
 }
 
-func (h *Host) CreateNode(w rt.WidgetDesc) rt.NodeID {
+func (h *Host) CreateNode(w runtime.WidgetDesc) runtime.NodeID {
 	h.nextID++
 	id := h.nextID
 	h.CreateCount++
 	h.nodes[id] = &MockNode{
 		ID:       id,
 		Widget:   w,
-		Children: make(map[rt.SubSlotID][]rt.NodeID),
+		Children: make(map[runtime.SubSlotID][]runtime.NodeID),
 		Visible:  true,
-		Bools:    make(map[rt.PropID]bool),
-		Ints:     make(map[rt.PropID]int),
-		Floats:   make(map[rt.PropID]float64),
-		Strings:  make(map[rt.PropID]string),
-		Colors:   make(map[rt.PropID]style.RGBA),
-		Vec2s:    make(map[rt.PropID]style.Vec2),
-		Insets:   make(map[rt.PropID]style.Insets),
-		Customs:  make(map[rt.PropID]any),
-		Events:   make(map[rt.EventID][]any),
-		MinSize:  style.V2(80, 28),
+		Bools:    make(map[runtime.PropID]bool),
+		Ints:     make(map[runtime.PropID]int),
+		Floats:   make(map[runtime.PropID]float64),
+		Strings:  make(map[runtime.PropID]string),
+		Colors:   make(map[runtime.PropID]style.RGBA),
+		Vec2s:    make(map[runtime.PropID]style.Vec2),
+		Insets:   make(map[runtime.PropID]style.Insets),
+		Customs:  make(map[runtime.PropID]any),
+		Events:   make(map[runtime.EventID][]any),
+		MinSize:  h.defaultMinSize,
 	}
 	return id
 }
 
-func (h *Host) AddChild(parent, child rt.NodeID, subSlot rt.SubSlotID, index int) {
+func (h *Host) AddChild(parent, child runtime.NodeID, subSlot runtime.SubSlotID, index int) {
 	p := h.nodes[parent]
 	c := h.nodes[child]
 	if p == nil || c == nil {
@@ -182,7 +208,7 @@ func (h *Host) AddChild(parent, child rt.NodeID, subSlot rt.SubSlotID, index int
 	p.Children[subSlot] = list
 }
 
-func (h *Host) MoveChild(parent, child rt.NodeID, subSlot rt.SubSlotID, toIndex int) {
+func (h *Host) MoveChild(parent, child runtime.NodeID, subSlot runtime.SubSlotID, toIndex int) {
 	p := h.nodes[parent]
 	if p == nil {
 		return
@@ -216,7 +242,7 @@ func (h *Host) MoveChild(parent, child rt.NodeID, subSlot rt.SubSlotID, toIndex 
 	list[toIndex] = child
 }
 
-func (h *Host) Reparent(child, newParent rt.NodeID, subSlot rt.SubSlotID, toIndex int) {
+func (h *Host) Reparent(child, newParent runtime.NodeID, subSlot runtime.SubSlotID, toIndex int) {
 	c := h.nodes[child]
 	if c == nil {
 		return
@@ -233,7 +259,7 @@ func (h *Host) Reparent(child, newParent rt.NodeID, subSlot rt.SubSlotID, toInde
 	h.AddChild(newParent, child, subSlot, toIndex)
 }
 
-func (h *Host) RemoveAndFree(parent, child rt.NodeID, subSlot rt.SubSlotID) {
+func (h *Host) RemoveAndFree(parent, child runtime.NodeID, subSlot runtime.SubSlotID) {
 	if p := h.nodes[parent]; p != nil {
 		list := p.Children[subSlot]
 		for i, id := range list {
@@ -246,13 +272,13 @@ func (h *Host) RemoveAndFree(parent, child rt.NodeID, subSlot rt.SubSlotID) {
 	h.freeSubtree(child)
 }
 
-func (h *Host) freeSubtree(id rt.NodeID) {
+func (h *Host) freeSubtree(id runtime.NodeID) {
 	n := h.nodes[id]
 	if n == nil {
 		return
 	}
 	for _, list := range n.Children {
-		cp := append([]rt.NodeID(nil), list...)
+		cp := append([]runtime.NodeID(nil), list...)
 		for _, ch := range cp {
 			h.freeSubtree(ch)
 		}
@@ -267,22 +293,32 @@ func (h *Host) freeSubtree(id rt.NodeID) {
 	h.FreeCount++
 }
 
-func (h *Host) SetVisible(id rt.NodeID, visible bool) {
+func (h *Host) SetVisible(id runtime.NodeID, visible bool) {
 	if n := h.nodes[id]; n != nil {
 		n.Visible = visible
+		if h.OnSetVisible != nil {
+			h.OnSetVisible(id, visible)
+		}
 	}
 }
 
-func (h *Host) SetBool(id rt.NodeID, prop rt.PropID, val bool) {
+func (h *Host) recordPropWrite(id runtime.NodeID, prop runtime.PropID) {
+	h.PropWriteCount++
+	if h.OnPropWrite != nil {
+		h.OnPropWrite(id, prop)
+	}
+}
+
+func (h *Host) SetBool(id runtime.NodeID, prop runtime.PropID, val bool) {
 	if n := h.nodes[id]; n != nil {
-		h.PropWriteCount++
+		h.recordPropWrite(id, prop)
 		n.Bools[prop] = val
 	}
 }
 
-func (h *Host) SetInt(id rt.NodeID, prop rt.PropID, val int) {
+func (h *Host) SetInt(id runtime.NodeID, prop runtime.PropID, val int) {
 	if n := h.nodes[id]; n != nil {
-		h.PropWriteCount++
+		h.recordPropWrite(id, prop)
 		n.Ints[prop] = val
 		if prop == schema.PropScrollX.ID {
 			n.ScrollX = val
@@ -292,42 +328,42 @@ func (h *Host) SetInt(id rt.NodeID, prop rt.PropID, val int) {
 	}
 }
 
-func (h *Host) SetFloat(id rt.NodeID, prop rt.PropID, val float64) {
+func (h *Host) SetFloat(id runtime.NodeID, prop runtime.PropID, val float64) {
 	if n := h.nodes[id]; n != nil {
-		h.PropWriteCount++
+		h.recordPropWrite(id, prop)
 		n.Floats[prop] = val
 	}
 }
 
-func (h *Host) SetString(id rt.NodeID, prop rt.PropID, val string) {
+func (h *Host) SetString(id runtime.NodeID, prop runtime.PropID, val string) {
 	if n := h.nodes[id]; n != nil {
-		h.PropWriteCount++
+		h.recordPropWrite(id, prop)
 		n.Strings[prop] = val
 	}
 }
 
-func (h *Host) SetColor(id rt.NodeID, prop rt.PropID, val style.RGBA) {
+func (h *Host) SetColor(id runtime.NodeID, prop runtime.PropID, val style.RGBA) {
 	if n := h.nodes[id]; n != nil {
-		h.PropWriteCount++
+		h.recordPropWrite(id, prop)
 		n.Colors[prop] = val
 	}
 }
 
-func (h *Host) SetVec2(id rt.NodeID, prop rt.PropID, val style.Vec2) {
+func (h *Host) SetVec2(id runtime.NodeID, prop runtime.PropID, val style.Vec2) {
 	if n := h.nodes[id]; n != nil {
-		h.PropWriteCount++
+		h.recordPropWrite(id, prop)
 		n.Vec2s[prop] = val
 	}
 }
 
-func (h *Host) SetInsets(id rt.NodeID, prop rt.PropID, val style.Insets) {
+func (h *Host) SetInsets(id runtime.NodeID, prop runtime.PropID, val style.Insets) {
 	if n := h.nodes[id]; n != nil {
-		h.PropWriteCount++
+		h.recordPropWrite(id, prop)
 		n.Insets[prop] = val
 	}
 }
 
-func (h *Host) SetLayout(id rt.NodeID, spec style.LayoutSpec) {
+func (h *Host) SetLayout(id runtime.NodeID, spec style.LayoutSpec) {
 	if n := h.nodes[id]; n != nil {
 		h.PropWriteCount++
 		n.Layout = spec
@@ -342,7 +378,7 @@ func (h *Host) SetLayout(id rt.NodeID, spec style.LayoutSpec) {
 	}
 }
 
-func (h *Host) SetClasses(id rt.NodeID, base rt.BaseThemeKind, classes []*style.Class) {
+func (h *Host) SetClasses(id runtime.NodeID, base runtime.BaseThemeKind, classes []*style.Class) {
 	if n := h.nodes[id]; n != nil {
 		h.PropWriteCount++
 		n.BaseTheme = base
@@ -352,7 +388,7 @@ func (h *Host) SetClasses(id rt.NodeID, base rt.BaseThemeKind, classes []*style.
 	}
 }
 
-func (h *Host) SetTestID(id rt.NodeID, testID string) {
+func (h *Host) SetTestID(id runtime.NodeID, testID string) {
 	if n := h.nodes[id]; n != nil {
 		n.TestID = testID
 		if testID != "" {
@@ -361,82 +397,70 @@ func (h *Host) SetTestID(id rt.NodeID, testID string) {
 	}
 }
 
-func (h *Host) SetCustomProp(id rt.NodeID, prop rt.PropID, val any) {
+func (h *Host) SetCustomProp(id runtime.NodeID, prop runtime.PropID, val any) {
 	if n := h.nodes[id]; n != nil {
-		h.PropWriteCount++
+		h.recordPropWrite(id, prop)
 		n.Customs[prop] = val
 	}
 }
 
-func (h *Host) BindEvent(id rt.NodeID, ev rt.EventID, handler any) {
+func (h *Host) BindEvent(id runtime.NodeID, ev runtime.EventID, handler any) {
 	if n := h.nodes[id]; n != nil && handler != nil {
 		n.Events[ev] = append(n.Events[ev], handler)
 	}
 }
 
-func (h *Host) Focus(id rt.NodeID) {
-	if h.focusedID == id {
-		return
-	}
-	prev := h.focusedID
-	h.focusedID = id
-	if prev != 0 {
-		h.fireBoolEvent(prev, schema.EvFocusChange.ID, false)
-	}
-	if id != 0 {
-		h.fireBoolEvent(id, schema.EvFocusChange.ID, true)
-	}
-}
+func (h *Host) HasFocus(id runtime.NodeID) bool { return h.focusedID == id && id != 0 }
 
-func (h *Host) ReleaseFocus(id rt.NodeID) {
-	if h.focusedID == id {
-		h.focusedID = 0
-		h.fireBoolEvent(id, schema.EvFocusChange.ID, false)
-	}
-}
-
-func (h *Host) HasFocus(id rt.NodeID) bool { return h.focusedID == id && id != 0 }
-func (h *Host) ScrollTo(id rt.NodeID, x, y int) {
+func (h *Host) ScrollTo(id runtime.NodeID, x, y int) {
 	if n := h.nodes[id]; n != nil {
 		n.ScrollX = x
 		n.ScrollY = y
 	}
 }
-func (h *Host) ScrollOffset(id rt.NodeID) (int, int) {
+
+func (h *Host) ScrollOffset(id runtime.NodeID) (int, int) {
 	if n := h.nodes[id]; n != nil {
 		return n.ScrollX, n.ScrollY
 	}
 	return 0, 0
 }
-func (h *Host) GlobalRect(id rt.NodeID) style.Rect {
-	if n := h.nodes[id]; n != nil {
-		if n.Rect.Size.X == 0 && n.Rect.Size.Y == 0 {
-			return style.Rect{Pos: n.Rect.Pos, Size: n.MinSize}
-		}
-		return n.Rect
-	}
-	return style.Rect{}
+
+func (h *Host) GlobalRect(id runtime.NodeID) style.Rect {
+	return h.nodes[id].EffectiveRect()
 }
-func (h *Host) CombinedMinSize(id rt.NodeID) style.Vec2 {
+
+func (h *Host) CombinedMinSize(id runtime.NodeID) style.Vec2 {
 	if n := h.nodes[id]; n != nil {
 		return n.MinSize
 	}
 	return style.Vec2{}
 }
-func (h *Host) SetMockGeometry(id rt.NodeID, rect style.Rect, minSize style.Vec2) {
+
+// SetGlobalPosition updates the node's global position so GlobalRect(id) reflects
+// floating popup placement solved by headless.BindPopupAnchor / PositionMeasurableNow.
+func (h *Host) SetGlobalPosition(id runtime.NodeID, pos style.Vec2) {
+	if n := h.nodes[id]; n != nil {
+		n.Rect.Pos = pos
+	}
+}
+
+// SetMockGeometry assigns both the node's explicit global Rect and CombinedMinSize.
+func (h *Host) SetMockGeometry(id runtime.NodeID, rect style.Rect, minSize style.Vec2) {
 	if n := h.nodes[id]; n != nil {
 		n.Rect = rect
 		n.MinSize = minSize
 	}
 }
-func (h *Host) HasIMEComposition(id rt.NodeID) bool {
+
+func (h *Host) HasIMEComposition(id runtime.NodeID) bool {
 	if n := h.nodes[id]; n != nil {
 		return n.IMEActive
 	}
 	return false
 }
 
-func (h *Host) StartTransition(id rt.NodeID, dir anim.Direction, spec anim.TransitionSpec, onDone func()) func() {
+func (h *Host) StartTransition(id runtime.NodeID, dir anim.Direction, spec anim.TransitionSpec, onDone func()) func() {
 	if spec.IsZero() {
 		if onDone != nil {
 			onDone()
@@ -473,7 +497,6 @@ func (h *Host) AdvanceClock(dt time.Duration) {
 			}
 		}
 	}
-	// Compact finished animations.
 	kept := h.anims[:0]
 	for _, a := range h.anims {
 		if a != nil && !a.cancelled {
@@ -483,122 +506,14 @@ func (h *Host) AdvanceClock(dt time.Duration) {
 	h.anims = kept
 }
 
-// --- User Interaction Simulation Helpers ---
-
-func (h *Host) Click(id rt.NodeID)       { h.fireActionEvent(id, schema.EvClick.ID) }
-func (h *Host) DoubleClick(id rt.NodeID) { h.fireActionEvent(id, schema.EvDoubleClick.ID) }
-func (h *Host) RightClick(id rt.NodeID)  { h.fireActionEvent(id, schema.EvRightClick.ID) }
-
-func (h *Host) Toggle(id rt.NodeID, pressed bool) {
-	if n := h.nodes[id]; n != nil {
-		n.Bools[schema.PropPressed.ID] = pressed
-	}
-	h.fireBoolEvent(id, schema.EvToggle.ID, pressed)
+// TextOf returns the plain-text content of node id.
+func (h *Host) TextOf(id runtime.NodeID) string {
+	return h.nodes[id].Text()
 }
 
-func (h *Host) InputText(id rt.NodeID, text string) {
-	if n := h.nodes[id]; n != nil {
-		n.Strings[schema.PropText.ID] = text
-	}
-	h.fireStringEvent(id, schema.EvTextChange.ID, text)
-}
-
-func (h *Host) SubmitText(id rt.NodeID, text string) {
-	h.fireStringEvent(id, schema.EvTextSubmit.ID, text)
-}
-
-func (h *Host) StartIME(id rt.NodeID, preedit string) {
-	if n := h.nodes[id]; n != nil {
-		n.IMEActive = true
-		n.IMEPreedit = preedit
-	}
-}
-
-func (h *Host) CommitIME(id rt.NodeID, committed string) {
-	if n := h.nodes[id]; n != nil {
-		n.IMEActive = false
-		n.IMEPreedit = ""
-		n.Strings[schema.PropText.ID] = committed
-	}
-	h.fireStringEvent(id, schema.EvTextChange.ID, committed)
-}
-
-func (h *Host) CancelIMEAndBlur(id rt.NodeID) {
-	if n := h.nodes[id]; n != nil {
-		n.IMEActive = false
-		n.IMEPreedit = ""
-	}
-	h.ReleaseFocus(id)
-}
-
-func (h *Host) UserScrollX(id rt.NodeID, x int) {
-	if n := h.nodes[id]; n != nil {
-		n.ScrollX = x
-	}
-	for _, fn := range h.handlers(id, schema.EvScrollX.ID) {
-		if cb, ok := fn.(func(int)); ok {
-			cb(x)
-		}
-	}
-}
-
-func (h *Host) UserScrollY(id rt.NodeID, y int) {
-	if n := h.nodes[id]; n != nil {
-		n.ScrollY = y
-	}
-	for _, fn := range h.handlers(id, schema.EvScrollY.ID) {
-		if cb, ok := fn.(func(int)); ok {
-			cb(y)
-		}
-	}
-}
-
-func (h *Host) TextOf(id rt.NodeID) string {
-	n := h.nodes[id]
-	if n == nil {
-		return ""
-	}
-	if doc, ok := n.Customs[schema.PropRichDoc.ID].(richtext.Doc); ok {
-		return richtext.PlainText(doc)
-	}
-	return n.Strings[schema.PropText.ID]
-}
-
-func (h *Host) handlers(id rt.NodeID, ev rt.EventID) []any {
-	n := h.nodes[id]
-	if n == nil {
-		return nil
-	}
-	cp := make([]any, len(n.Events[ev]))
-	copy(cp, n.Events[ev])
-	return cp
-}
-
-func (h *Host) fireActionEvent(id rt.NodeID, ev rt.EventID) {
-	for _, fn := range h.handlers(id, ev) {
-		switch cb := fn.(type) {
-		case func():
-			cb()
-		case func(struct{}):
-			cb(struct{}{})
-		}
-	}
-}
-
-func (h *Host) fireBoolEvent(id rt.NodeID, ev rt.EventID, v bool) {
-	for _, fn := range h.handlers(id, ev) {
-		if cb, ok := fn.(func(bool)); ok {
-			cb(v)
-		}
-	}
-}
-
-func (h *Host) fireStringEvent(id rt.NodeID, ev rt.EventID, v string) {
-	for _, fn := range h.handlers(id, ev) {
-		if cb, ok := fn.(func(string)); ok {
-			cb(v)
-		}
-	}
+// TooltipOf returns the tooltip string applied to node id.
+func (h *Host) TooltipOf(id runtime.NodeID) string {
+	return h.nodes[id].Tooltip()
 }
 
 // DumpScene formats the live physical widget hierarchy under RootID and OverlayID.
@@ -611,7 +526,7 @@ func (h *Host) DumpScene() string {
 	return sb.String()
 }
 
-func (h *Host) dumpNode(sb *strings.Builder, id rt.NodeID, prefix string, isLast, isRoot bool) {
+func (h *Host) dumpNode(sb *strings.Builder, id runtime.NodeID, prefix string, isLast, isRoot bool) {
 	n := h.nodes[id]
 	if n == nil {
 		return
@@ -640,76 +555,8 @@ func (h *Host) dumpNode(sb *strings.Builder, id rt.NodeID, prefix string, isLast
 		txt = fmt.Sprintf(" %q", txt)
 	}
 	fmt.Fprintf(sb, "%s%s%s%s%s%s\n", prefix, conn, n.Widget.Name, tid, txt, vis)
-	kids := n.Children[rt.SubSlotDefault]
+	kids := n.Children[runtime.SubSlotDefault]
 	for i, ch := range kids {
 		h.dumpNode(sb, ch, nextPref, i == len(kids)-1, false)
 	}
 }
-
-// App bundles a mounted *rt.RootRef, *signals.Runtime, *Host, and *headless.OverlayStack
-// for ergonomic 3-line pure-Go component tests.
-type App struct {
-	Runtime  *signals.Runtime
-	Host     *Host
-	Overlays *headless.OverlayStack
-	Root     *rt.RootRef
-}
-
-// Mount creates a standalone headless App with frame-coalesced scheduling and mounts view.
-func Mount(view rt.View, extraBindings ...rt.Binding) *App {
-	srt := signals.NewRuntime(signals.RuntimeOptions{
-		Scheduler:  func(func()) {}, // Frame-driven via App.Flush() (1:1 with Godot Process)
-		OwnerCheck: signals.SerialGoroutines,
-	})
-	host := NewHost()
-	overlays := headless.NewOverlayStack()
-	bindings := make([]rt.Binding, 0, len(extraBindings)+1)
-	bindings = append(bindings, headless.OverlayToken.Bind(overlays))
-	bindings = append(bindings, extraBindings...)
-
-	root := rt.MountRoot(
-		srt,
-		host,
-		host.RootID(),
-		view,
-		rt.WithEnv(rt.NewEnv(bindings...)),
-		rt.WithOverlayRoot(host.OverlayID()),
-	)
-	return &App{
-		Runtime:  srt,
-		Host:     host,
-		Overlays: overlays,
-		Root:     root,
-	}
-}
-
-// MountWithRuntime mounts view onto an already-created *signals.Runtime (useful when
-// caller signals were pre-allocated on srt before mounting).
-func MountWithRuntime(srt *signals.Runtime, view rt.View, extraBindings ...rt.Binding) *App {
-	srt.SetScheduler(func(func()) {})
-	host := NewHost()
-	overlays := headless.NewOverlayStack()
-	bindings := make([]rt.Binding, 0, len(extraBindings)+1)
-	bindings = append(bindings, headless.OverlayToken.Bind(overlays))
-	bindings = append(bindings, extraBindings...)
-
-	root := rt.MountRoot(
-		srt,
-		host,
-		host.RootID(),
-		view,
-		rt.WithEnv(rt.NewEnv(bindings...)),
-		rt.WithOverlayRoot(host.OverlayID()),
-	)
-	return &App{
-		Runtime:  srt,
-		Host:     host,
-		Overlays: overlays,
-		Root:     root,
-	}
-}
-
-func (a *App) Flush()                        { a.Root.Flush() }
-func (a *App) PressEscape() bool             { ok := a.Overlays.HandleEscape(); a.Flush(); return ok }
-func (a *App) AdvanceClock(dt time.Duration) { a.Host.AdvanceClock(dt); a.Flush() }
-func (a *App) Destroy()                      { a.Root.Destroy() }

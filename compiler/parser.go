@@ -71,6 +71,59 @@ func (p *parser) skipWSAndComments() {
 	}
 }
 
+// skipTopLevelCollectingDoc skips whitespace and comments between top-level declarations,
+// returning contiguous `//` doc comment lines immediately attached (no intervening blank line)
+// to the next declaration.
+func (p *parser) skipTopLevelCollectingDoc() []string {
+	var doc []string
+	newlinesSinceComment := 0
+	for p.idx < len(p.src) {
+		ch := p.src[p.idx]
+		if ch == ' ' || ch == '\t' || ch == '\r' {
+			p.advance(1)
+			continue
+		}
+		if ch == '\n' {
+			newlinesSinceComment++
+			if newlinesSinceComment > 1 {
+				doc = nil
+			}
+			p.advance(1)
+			continue
+		}
+		if p.idx+1 < len(p.src) && ch == '/' && p.src[p.idx+1] == '/' {
+			start := p.idx
+			for p.idx < len(p.src) && p.src[p.idx] != '\n' {
+				p.advance(1)
+			}
+			lineText := strings.TrimRight(p.src[start:p.idx], "\r \t")
+			doc = append(doc, lineText)
+			newlinesSinceComment = 0
+			continue
+		}
+		if p.idx+1 < len(p.src) && ch == '/' && p.src[p.idx+1] == '*' {
+			doc = nil
+			p.advance(2)
+			for p.idx+1 < len(p.src) && !(p.src[p.idx] == '*' && p.src[p.idx+1] == '/') {
+				p.advance(1)
+			}
+			p.advance(2)
+			continue
+		}
+		if p.idx+3 < len(p.src) && p.src[p.idx:p.idx+4] == "<!--" {
+			doc = nil
+			p.advance(4)
+			for p.idx+2 < len(p.src) && p.src[p.idx:p.idx+3] != "-->" {
+				p.advance(1)
+			}
+			p.advance(3)
+			continue
+		}
+		break
+	}
+	return doc
+}
+
 func (p *parser) hasPrefix(s string) bool {
 	return strings.HasPrefix(p.src[p.idx:], s)
 }
@@ -87,14 +140,6 @@ func (p *parser) matchKeyword(kw string) bool {
 	return true
 }
 
-func (p *parser) readIdent() string {
-	start := p.idx
-	for p.idx < len(p.src) && (isIdentChar(p.src[p.idx]) || p.src[p.idx] == '.' || p.src[p.idx] == '-') {
-		p.advance(1)
-	}
-	return p.src[start:p.idx]
-}
-
 func (p *parser) readSimpleIdent() string {
 	start := p.idx
 	for p.idx < len(p.src) && isIdentChar(p.src[p.idx]) {
@@ -105,6 +150,26 @@ func (p *parser) readSimpleIdent() string {
 
 func isIdentChar(ch byte) bool {
 	return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_'
+}
+
+func isValidParamIdent(s string) bool {
+	if s == "" {
+		return false
+	}
+	switch s {
+	case "func", "map", "chan", "struct", "interface", "type":
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if i == 0 && ch >= '0' && ch <= '9' {
+			return false
+		}
+		if !isIdentChar(ch) {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *parser) parseFile() (*FileAST, error) {
@@ -120,7 +185,7 @@ func (p *parser) parseFile() (*FileAST, error) {
 	}
 
 	for {
-		p.skipWSAndComments()
+		doc := p.skipTopLevelCollectingDoc()
 		if p.idx >= len(p.src) {
 			break
 		}
@@ -133,7 +198,7 @@ func (p *parser) parseFile() (*FileAST, error) {
 			continue
 		}
 		if p.matchKeyword("component") {
-			comp, err := p.parseComponent()
+			comp, err := p.parseComponent(doc)
 			if err != nil {
 				return nil, err
 			}
@@ -185,11 +250,16 @@ func (p *parser) parseSingleImport() (ImportDecl, error) {
 	p.skipWSAndComments()
 	ln := p.line
 	var alias string
-	if p.idx < len(p.src) && p.src[p.idx] != '"' {
-		alias = p.readSimpleIdent()
+	if p.idx < len(p.src) && p.src[p.idx] != '"' && p.src[p.idx] != '`' {
+		if p.src[p.idx] == '.' {
+			alias = "."
+			p.advance(1)
+		} else {
+			alias = p.readSimpleIdent()
+		}
 		p.skipWSAndComments()
 	}
-	if p.idx >= len(p.src) || p.src[p.idx] != '"' {
+	if p.idx >= len(p.src) || (p.src[p.idx] != '"' && p.src[p.idx] != '`') {
 		return ImportDecl{}, fmt.Errorf("%s:%d: expected quoted import path", p.filename, ln)
 	}
 	lit, err := p.readQuotedString()
@@ -203,6 +273,16 @@ func (p *parser) readQuotedString() (string, error) {
 	start := p.idx
 	q := p.src[p.idx]
 	p.advance(1)
+	if q == '`' {
+		for p.idx < len(p.src) {
+			if p.src[p.idx] == '`' {
+				p.advance(1)
+				return strconv.Unquote(p.src[start:p.idx])
+			}
+			p.advance(1)
+		}
+		return "", fmt.Errorf("%s:%d: unterminated raw string literal", p.filename, p.line)
+	}
 	for p.idx < len(p.src) {
 		if p.src[p.idx] == '\\' {
 			p.advance(2)
@@ -217,9 +297,11 @@ func (p *parser) readQuotedString() (string, error) {
 	return "", fmt.Errorf("%s:%d: unterminated string literal", p.filename, p.line)
 }
 
-func (p *parser) parseComponent() (ComponentDecl, error) {
-	var comp ComponentDecl
-	comp.Line = p.line
+func (p *parser) parseComponent(doc []string) (ComponentDecl, error) {
+	comp := ComponentDecl{
+		Comments: doc,
+		Line:     p.line,
+	}
 	p.skipWSAndComments()
 
 	// Optional receiver: `(u *UserCard)` or `(u *TSelect[T])`
@@ -250,20 +332,21 @@ func (p *parser) parseComponent() (ComponentDecl, error) {
 		if err != nil {
 			return comp, err
 		}
-		comp.TypeParams = "[" + strings.TrimSpace(tp) + "]"
+		comp.TypeParams = normalizeTypeParamsDecl(tp)
 		comp.TypeArgs = extractTypeParamNames(tp)
 		p.skipWSAndComments()
 	}
 
 	// Parameter signature `(...)`
 	if p.idx < len(p.src) && p.src[p.idx] == '(' {
+		sigStartLine := p.line
 		sigRaw, err := p.readBalancedDelim('(', ')')
 		if err != nil {
 			return comp, err
 		}
-		params, err := parseComponentParams(sigRaw, comp.Line)
+		params, err := parseComponentParams(sigRaw, sigStartLine)
 		if err != nil {
-			return comp, fmt.Errorf("%s:%d (%s): %w", p.filename, comp.Line, comp.Name, err)
+			return comp, formatFileLineErr(p.filename, comp.Line, err)
 		}
 		comp.Params = params
 		p.skipWSAndComments()
@@ -280,13 +363,28 @@ func (p *parser) parseComponent() (ComponentDecl, error) {
 	}
 	p.advance(1) // consume '{'
 
-	nodes, styles, err := p.parseTemplateNodes(true, "")
+	nodes, styles, err := p.parseTemplateNodes(true, false, "")
 	if err != nil {
 		return comp, err
 	}
 	comp.Styles = styles
 	comp.Body = nodes
 	return comp, nil
+}
+
+func normalizeTypeParamsDecl(tp string) string {
+	parts := splitTopLevel(tp, ',')
+	var clean []string
+	for _, part := range parts {
+		s := strings.Join(strings.Fields(part), " ")
+		if s != "" {
+			clean = append(clean, s)
+		}
+	}
+	if len(clean) == 0 {
+		return ""
+	}
+	return "[" + strings.Join(clean, ", ") + "]"
 }
 
 func extractTypeParamNames(tp string) string {
@@ -304,62 +402,154 @@ func extractTypeParamNames(tp string) string {
 	return "[" + strings.Join(names, ", ") + "]"
 }
 
-func parseComponentParams(raw string, line int) ([]ParamDecl, error) {
+func parseComponentParams(raw string, startLine int) ([]ParamDecl, error) {
 	items := splitTopLevel(raw, ',')
 	var out []ParamDecl
+	curLine := startLine
 	for _, item := range items {
-		s := strings.TrimSpace(stripLineComments(item))
+		itemLine := curLine + countLeadingDeclLineOffset(item)
+		curLine += strings.Count(item, "\n")
+		s := strings.TrimSpace(stripCommentsPreserveNewlines(item))
 		if s == "" {
 			continue
 		}
 		switch {
-		case strings.HasPrefix(s, "in "):
+		case strings.HasPrefix(s, "in ") || strings.HasPrefix(s, "in\t"):
+			rest := strings.TrimSpace(s[2:])
+			pd, err := parseInOrModelParam(ParamIn, rest, itemLine)
+			if err != nil {
+				return nil, &lineError{Line: itemLine, Msg: err.Error()}
+			}
+			out = append(out, pd)
+
+		case strings.HasPrefix(s, "model ") || strings.HasPrefix(s, "model\t"):
+			rest := strings.TrimSpace(s[5:])
+			pd, err := parseInOrModelParam(ParamModel, rest, itemLine)
+			if err != nil {
+				return nil, &lineError{Line: itemLine, Msg: err.Error()}
+			}
+			out = append(out, pd)
+
+		case strings.HasPrefix(s, "out ") || strings.HasPrefix(s, "out\t"):
 			rest := strings.TrimSpace(s[3:])
-			pd, err := parseInOrModelParam(ParamIn, rest, line)
+			pd, err := parseOutParam(rest, itemLine)
 			if err != nil {
-				return nil, err
+				return nil, &lineError{Line: itemLine, Msg: err.Error()}
 			}
 			out = append(out, pd)
 
-		case strings.HasPrefix(s, "model "):
-			rest := strings.TrimSpace(s[6:])
-			pd, err := parseInOrModelParam(ParamModel, rest, line)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, pd)
-
-		case strings.HasPrefix(s, "out "):
-			rest := strings.TrimSpace(s[4:])
-			pd, err := parseOutParam(rest, line)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, pd)
-
-		case s == "slot" || strings.HasPrefix(s, "slot "):
+		case s == "slot" || strings.HasPrefix(s, "slot ") || strings.HasPrefix(s, "slot\t"):
 			rest := strings.TrimSpace(strings.TrimPrefix(s, "slot"))
-			pd, err := parseSlotParam(rest, line)
+			pd, err := parseSlotParam(rest, itemLine)
 			if err != nil {
-				return nil, err
+				return nil, &lineError{Line: itemLine, Msg: err.Error()}
 			}
 			out = append(out, pd)
 
 		default:
-			return nil, fmt.Errorf("unknown component parameter %q (expected in, model, out, or slot)", s)
+			return nil, &lineError{Line: itemLine, Msg: fmt.Sprintf("unknown component parameter %q (expected in, model, out, or slot)", s)}
 		}
 	}
 	return out, nil
 }
 
-func stripLineComments(s string) string {
-	lines := strings.Split(s, "\n")
-	for i, l := range lines {
-		if idx := strings.Index(l, "//"); idx >= 0 {
-			lines[i] = l[:idx]
+// countLeadingDeclLineOffset counts how many newlines precede the first non-comment token in item.
+func countLeadingDeclLineOffset(item string) int {
+	lines := 0
+	i := 0
+	for i < len(item) {
+		ch := item[i]
+		if ch == '\n' {
+			lines++
+			i++
+			continue
 		}
+		if ch == ' ' || ch == '\t' || ch == '\r' {
+			i++
+			continue
+		}
+		if i+1 < len(item) && ch == '/' && item[i+1] == '/' {
+			for i < len(item) && item[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		if i+1 < len(item) && ch == '/' && item[i+1] == '*' {
+			i += 2
+			for i+1 < len(item) && !(item[i] == '*' && item[i+1] == '/') {
+				if item[i] == '\n' {
+					lines++
+				}
+				i++
+			}
+			i += 2
+			continue
+		}
+		break
 	}
-	return strings.Join(lines, " ")
+	return lines
+}
+
+func stripCommentsPreserveNewlines(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	i := 0
+	for i < len(s) {
+		ch := s[i]
+		if ch == '"' || ch == '\'' || ch == '`' {
+			q := ch
+			b.WriteByte(ch)
+			i++
+			if q == '`' {
+				for i < len(s) {
+					b.WriteByte(s[i])
+					if s[i] == '`' {
+						i++
+						break
+					}
+					i++
+				}
+				continue
+			}
+			for i < len(s) {
+				b.WriteByte(s[i])
+				if s[i] == '\\' && i+1 < len(s) {
+					i++
+					b.WriteByte(s[i])
+					i++
+					continue
+				}
+				if s[i] == q {
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
+		if i+1 < len(s) && ch == '/' && s[i+1] == '/' {
+			for i < len(s) && s[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		if i+1 < len(s) && ch == '/' && s[i+1] == '*' {
+			i += 2
+			for i+1 < len(s) && !(s[i] == '*' && s[i+1] == '/') {
+				if s[i] == '\n' {
+					b.WriteByte('\n')
+				}
+				i++
+			}
+			if i+1 < len(s) {
+				i += 2
+			}
+			continue
+		}
+		b.WriteByte(ch)
+		i++
+	}
+	return b.String()
 }
 
 func parseInOrModelParam(kind ParamKind, rest string, line int) (ParamDecl, error) {
@@ -397,14 +587,16 @@ func parseOutParam(rest string, line int) (ParamDecl, error) {
 		return ParamDecl{Kind: ParamOut, Name: name, Line: line}, nil
 	}
 	var argName, argType string
-	if n, t, ok := strings.Cut(argStr, ":"); ok {
-		argName, argType = strings.TrimSpace(n), strings.TrimSpace(t)
+	if colonIdx := indexTopLevelByte(argStr, ':'); colonIdx >= 0 {
+		argName = strings.TrimSpace(argStr[:colonIdx])
+		argType = strings.TrimSpace(argStr[colonIdx+1:])
 	} else {
 		idx := strings.IndexAny(argStr, " \t")
-		if idx < 0 {
-			argType = argStr
+		if idx > 0 && isValidParamIdent(strings.TrimSpace(argStr[:idx])) {
+			argName = strings.TrimSpace(argStr[:idx])
+			argType = strings.TrimSpace(argStr[idx+1:])
 		} else {
-			argName, argType = strings.TrimSpace(argStr[:idx]), strings.TrimSpace(argStr[idx+1:])
+			argType = argStr
 		}
 	}
 	return ParamDecl{
@@ -427,12 +619,16 @@ func parseSlotParam(rest string, line int) (ParamDecl, error) {
 	name := strings.TrimSpace(rest[:pIdx])
 	argStr := strings.TrimSpace(strings.TrimSuffix(rest[pIdx+1:], ")"))
 	var argName, argType string
-	if n, t, ok := strings.Cut(argStr, ":"); ok {
-		argName, argType = strings.TrimSpace(n), strings.TrimSpace(t)
+	if colonIdx := indexTopLevelByte(argStr, ':'); colonIdx >= 0 {
+		argName = strings.TrimSpace(argStr[:colonIdx])
+		argType = strings.TrimSpace(argStr[colonIdx+1:])
 	} else {
 		idx := strings.IndexAny(argStr, " \t")
-		if idx >= 0 {
-			argName, argType = strings.TrimSpace(argStr[:idx]), strings.TrimSpace(argStr[idx+1:])
+		if idx > 0 && isValidParamIdent(strings.TrimSpace(argStr[:idx])) {
+			argName = strings.TrimSpace(argStr[:idx])
+			argType = strings.TrimSpace(argStr[idx+1:])
+		} else {
+			argType = argStr
 		}
 	}
 	return ParamDecl{
@@ -444,7 +640,7 @@ func parseSlotParam(rest string, line int) (ParamDecl, error) {
 	}, nil
 }
 
-func (p *parser) parseTemplateNodes(stopOnBrace bool, closeTag string) ([]Node, []StyleRuleDecl, error) {
+func (p *parser) parseTemplateNodes(stopOnBrace bool, stopOnSwitchClause bool, closeTag string) ([]Node, []StyleRuleDecl, error) {
 	var nodes []Node
 	var styles []StyleRuleDecl
 
@@ -455,6 +651,11 @@ func (p *parser) parseTemplateNodes(stopOnBrace bool, closeTag string) ([]Node, 
 				return nil, nil, fmt.Errorf("%s:%d: unclosed tag <%s>", p.filename, p.line, closeTag)
 			}
 			return nil, nil, fmt.Errorf("%s:%d: unexpected EOF expecting '}'", p.filename, p.line)
+		}
+		if stopOnSwitchClause {
+			if p.src[p.idx] == '}' || p.peekKeyword("@case") || p.peekKeyword("@default") {
+				return nodes, styles, nil
+			}
 		}
 		if stopOnBrace && p.src[p.idx] == '}' {
 			p.advance(1)
@@ -485,7 +686,7 @@ func (p *parser) parseTemplateNodes(stopOnBrace bool, closeTag string) ([]Node, 
 			p.advance(endIdx + len("</style>"))
 			parsedRules, err := parseStyleBlock(rawStyle, styleLine)
 			if err != nil {
-				return nil, nil, fmt.Errorf("%s: %w", p.filename, err)
+				return nil, nil, formatFileLineErr(p.filename, styleLine, err)
 			}
 			styles = append(styles, parsedRules...)
 			continue
@@ -513,6 +714,17 @@ func (p *parser) parseTemplateNodes(stopOnBrace bool, closeTag string) ([]Node, 
 	}
 }
 
+func (p *parser) peekKeyword(kw string) bool {
+	if !p.hasPrefix(kw) {
+		return false
+	}
+	end := p.idx + len(kw)
+	if end < len(p.src) && isIdentChar(p.src[end]) {
+		return false
+	}
+	return true
+}
+
 func (p *parser) readTagName() string {
 	start := p.idx
 	if p.idx < len(p.src) && p.src[p.idx] == ':' {
@@ -538,7 +750,7 @@ func (p *parser) parseElement() (*ElementNode, error) {
 		if err != nil {
 			return nil, err
 		}
-		elem.TypeArgs = "[" + strings.TrimSpace(ta) + "]"
+		elem.TypeArgs = normalizeTypeParamsDecl(ta)
 	}
 
 	// Parse attributes until `/>` or `>`
@@ -562,7 +774,7 @@ func (p *parser) parseElement() (*ElementNode, error) {
 		elem.Attrs = append(elem.Attrs, attr)
 	}
 
-	children, _, err := p.parseTemplateNodes(false, tag)
+	children, _, err := p.parseTemplateNodes(false, false, tag)
 	if err != nil {
 		return nil, err
 	}
@@ -614,9 +826,12 @@ func (p *parser) parseAttr() (AttrDecl, error) {
 		return AttrDecl{}, fmt.Errorf("%s:%d: missing value for attribute %s", p.filename, pos.Line, rawName)
 	}
 
-	var val string
-	var isBrace bool
-	var exprPos Pos
+	var (
+		val      string
+		isBrace  bool
+		isQuoted bool
+		exprPos  Pos
+	)
 	if p.src[p.idx] == '{' {
 		isBrace = true
 		exprPos = p.pos()
@@ -625,7 +840,8 @@ func (p *parser) parseAttr() (AttrDecl, error) {
 			return AttrDecl{}, err
 		}
 		val = strings.TrimSpace(expr)
-	} else if p.src[p.idx] == '"' {
+	} else if p.src[p.idx] == '"' || p.src[p.idx] == '`' {
+		isQuoted = true
 		s, err := p.readQuotedString()
 		if err != nil {
 			return AttrDecl{}, err
@@ -653,19 +869,22 @@ func (p *parser) parseAttr() (AttrDecl, error) {
 		return AttrDecl{Kind: AttrModel, Name: strings.TrimPrefix(rawName, "model:"), Value: val, Pos: pos}, nil
 	case strings.HasPrefix(rawName, "class:"):
 		return AttrDecl{Kind: AttrClassCond, Name: strings.TrimPrefix(rawName, "class:"), Value: val, Pos: pos}, nil
+	case strings.HasPrefix(rawName, "raw:"):
+		return AttrDecl{Kind: AttrRawProp, Name: strings.TrimPrefix(rawName, "raw:"), Value: val, Pos: pos}, nil
 	case rawName == "ref":
 		return AttrDecl{Kind: AttrRef, Name: "ref", Value: val, Pos: pos}, nil
 	case isBrace:
 		return AttrDecl{Kind: AttrExpr, Name: rawName, Value: val, Pos: pos}, nil
+	case isQuoted:
+		return AttrDecl{Kind: AttrStaticString, Name: rawName, Value: val, Pos: pos}, nil
 	default:
-		// Classify static literal
-		if p.src[pos.Offset] != '"' && (val == "true" || val == "false") {
+		if val == "true" || val == "false" {
 			return AttrDecl{Kind: AttrStaticBool, Name: rawName, Value: val, Pos: pos}, nil
 		}
-		if _, err := strconv.Atoi(val); err == nil && !strings.Contains(p.src[start:p.idx], `"`) {
+		if _, err := strconv.Atoi(val); err == nil {
 			return AttrDecl{Kind: AttrStaticInt, Name: rawName, Value: val, Pos: pos}, nil
 		}
-		if _, err := strconv.ParseFloat(val, 64); err == nil && !strings.Contains(p.src[start:p.idx], `"`) {
+		if _, err := strconv.ParseFloat(val, 64); err == nil {
 			return AttrDecl{Kind: AttrStaticFloat, Name: rawName, Value: val, Pos: pos}, nil
 		}
 		return AttrDecl{Kind: AttrStaticString, Name: rawName, Value: val, Pos: pos}, nil
@@ -689,6 +908,15 @@ func (p *parser) parseControlFlow() (Node, error) {
 }
 
 func (p *parser) readConditionUntilBrace() (string, error) {
+	cond, delim, err := p.readConditionUntilBraceOrColon(false)
+	if err != nil {
+		return "", err
+	}
+	_ = delim
+	return cond, nil
+}
+
+func (p *parser) readConditionUntilBraceOrColon(allowColon bool) (string, byte, error) {
 	p.skipWSAndComments()
 	start := p.idx
 	depthParen, depthBracket := 0, 0
@@ -696,6 +924,20 @@ func (p *parser) readConditionUntilBrace() (string, error) {
 		ch := p.src[p.idx]
 		if ch == '"' || ch == '\'' || ch == '`' {
 			p.skipGoLiteral()
+			continue
+		}
+		if p.idx+1 < len(p.src) && ch == '/' && p.src[p.idx+1] == '/' {
+			for p.idx < len(p.src) && p.src[p.idx] != '\n' {
+				p.advance(1)
+			}
+			continue
+		}
+		if p.idx+1 < len(p.src) && ch == '/' && p.src[p.idx+1] == '*' {
+			p.advance(2)
+			for p.idx+1 < len(p.src) && !(p.src[p.idx] == '*' && p.src[p.idx+1] == '/') {
+				p.advance(1)
+			}
+			p.advance(2)
 			continue
 		}
 		switch ch {
@@ -713,15 +955,20 @@ func (p *parser) readConditionUntilBrace() (string, error) {
 			}
 		case '{':
 			if depthParen == 0 && depthBracket == 0 {
-				// Disambiguate struct literal `Foo{}` vs opening block `{` by checking trailing whitespace/newline.
 				cond := strings.TrimSpace(p.src[start:p.idx])
 				p.advance(1) // consume '{'
-				return cond, nil
+				return cond, '{', nil
+			}
+		case ':':
+			if allowColon && depthParen == 0 && depthBracket == 0 {
+				cond := strings.TrimSpace(p.src[start:p.idx])
+				p.advance(1) // consume ':'
+				return cond, ':', nil
 			}
 		}
 		p.advance(1)
 	}
-	return "", fmt.Errorf("%s:%d: expected '{' after directive condition", p.filename, p.line)
+	return "", 0, fmt.Errorf("%s:%d: expected '{' after directive condition", p.filename, p.line)
 }
 
 func (p *parser) parseIf(pos Pos) (*IfNode, error) {
@@ -729,7 +976,7 @@ func (p *parser) parseIf(pos Pos) (*IfNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	body, _, err := p.parseTemplateNodes(true, "")
+	body, _, err := p.parseTemplateNodes(true, false, "")
 	if err != nil {
 		return nil, err
 	}
@@ -751,7 +998,7 @@ func (p *parser) parseIf(pos Pos) (*IfNode, error) {
 			if err != nil {
 				return nil, err
 			}
-			eBody, _, err := p.parseTemplateNodes(true, "")
+			eBody, _, err := p.parseTemplateNodes(true, false, "")
 			if err != nil {
 				return nil, err
 			}
@@ -762,7 +1009,7 @@ func (p *parser) parseIf(pos Pos) (*IfNode, error) {
 			return nil, fmt.Errorf("%s:%d: expected '{' after @else", p.filename, p.line)
 		}
 		p.advance(1)
-		elseBody, _, err := p.parseTemplateNodes(true, "")
+		elseBody, _, err := p.parseTemplateNodes(true, false, "")
 		if err != nil {
 			return nil, err
 		}
@@ -781,28 +1028,31 @@ func (p *parser) parseFor(pos Pos) (*ForNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	left, right, hasSemi := strings.Cut(header, ";")
-	if !hasSemi {
-		return nil, fmt.Errorf("%s:%d: @for requires `; track <keyExpr>` in `(%s)`", p.filename, pos.Line, header)
+	clauses := splitTopLevel(header, ';')
+	if len(clauses) != 2 {
+		return nil, fmt.Errorf("%s:%d: @for requires `(<item> of <sliceExpr>; track <keyExpr>)`, got `(%s)`", p.filename, pos.Line, header)
 	}
-	ofIdx := strings.Index(left, " of ")
-	if ofIdx < 0 {
+	left := strings.TrimSpace(clauses[0])
+	right := strings.TrimSpace(clauses[1])
+
+	itemVar, itemsExpr, ok := splitKeywordPair(left, "of")
+	if !ok || itemVar == "" || itemsExpr == "" {
 		return nil, fmt.Errorf("%s:%d: expected `<item> of <sliceExpr>` in @for", p.filename, pos.Line)
 	}
-	itemVar := strings.TrimSpace(left[:ofIdx])
-	itemsExpr := strings.TrimSpace(left[ofIdx+4:])
-	right = strings.TrimSpace(right)
-	if !strings.HasPrefix(right, "track ") {
+	if !strings.HasPrefix(right, "track") || len(right) <= 5 || (right[5] != ' ' && right[5] != '\t' && right[5] != '\n' && right[5] != '\r') {
 		return nil, fmt.Errorf("%s:%d: expected `track <keyExpr>` after `;` in @for", p.filename, pos.Line)
 	}
-	trackExpr := strings.TrimSpace(strings.TrimPrefix(right, "track "))
+	trackExpr := strings.TrimSpace(right[5:])
+	if trackExpr == "" {
+		return nil, fmt.Errorf("%s:%d: empty `track` key expression in @for", p.filename, pos.Line)
+	}
 
 	p.skipWSAndComments()
 	if p.idx >= len(p.src) || p.src[p.idx] != '{' {
 		return nil, fmt.Errorf("%s:%d: expected '{' opening @for body", p.filename, p.line)
 	}
 	p.advance(1)
-	body, _, err := p.parseTemplateNodes(true, "")
+	body, _, err := p.parseTemplateNodes(true, false, "")
 	if err != nil {
 		return nil, err
 	}
@@ -823,7 +1073,7 @@ func (p *parser) parseFor(pos Pos) (*ForNode, error) {
 			return nil, fmt.Errorf("%s:%d: expected '{' after @empty", p.filename, p.line)
 		}
 		p.advance(1)
-		emptyBody, _, err := p.parseTemplateNodes(true, "")
+		emptyBody, _, err := p.parseTemplateNodes(true, false, "")
 		if err != nil {
 			return nil, err
 		}
@@ -832,6 +1082,27 @@ func (p *parser) parseFor(pos Pos) (*ForNode, error) {
 		p.idx, p.line, p.lineBase = savedIdx, savedLine, savedBase
 	}
 	return fn, nil
+}
+
+func splitKeywordPair(s, kw string) (string, string, bool) {
+	i := 0
+	for i < len(s) && isIdentChar(s[i]) {
+		i++
+	}
+	if i == 0 {
+		return "", "", false
+	}
+	lhs := s[:i]
+	rest := strings.TrimLeft(s[i:], " \t\r\n")
+	if !strings.HasPrefix(rest, kw) || len(rest) <= len(kw) {
+		return "", "", false
+	}
+	after := rest[len(kw)]
+	if after != ' ' && after != '\t' && after != '\r' && after != '\n' {
+		return "", "", false
+	}
+	rhs := strings.TrimSpace(rest[len(kw):])
+	return lhs, rhs, true
 }
 
 func (p *parser) parseSwitch(pos Pos) (*SwitchNode, error) {
@@ -851,11 +1122,16 @@ func (p *parser) parseSwitch(pos Pos) (*SwitchNode, error) {
 		}
 		cPos := p.pos()
 		if p.matchKeyword("@case") {
-			cExpr, err := p.readConditionUntilBrace()
+			cExpr, delim, err := p.readConditionUntilBraceOrColon(true)
 			if err != nil {
 				return nil, err
 			}
-			cBody, _, err := p.parseTemplateNodes(true, "")
+			var cBody []Node
+			if delim == ':' {
+				cBody, _, err = p.parseTemplateNodes(false, true, "")
+			} else {
+				cBody, _, err = p.parseTemplateNodes(true, false, "")
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -864,11 +1140,18 @@ func (p *parser) parseSwitch(pos Pos) (*SwitchNode, error) {
 		}
 		if p.matchKeyword("@default") {
 			p.skipWSAndComments()
-			if p.idx >= len(p.src) || p.src[p.idx] != '{' {
-				return nil, fmt.Errorf("%s:%d: expected '{' after @default", p.filename, p.line)
+			if p.idx >= len(p.src) || (p.src[p.idx] != '{' && p.src[p.idx] != ':') {
+				return nil, fmt.Errorf("%s:%d: expected '{' or ':' after @default", p.filename, p.line)
 			}
+			delim := p.src[p.idx]
 			p.advance(1)
-			dBody, _, err := p.parseTemplateNodes(true, "")
+			var dBody []Node
+			var err error
+			if delim == ':' {
+				dBody, _, err = p.parseTemplateNodes(false, true, "")
+			} else {
+				dBody, _, err = p.parseTemplateNodes(true, false, "")
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -884,7 +1167,7 @@ func (p *parser) parseKey(pos Pos) (*KeyNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	body, _, err := p.parseTemplateNodes(true, "")
+	body, _, err := p.parseTemplateNodes(true, false, "")
 	if err != nil {
 		return nil, err
 	}
@@ -934,6 +1217,14 @@ func (p *parser) readBalancedDelim(openCh, closeCh byte) (string, error) {
 			}
 			continue
 		}
+		if p.idx+1 < len(p.src) && ch == '/' && p.src[p.idx+1] == '*' {
+			p.advance(2)
+			for p.idx+1 < len(p.src) && !(p.src[p.idx] == '*' && p.src[p.idx+1] == '/') {
+				p.advance(1)
+			}
+			p.advance(2)
+			continue
+		}
 		if ch == openCh {
 			depth++
 		} else if ch == closeCh {
@@ -970,30 +1261,86 @@ func readBalancedBraces(s string, openIdx int) (body string, lines int, nextIdx 
 	return "", lines, i, fmt.Errorf("unclosed '{'")
 }
 
+func skipStringOrCommentInSlice(s string, i int) int {
+	ch := s[i]
+	if ch == '"' || ch == '\'' || ch == '`' {
+		q := ch
+		i++
+		if q == '`' {
+			for i < len(s) {
+				if s[i] == '`' {
+					return i + 1
+				}
+				i++
+			}
+			return i
+		}
+		for i < len(s) {
+			if s[i] == '\\' {
+				i += 2
+				continue
+			}
+			if s[i] == q {
+				return i + 1
+			}
+			i++
+		}
+		return i
+	}
+	if i+1 < len(s) && ch == '/' && s[i+1] == '/' {
+		for i < len(s) && s[i] != '\n' {
+			i++
+		}
+		return i
+	}
+	if i+1 < len(s) && ch == '/' && s[i+1] == '*' {
+		i += 2
+		for i+1 < len(s) && !(s[i] == '*' && s[i+1] == '/') {
+			i++
+		}
+		if i+1 < len(s) {
+			return i + 2
+		}
+		return len(s)
+	}
+	return -1
+}
+
 func splitTopLevel(s string, sep byte) []string {
 	var out []string
 	start := 0
 	dParen, dBrack, dBrace := 0, 0, 0
-	for i := 0; i < len(s); i++ {
+	for i := 0; i < len(s); {
+		if next := skipStringOrCommentInSlice(s, i); next >= 0 {
+			i = next
+			continue
+		}
 		switch s[i] {
 		case '(':
 			dParen++
 		case ')':
-			dParen--
+			if dParen > 0 {
+				dParen--
+			}
 		case '[':
 			dBrack++
 		case ']':
-			dBrack--
+			if dBrack > 0 {
+				dBrack--
+			}
 		case '{':
 			dBrace++
 		case '}':
-			dBrace--
+			if dBrace > 0 {
+				dBrace--
+			}
 		case sep:
 			if dParen == 0 && dBrack == 0 && dBrace == 0 {
 				out = append(out, s[start:i])
 				start = i + 1
 			}
 		}
+		i++
 	}
 	out = append(out, s[start:])
 	return out
@@ -1001,25 +1348,36 @@ func splitTopLevel(s string, sep byte) []string {
 
 func indexTopLevelByte(s string, target byte) int {
 	dParen, dBrack, dBrace := 0, 0, 0
-	for i := 0; i < len(s); i++ {
+	for i := 0; i < len(s); {
+		if next := skipStringOrCommentInSlice(s, i); next >= 0 {
+			i = next
+			continue
+		}
 		switch s[i] {
 		case '(':
 			dParen++
 		case ')':
-			dParen--
+			if dParen > 0 {
+				dParen--
+			}
 		case '[':
 			dBrack++
 		case ']':
-			dBrack--
+			if dBrack > 0 {
+				dBrack--
+			}
 		case '{':
 			dBrace++
 		case '}':
-			dBrace--
+			if dBrace > 0 {
+				dBrace--
+			}
 		case target:
 			if dParen == 0 && dBrack == 0 && dBrace == 0 {
 				return i
 			}
 		}
+		i++
 	}
 	return -1
 }

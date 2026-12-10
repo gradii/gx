@@ -1,13 +1,13 @@
 // Package godot implements the Godot 4.7 + graphics.gd host backend for gx,
 // including generational slot pooling, stack-keyed Theme variation caching with
 // live token hot-swap, IME-safe two-way bindings, native C++ Tween transitions,
-// zero-flicker overlay placement, and the 4-stage UIRoot input coordinator.
+// zero-flicker overlay placement, open extension registries, and UIRootNode input routing.
 package godot
 
 import (
 	"fmt"
 
-	"github.com/gradii/gx/rt"
+	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/style"
 	"graphics.gd/classdb/StyleBoxFlat"
 	"graphics.gd/classdb/StyleBoxLine"
@@ -20,13 +20,13 @@ import (
 // atop a BaseThemeKind. Up to 4 classes (covering >99% of UI widgets) hash in 0
 // heap allocations directly on the stack.
 type variationKey struct {
-	baseKind  rt.BaseThemeKind
+	baseKind  runtime.BaseThemeKind
 	count     uint8
 	ids       [4]uint32
 	extraHash uint64
 }
 
-func makeVariationKey(base rt.BaseThemeKind, classes []*style.Class) variationKey {
+func makeVariationKey(base runtime.BaseThemeKind, classes []*style.Class) variationKey {
 	var k variationKey
 	k.baseKind = base
 	var n int
@@ -57,16 +57,17 @@ func makeVariationKey(base rt.BaseThemeKind, classes []*style.Class) variationKe
 type cachedVariation struct {
 	name     string
 	baseType string
-	baseKind rt.BaseThemeKind
+	baseKind runtime.BaseThemeKind
 	states   [style.PseudoStateCount]style.VisualStyle
 	boxes    [style.PseudoStateCount]StyleBoxFlat.Instance
 }
 
 // ThemeCache compiles cascading style.Class slices into native Godot Theme
-// TypeVariations on top of a shared Theme.Instance (or artist-authored .tres
-// base Theme), supporting O(K) zero-re-render token hot-swapping.
+// TypeVariations on top of a shared Theme.Instance merged with an optional
+// artist-authored base Theme, supporting O(K) zero-re-render token hot-swapping.
 type ThemeCache struct {
 	theme      Theme.Instance
+	baseTheme  Theme.Instance
 	tokens     style.Tokens
 	entries    map[variationKey]*cachedVariation
 	list       []*cachedVariation
@@ -84,17 +85,15 @@ type ThemeCache struct {
 	baseVLineSB  StyleBoxLine.Instance
 }
 
-// NewThemeCache wraps an optional artist-supplied base Theme (or allocates a fresh
-// Theme.New() when base == Theme.Nil) and seeds default native control styles from tokens.
+// NewThemeCache creates a shared Theme.Instance seeded with token-driven control
+// styles and non-destructively merged with an optional artist base Theme.
 func NewThemeCache(base Theme.Instance, tokens style.Tokens) *ThemeCache {
-	if base == Theme.Nil {
-		base = Theme.New()
-	}
 	if tokens.Name == "" {
 		tokens = style.DarkTokens()
 	}
 	tc := &ThemeCache{
-		theme:        base,
+		theme:        Theme.New(),
+		baseTheme:    base,
 		tokens:       tokens,
 		entries:      make(map[variationKey]*cachedVariation, 64),
 		basePanelSB:  StyleBoxFlat.New(),
@@ -107,8 +106,7 @@ func NewThemeCache(base Theme.Instance, tokens style.Tokens) *ThemeCache {
 		baseHLineSB:  StyleBoxLine.New(),
 		baseVLineSB:  StyleBoxLine.New(),
 	}
-	tc.installBaseTheme()
-	tc.syncBaseTokens()
+	tc.rebuildTheme()
 	return tc
 }
 
@@ -118,6 +116,48 @@ func (tc *ThemeCache) Theme() Theme.Instance {
 		return Theme.Nil
 	}
 	return tc.theme
+}
+
+// BaseTheme returns the artist-supplied base Theme merged into Theme(), or Theme.Nil.
+func (tc *ThemeCache) BaseTheme() Theme.Instance {
+	if tc == nil {
+		return Theme.Nil
+	}
+	return tc.baseTheme
+}
+
+// SetBaseTheme replaces or attaches an artist-authored base Theme underneath all
+// compiled TypeVariations and semantic token defaults without mutating base.
+func (tc *ThemeCache) SetBaseTheme(base Theme.Instance) {
+	if tc == nil {
+		return
+	}
+	tc.baseTheme = base
+	tc.theme = Theme.New()
+	tc.rebuildTheme()
+}
+
+func (tc *ThemeCache) rebuildTheme() {
+	tc.theme.Clear()
+	tc.installBaseTheme()
+	tc.syncBaseTokens()
+	if tc.baseTheme != Theme.Nil {
+		if tc.baseTheme.HasDefaultBaseScale() {
+			tc.theme.SetDefaultBaseScale(tc.baseTheme.DefaultBaseScale())
+		}
+		if tc.baseTheme.HasDefaultFont() {
+			tc.theme.SetDefaultFont(tc.baseTheme.DefaultFont())
+		}
+		if tc.baseTheme.HasDefaultFontSize() {
+			tc.theme.SetDefaultFontSize(tc.baseTheme.DefaultFontSize())
+		}
+		tc.theme.MergeWith(tc.baseTheme)
+	}
+	for _, cv := range tc.list {
+		tc.theme.SetTypeVariation(cv.name, cv.baseType)
+		tc.bindVariationBoxes(cv)
+		tc.applyVariationTokens(cv)
+	}
 }
 
 // Tokens returns the currently active semantic design tokens.
@@ -142,7 +182,7 @@ func (tc *ThemeCache) SetTokens(tokens style.Tokens) {
 
 // ResolveVariation returns the cached Godot Theme TypeVariation name for (baseKind, classes),
 // compiling and registering a new TypeVariation on first sight. Returns "" when classes is empty.
-func (tc *ThemeCache) ResolveVariation(baseKind rt.BaseThemeKind, classes []*style.Class) (string, style.VisualStyle) {
+func (tc *ThemeCache) ResolveVariation(baseKind runtime.BaseThemeKind, classes []*style.Class) (string, style.VisualStyle) {
 	if tc == nil || tc.theme == Theme.Nil || len(classes) == 0 {
 		return "", style.VisualStyle{}
 	}
@@ -167,6 +207,7 @@ func (tc *ThemeCache) ResolveVariation(baseKind rt.BaseThemeKind, classes []*sty
 	}
 	tc.theme.SetTypeVariation(varName, baseType)
 	tc.allocateVariationBoxes(cv)
+	tc.bindVariationBoxes(cv)
 	tc.applyVariationTokens(cv)
 
 	tc.entries[key] = cv
@@ -174,47 +215,47 @@ func (tc *ThemeCache) ResolveVariation(baseKind rt.BaseThemeKind, classes []*sty
 	return cv.name, cv.states[style.StateBase]
 }
 
-func godotBaseTypeName(kind rt.BaseThemeKind) string {
+func godotBaseTypeName(kind runtime.BaseThemeKind) string {
 	switch kind {
-	case rt.BasePanel:
+	case runtime.BasePanel:
 		return "PanelContainer"
-	case rt.BaseButton:
+	case runtime.BaseButton:
 		return "Button"
-	case rt.BaseCheckBox:
+	case runtime.BaseCheckBox:
 		return "CheckBox"
-	case rt.BaseCheckButton:
+	case runtime.BaseCheckButton:
 		return "CheckButton"
-	case rt.BaseLineEdit:
+	case runtime.BaseLineEdit:
 		return "LineEdit"
-	case rt.BaseTextEdit:
+	case runtime.BaseTextEdit:
 		return "TextEdit"
-	case rt.BaseLabel:
+	case runtime.BaseLabel:
 		return "Label"
-	case rt.BaseRichText:
+	case runtime.BaseRichText:
 		return "RichTextLabel"
-	case rt.BaseProgressBar:
+	case runtime.BaseProgressBar:
 		return "ProgressBar"
-	case rt.BaseSlider:
+	case runtime.BaseSlider:
 		return "HSlider"
-	case rt.BaseSpinBox:
+	case runtime.BaseSpinBox:
 		return "SpinBox"
-	case rt.BaseTabBar:
+	case runtime.BaseTabBar:
 		return "TabBar"
-	case rt.BaseTabContainer:
+	case runtime.BaseTabContainer:
 		return "TabContainer"
-	case rt.BaseOptionButton:
+	case runtime.BaseOptionButton:
 		return "OptionButton"
-	case rt.BaseTree:
+	case runtime.BaseTree:
 		return "Tree"
-	case rt.BaseItemList:
+	case runtime.BaseItemList:
 		return "ItemList"
-	case rt.BaseFoldable:
+	case runtime.BaseFoldable:
 		return "FoldableContainer"
-	case rt.BaseSplit:
+	case runtime.BaseSplit:
 		return "HSplitContainer"
-	case rt.BaseScroll:
+	case runtime.BaseScroll:
 		return "ScrollContainer"
-	case rt.BaseSeparator:
+	case runtime.BaseSeparator:
 		return "HSeparator"
 	default:
 		return "Control"
@@ -236,49 +277,64 @@ const surfaceBoxMask = style.VisHasBg | style.VisHasBorderWidth | style.VisHasBo
 func (tc *ThemeCache) allocateVariationBoxes(cv *cachedVariation) {
 	base := cv.states[style.StateBase]
 	hasBaseSurface := (base.Mask & surfaceBoxMask) != 0
+	if !hasBaseSurface {
+		return
+	}
 
 	switch cv.baseKind {
-	case rt.BasePanel:
-		if hasBaseSurface {
-			cv.boxes[style.StateBase] = StyleBoxFlat.New()
-			tc.theme.SetStylebox("panel", cv.name, cv.boxes[style.StateBase].AsStyleBox())
+	case runtime.BasePanel, runtime.BaseProgressBar:
+		cv.boxes[style.StateBase] = StyleBoxFlat.New()
+	case runtime.BaseButton, runtime.BaseCheckBox, runtime.BaseCheckButton, runtime.BaseOptionButton:
+		for _, ps := range []style.PseudoState{
+			style.StateBase,
+			style.StateHover,
+			style.StatePressed,
+			style.StateFocused,
+			style.StateDisabled,
+		} {
+			cv.boxes[ps] = StyleBoxFlat.New()
 		}
-	case rt.BaseButton, rt.BaseCheckBox, rt.BaseCheckButton, rt.BaseOptionButton:
-		if hasBaseSurface {
-			for _, st := range []struct {
-				ps   style.PseudoState
-				slot string
-			}{
-				{style.StateBase, "normal"},
-				{style.StateHover, "hover"},
-				{style.StatePressed, "pressed"},
-				{style.StateFocused, "focus"},
-				{style.StateDisabled, "disabled"},
-			} {
-				if st.ps == style.StateBase || (cv.states[st.ps].Mask&surfaceBoxMask) != 0 || hasBaseSurface {
-					sb := StyleBoxFlat.New()
-					cv.boxes[st.ps] = sb
-					tc.theme.SetStylebox(st.slot, cv.name, sb.AsStyleBox())
-				}
+	case runtime.BaseLineEdit, runtime.BaseTextEdit:
+		cv.boxes[style.StateBase] = StyleBoxFlat.New()
+		cv.boxes[style.StateFocused] = StyleBoxFlat.New()
+		cv.boxes[style.StateDisabled] = StyleBoxFlat.New()
+	}
+}
+
+func (tc *ThemeCache) bindVariationBoxes(cv *cachedVariation) {
+	switch cv.baseKind {
+	case runtime.BasePanel:
+		if sb := cv.boxes[style.StateBase]; sb != StyleBoxFlat.Nil {
+			tc.theme.SetStylebox("panel", cv.name, sb.AsStyleBox())
+		}
+	case runtime.BaseButton, runtime.BaseCheckBox, runtime.BaseCheckButton, runtime.BaseOptionButton:
+		for _, st := range []struct {
+			ps   style.PseudoState
+			slot string
+		}{
+			{style.StateBase, "normal"},
+			{style.StateHover, "hover"},
+			{style.StatePressed, "pressed"},
+			{style.StateFocused, "focus"},
+			{style.StateDisabled, "disabled"},
+		} {
+			if sb := cv.boxes[st.ps]; sb != StyleBoxFlat.Nil {
+				tc.theme.SetStylebox(st.slot, cv.name, sb.AsStyleBox())
 			}
 		}
-	case rt.BaseLineEdit, rt.BaseTextEdit:
-		if hasBaseSurface {
-			normalSB := StyleBoxFlat.New()
-			focusSB := StyleBoxFlat.New()
-			readOnlySB := StyleBoxFlat.New()
-			cv.boxes[style.StateBase] = normalSB
-			cv.boxes[style.StateFocused] = focusSB
-			cv.boxes[style.StateDisabled] = readOnlySB
-			tc.theme.SetStylebox("normal", cv.name, normalSB.AsStyleBox())
-			tc.theme.SetStylebox("focus", cv.name, focusSB.AsStyleBox())
-			tc.theme.SetStylebox("read_only", cv.name, readOnlySB.AsStyleBox())
+	case runtime.BaseLineEdit, runtime.BaseTextEdit:
+		if sb := cv.boxes[style.StateBase]; sb != StyleBoxFlat.Nil {
+			tc.theme.SetStylebox("normal", cv.name, sb.AsStyleBox())
 		}
-	case rt.BaseProgressBar:
-		if hasBaseSurface {
-			bgSB := StyleBoxFlat.New()
-			cv.boxes[style.StateBase] = bgSB
-			tc.theme.SetStylebox("background", cv.name, bgSB.AsStyleBox())
+		if sb := cv.boxes[style.StateFocused]; sb != StyleBoxFlat.Nil {
+			tc.theme.SetStylebox("focus", cv.name, sb.AsStyleBox())
+		}
+		if sb := cv.boxes[style.StateDisabled]; sb != StyleBoxFlat.Nil {
+			tc.theme.SetStylebox("read_only", cv.name, sb.AsStyleBox())
+		}
+	case runtime.BaseProgressBar:
+		if sb := cv.boxes[style.StateBase]; sb != StyleBoxFlat.Nil {
+			tc.theme.SetStylebox("background", cv.name, sb.AsStyleBox())
 		}
 	}
 }
@@ -336,7 +392,7 @@ func (tc *ThemeCache) applyVariationTokens(cv *cachedVariation) {
 
 	// Typography & state font colors
 	if (base.Mask&style.VisHasFontSize) != 0 && base.FontSize > 0 {
-		if cv.baseKind == rt.BaseRichText {
+		if cv.baseKind == runtime.BaseRichText {
 			tc.theme.SetFontSize("normal_font_size", cv.name, base.FontSize)
 			tc.theme.SetFontSize("bold_font_size", cv.name, base.FontSize)
 		} else {
@@ -345,7 +401,7 @@ func (tc *ThemeCache) applyVariationTokens(cv *cachedVariation) {
 	}
 	if (base.Mask & style.VisHasFontColor) != 0 {
 		fc := toGDColor(base.FontColor.Resolve(tok))
-		if cv.baseKind == rt.BaseRichText {
+		if cv.baseKind == runtime.BaseRichText {
 			tc.theme.SetColor("default_color", cv.name, fc)
 		} else {
 			tc.theme.SetColor("font_color", cv.name, fc)
@@ -420,9 +476,15 @@ func (tc *ThemeCache) installBaseTheme() {
 	th.SetConstant("separation", "VSplitContainer", 6)
 }
 
+func (tc *ThemeCache) setDefaultColorIfUnsetByBase(name, themeType string, col Color.RGBA) {
+	if tc.baseTheme != Theme.Nil && tc.baseTheme.HasColor(name, themeType) {
+		return
+	}
+	tc.theme.SetColor(name, themeType, col)
+}
+
 func (tc *ThemeCache) syncBaseTokens() {
 	tok := tc.tokens
-	th := tc.theme
 
 	canvas := toGDColor(tok.SurfaceCanvas)
 	card := toGDColor(tok.SurfaceCard)
@@ -452,11 +514,11 @@ func (tc *ThemeCache) syncBaseTokens() {
 	tc.baseVLineSB.SetColor(borderSub)
 
 	for _, t := range []string{"Label", "Button", "CheckBox", "CheckButton", "LineEdit", "TextEdit", "Tree", "ItemList", "OptionButton", "FoldableContainer"} {
-		th.SetColor("font_color", t, txtPri)
+		tc.setDefaultColorIfUnsetByBase("font_color", t, txtPri)
 	}
-	th.SetColor("default_color", "RichTextLabel", txtPri)
-	th.SetColor("font_placeholder_color", "LineEdit", txtSec)
-	th.SetColor("font_placeholder_color", "TextEdit", txtSec)
-	th.SetColor("font_selected_color", "TabBar", txtInv)
-	th.SetColor("font_unselected_color", "TabBar", txtSec)
+	tc.setDefaultColorIfUnsetByBase("default_color", "RichTextLabel", txtPri)
+	tc.setDefaultColorIfUnsetByBase("font_placeholder_color", "LineEdit", txtSec)
+	tc.setDefaultColorIfUnsetByBase("font_placeholder_color", "TextEdit", txtSec)
+	tc.setDefaultColorIfUnsetByBase("font_selected_color", "TabBar", txtInv)
+	tc.setDefaultColorIfUnsetByBase("font_unselected_color", "TabBar", txtSec)
 }

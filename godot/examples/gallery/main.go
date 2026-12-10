@@ -15,7 +15,7 @@ import (
 
 	"github.com/gradii/gx/godot"
 	"github.com/gradii/gx/godot/examples/gallery/app"
-	"github.com/gradii/gx/rt"
+	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
 	"github.com/gradii/gx/tkit"
@@ -56,7 +56,7 @@ func main() {
 		Runtime:             srt,
 		ThemeSig:            themeSig,
 		AutoQuitAfterFrames: quitFrames,
-		Bindings: []rt.Binding{
+		Bindings: []runtime.Binding{
 			app.ThemeControllerToken.Bind(themeSig),
 			tkit.ToastToken.Bind(toastSvc),
 		},

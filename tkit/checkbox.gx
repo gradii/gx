@@ -1,0 +1,9 @@
+package tkit
+
+component (u *TCheckbox) TCheckbox(
+	model Checked: bool = false,
+	in Label: string = "",
+	in Disabled: bool = false,
+) {
+	<CheckBox ref={trackFocus(m, u.Disabled)} model:Pressed={u.Checked} label={u.Label.Get()} disabled={u.Disabled.Get()} />
+}

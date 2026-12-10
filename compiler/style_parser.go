@@ -48,7 +48,7 @@ func parseStyleBlock(src string, baseLine int) ([]StyleRuleDecl, error) {
 			break
 		}
 		if s[i] != '.' {
-			return nil, fmt.Errorf("line %d: expected '.className' in <style>, found %q", line, s[i])
+			return nil, &lineError{Line: line, Msg: fmt.Sprintf("expected '.className' in <style>, found %q", s[i])}
 		}
 		ruleLine := line
 		i++ // skip '.'
@@ -58,19 +58,19 @@ func parseStyleBlock(src string, baseLine int) ([]StyleRuleDecl, error) {
 		}
 		clsName := strings.TrimSpace(s[start:i])
 		if clsName == "" {
-			return nil, fmt.Errorf("line %d: empty class name in <style>", ruleLine)
+			return nil, &lineError{Line: ruleLine, Msg: "empty class name in <style>"}
 		}
 		skipWS()
 		if i >= len(s) || s[i] != '{' {
-			return nil, fmt.Errorf("line %d: expected '{' after .%s", line, clsName)
+			return nil, &lineError{Line: line, Msg: fmt.Sprintf("expected '{' after .%s", clsName)}
 		}
 		body, consumedLines, nextIdx, err := readBalancedBraces(s, i)
 		if err != nil {
-			return nil, fmt.Errorf("line %d: .%s: %w", ruleLine, clsName, err)
+			return nil, &lineError{Line: ruleLine, Msg: fmt.Sprintf(".%s: %v", clsName, err)}
 		}
 		props, pseudos, err := parseRuleBody(body, ruleLine)
 		if err != nil {
-			return nil, fmt.Errorf("line %d (.%s): %w", ruleLine, clsName, err)
+			return nil, err
 		}
 		rules = append(rules, StyleRuleDecl{
 			ClassName: clsName,
@@ -82,6 +82,22 @@ func parseStyleBlock(src string, baseLine int) ([]StyleRuleDecl, error) {
 		i = nextIdx
 	}
 	return rules, nil
+}
+
+type lineError struct {
+	Line int
+	Msg  string
+}
+
+func (e *lineError) Error() string {
+	return fmt.Sprintf("line %d: %s", e.Line, e.Msg)
+}
+
+func formatFileLineErr(filename string, fallbackLine int, err error) error {
+	if le, ok := err.(*lineError); ok {
+		return fmt.Errorf("%s:%d: %s", filename, le.Line, le.Msg)
+	}
+	return fmt.Errorf("%s:%d: %w", filename, fallbackLine, err)
 }
 
 func parseRuleBody(body string, startLine int) ([]StylePropDecl, []StylePseudoDecl, error) {
@@ -110,11 +126,12 @@ func parseRuleBody(body string, startLine int) ([]StylePropDecl, []StylePseudoDe
 		}
 		// Nested pseudo-state block: `&:hover { ... }` or `:hover { ... }`
 		if body[i] == '&' || body[i] == ':' {
+			psLine := line
 			if body[i] == '&' {
 				i++
 			}
 			if i >= len(body) || body[i] != ':' {
-				return nil, nil, fmt.Errorf("line %d: expected ':state' after '&'", line)
+				return nil, nil, &lineError{Line: psLine, Msg: "expected ':state' after '&'"}
 			}
 			i++
 			stStart := i
@@ -124,11 +141,11 @@ func parseRuleBody(body string, startLine int) ([]StylePropDecl, []StylePseudoDe
 			stateName := strings.TrimSpace(body[stStart:i])
 			skipWS()
 			if i >= len(body) || body[i] != '{' {
-				return nil, nil, fmt.Errorf("line %d: expected '{' after :%s", line, stateName)
+				return nil, nil, &lineError{Line: line, Msg: fmt.Sprintf("expected '{' after :%s", stateName)}
 			}
 			subBody, subLines, nextIdx, err := readBalancedBraces(body, i)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, &lineError{Line: psLine, Msg: fmt.Sprintf(":%s: %v", stateName, err)}
 			}
 			subProps, _, err := parseRuleBody(subBody, line)
 			if err != nil {
@@ -146,7 +163,7 @@ func parseRuleBody(body string, startLine int) ([]StylePropDecl, []StylePseudoDe
 			i++
 		}
 		if i >= len(body) || body[i] != ':' {
-			return nil, nil, fmt.Errorf("line %d: expected ':' in style property", pLine)
+			return nil, nil, &lineError{Line: pLine, Msg: "expected ':' in style property"}
 		}
 		key := strings.TrimSpace(body[kStart:i])
 		i++ // skip ':'
@@ -154,7 +171,7 @@ func parseRuleBody(body string, startLine int) ([]StylePropDecl, []StylePseudoDe
 		for i < len(body) && body[i] != ';' && body[i] != '\n' {
 			i++
 		}
-		val := strings.TrimSpace(body[vStart:i])
+		val := strings.Join(strings.Fields(body[vStart:i]), " ")
 		if i < len(body) && body[i] == '\n' {
 			line++
 			i++
@@ -198,62 +215,78 @@ func stripCSSComments(s string) string {
 	return b.String()
 }
 
-// compileStyleRuleExpr converts a StyleRuleDecl into Go style.Rule expressions.
-func compileStyleRuleGo(varName, debugName string, rule StyleRuleDecl) (string, error) {
+// compileStyleRuleGo converts a StyleRuleDecl into Go style.NewClass expressions
+// using cat's open token, style-property, and pseudo-state registries.
+func compileStyleRuleGo(varName, debugName string, rule StyleRuleDecl, cat *Catalog, recordImport func(string)) (string, error) {
+	if cat == nil {
+		cat = DefaultCatalog()
+	}
 	var args []string
 	args = append(args, strconv.Quote(debugName))
 	for _, p := range rule.Props {
-		expr, err := compileBaseStyleProp(p)
+		recordColorTokenImports(p.Value, cat, recordImport)
+		fn, ok := cat.LookupStyleProp(p.Key)
+		if !ok {
+			return "", &lineError{Line: p.Line, Msg: fmt.Sprintf("unknown <style> property %q", p.Key)}
+		}
+		expr, err := fn(p.Value, cat)
 		if err != nil {
-			return "", fmt.Errorf("line %d: %w", p.Line, err)
+			return "", &lineError{Line: p.Line, Msg: err.Error()}
 		}
 		args = append(args, expr)
 	}
 	for _, ps := range rule.Pseudos {
-		fnName, err := pseudoWrapperName(ps.State)
-		if err != nil {
-			return "", err
+		wrapperFn, ok := cat.LookupPseudoState(ps.State)
+		if !ok {
+			ln := rule.Line
+			if len(ps.Props) > 0 {
+				ln = ps.Props[0].Line
+			}
+			return "", &lineError{Line: ln, Msg: fmt.Sprintf("unsupported pseudo-state :%s", ps.State)}
 		}
 		var stateArgs []string
 		for _, sp := range ps.Props {
-			se, err := compilePseudoStyleProp(sp)
+			recordColorTokenImports(sp.Value, cat, recordImport)
+			pfn, ok := cat.LookupPseudoProp(sp.Key)
+			if !ok {
+				return "", &lineError{Line: sp.Line, Msg: fmt.Sprintf("unsupported pseudo-state property %q in :%s", sp.Key, ps.State)}
+			}
+			se, err := pfn(sp.Value, cat)
 			if err != nil {
-				return "", fmt.Errorf("line %d (:%s): %w", sp.Line, ps.State, err)
+				return "", &lineError{Line: sp.Line, Msg: fmt.Sprintf("(:%s) %v", ps.State, err)}
 			}
 			stateArgs = append(stateArgs, se)
 		}
 		if len(stateArgs) > 0 {
-			args = append(args, fmt.Sprintf("style.%s(%s)", fnName, strings.Join(stateArgs, ", ")))
+			args = append(args, fmt.Sprintf("%s(%s)", wrapperFn, strings.Join(stateArgs, ", ")))
 		}
 	}
 	return fmt.Sprintf("var %s = style.NewClass(%s)", varName, strings.Join(args, ",\n\t")), nil
 }
 
-func pseudoWrapperName(state string) (string, error) {
-	switch state {
-	case "hover":
-		return "OnHover", nil
-	case "pressed", "active":
-		return "OnPressed", nil
-	case "focus", "focused":
-		return "OnFocused", nil
-	case "disabled":
-		return "OnDisabled", nil
-	case "selected":
-		return "OnSelected", nil
-	default:
-		return "", fmt.Errorf("unsupported pseudo-state :%s", state)
+func recordColorTokenImports(val string, cat *Catalog, recordImport func(string)) {
+	if recordImport == nil {
+		return
+	}
+	for _, field := range strings.Fields(val) {
+		if strings.HasPrefix(field, "$") {
+			if pkg := cat.LookupColorTokenImport(field); pkg != "" {
+				recordImport(pkg)
+			}
+		}
 	}
 }
 
-func compileColorExpr(val string) (isToken bool, expr string, err error) {
+// CompileColorExpr resolves a `#RRGGBB`, `#RRGGBBAA`, or `$token` value in a `<style>`
+// rule against cat's registered color tokens.
+func CompileColorExpr(val string, cat *Catalog) (isToken bool, expr string, err error) {
 	val = strings.TrimSpace(val)
 	if strings.HasPrefix(val, "$") {
-		tokName, ok := tokenColorConstName(val)
+		tokExpr, ok := cat.LookupColorToken(val)
 		if !ok {
-			return false, "", fmt.Errorf("unknown design token color %q", val)
+			return false, "", fmt.Errorf("unknown design token color %q (register custom tokens via Catalog.RegisterColorToken)", val)
 		}
-		return true, "style." + tokName, nil
+		return true, tokExpr, nil
 	}
 	if strings.HasPrefix(val, "#") {
 		hex := strings.TrimPrefix(val, "#")
@@ -275,53 +308,19 @@ func compileColorExpr(val string) (isToken bool, expr string, err error) {
 	return false, "", fmt.Errorf("invalid color literal or $token %q", val)
 }
 
-func tokenColorConstName(name string) (string, bool) {
-	switch name {
-	case "$surface.canvas":
-		return "TokenSurfaceCanvas", true
-	case "$surface.card":
-		return "TokenSurfaceCard", true
-	case "$surface.elevated":
-		return "TokenSurfaceElevated", true
-	case "$surface.input":
-		return "TokenSurfaceInput", true
-	case "$surface.hover":
-		return "TokenSurfaceHover", true
-	case "$surface.active":
-		return "TokenSurfaceActive", true
-	case "$text.primary":
-		return "TokenTextPrimary", true
-	case "$text.secondary":
-		return "TokenTextSecondary", true
-	case "$text.muted":
-		return "TokenTextMuted", true
-	case "$text.inverse":
-		return "TokenTextInverse", true
-	case "$border.subtle":
-		return "TokenBorderSubtle", true
-	case "$border.default":
-		return "TokenBorderDefault", true
-	case "$border.focus":
-		return "TokenBorderFocus", true
-	case "$accent.primary":
-		return "TokenAccentPrimary", true
-	case "$accent.hover":
-		return "TokenAccentHover", true
-	case "$success":
-		return "TokenSuccess", true
-	case "$warning":
-		return "TokenWarning", true
-	case "$danger":
-		return "TokenDanger", true
-	default:
-		return "", false
-	}
-}
+func registerDefaultStyleRules(c *Catalog) {
+	// Standard pseudo-states
+	c.RegisterPseudoState("hover", "style.OnHover")
+	c.RegisterPseudoState("pressed", "style.OnPressed")
+	c.RegisterPseudoState("active", "style.OnPressed")
+	c.RegisterPseudoState("focus", "style.OnFocused")
+	c.RegisterPseudoState("focused", "style.OnFocused")
+	c.RegisterPseudoState("disabled", "style.OnDisabled")
+	c.RegisterPseudoState("selected", "style.OnSelected")
 
-func compileBaseStyleProp(p StylePropDecl) (string, error) {
-	switch p.Key {
-	case "bg", "background":
-		isTok, cExpr, err := compileColorExpr(p.Value)
+	// Base <style> properties
+	bgFn := func(val string, cat *Catalog) (string, error) {
+		isTok, cExpr, err := CompileColorExpr(val, cat)
 		if err != nil {
 			return "", err
 		}
@@ -329,9 +328,12 @@ func compileBaseStyleProp(p StylePropDecl) (string, error) {
 			return fmt.Sprintf("style.BgToken(%s)", cExpr), nil
 		}
 		return fmt.Sprintf("style.Bg(%s)", cExpr), nil
+	}
+	c.RegisterStyleProp("bg", bgFn)
+	c.RegisterStyleProp("background", bgFn)
 
-	case "color", "font-color":
-		isTok, cExpr, err := compileColorExpr(p.Value)
+	fgFn := func(val string, cat *Catalog) (string, error) {
+		isTok, cExpr, err := CompileColorExpr(val, cat)
 		if err != nil {
 			return "", err
 		}
@@ -339,17 +341,20 @@ func compileBaseStyleProp(p StylePropDecl) (string, error) {
 			return fmt.Sprintf("style.FontColorToken(%s)", cExpr), nil
 		}
 		return fmt.Sprintf("style.FontColor(%s)", cExpr), nil
+	}
+	c.RegisterStyleProp("color", fgFn)
+	c.RegisterStyleProp("font-color", fgFn)
 
-	case "border":
-		fields := strings.Fields(p.Value)
+	c.RegisterStyleProp("border", func(val string, cat *Catalog) (string, error) {
+		fields := strings.Fields(val)
 		if len(fields) != 2 {
-			return "", fmt.Errorf("border expects `<widthPx> <color|$token>`, got %q", p.Value)
+			return "", fmt.Errorf("border expects `<widthPx> <color|$token>`, got %q", val)
 		}
 		w, err := strconv.Atoi(fields[0])
 		if err != nil {
 			return "", err
 		}
-		isTok, cExpr, err := compileColorExpr(fields[1])
+		isTok, cExpr, err := CompileColorExpr(fields[1], cat)
 		if err != nil {
 			return "", err
 		}
@@ -357,16 +362,18 @@ func compileBaseStyleProp(p StylePropDecl) (string, error) {
 			return fmt.Sprintf("style.BorderToken(%d, %s)", w, cExpr), nil
 		}
 		return fmt.Sprintf("style.Border(%d, %s)", w, cExpr), nil
+	})
 
-	case "radius":
-		r, err := strconv.Atoi(p.Value)
+	c.RegisterStyleProp("radius", func(val string, _ *Catalog) (string, error) {
+		r, err := strconv.Atoi(val)
 		if err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("style.Radius(%d)", r), nil
+	})
 
-	case "padding":
-		fields := strings.Fields(p.Value)
+	c.RegisterStyleProp("padding", func(val string, _ *Catalog) (string, error) {
+		fields := strings.Fields(val)
 		switch len(fields) {
 		case 1:
 			px, err := strconv.Atoi(fields[0])
@@ -375,11 +382,10 @@ func compileBaseStyleProp(p StylePropDecl) (string, error) {
 			}
 			return fmt.Sprintf("style.PaddingAll(%d)", px), nil
 		case 2:
-			// CSS shorthand: `padding: <vertical> <horizontal>`
 			py, err1 := strconv.Atoi(fields[0])
 			px, err2 := strconv.Atoi(fields[1])
 			if err1 != nil || err2 != nil {
-				return "", fmt.Errorf("invalid padding %q", p.Value)
+				return "", fmt.Errorf("invalid padding %q", val)
 			}
 			return fmt.Sprintf("style.PaddingXY(%d, %d)", px, py), nil
 		case 4:
@@ -388,49 +394,55 @@ func compileBaseStyleProp(p StylePropDecl) (string, error) {
 			r, e3 := strconv.Atoi(fields[2])
 			b, e4 := strconv.Atoi(fields[3])
 			if e1 != nil || e2 != nil || e3 != nil || e4 != nil {
-				return "", fmt.Errorf("invalid 4-edge padding %q", p.Value)
+				return "", fmt.Errorf("invalid 4-edge padding %q", val)
 			}
 			return fmt.Sprintf("style.Padding(style.Insets{Left: %d, Top: %d, Right: %d, Bottom: %d})", l, t, r, b), nil
 		default:
-			return "", fmt.Errorf("padding expects 1, 2, or 4 integers, got %q", p.Value)
+			return "", fmt.Errorf("padding expects 1, 2, or 4 integers, got %q", val)
 		}
+	})
 
-	case "padding-x":
-		px, err := strconv.Atoi(p.Value)
+	c.RegisterStyleProp("padding-x", func(val string, _ *Catalog) (string, error) {
+		px, err := strconv.Atoi(val)
 		if err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("style.PaddingX(%d)", px), nil
+	})
 
-	case "padding-y":
-		py, err := strconv.Atoi(p.Value)
+	c.RegisterStyleProp("padding-y", func(val string, _ *Catalog) (string, error) {
+		py, err := strconv.Atoi(val)
 		if err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("style.PaddingY(%d)", py), nil
+	})
 
-	case "font-size":
-		sz, err := strconv.Atoi(p.Value)
+	c.RegisterStyleProp("font-size", func(val string, _ *Catalog) (string, error) {
+		sz, err := strconv.Atoi(val)
 		if err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("style.FontSize(%d)", sz), nil
+	})
 
-	case "bold":
-		if p.Value == "true" || p.Value == "1" {
+	c.RegisterStyleProp("bold", func(val string, _ *Catalog) (string, error) {
+		if val == "true" || val == "1" {
 			return "style.Bold()", nil
 		}
-		return "", fmt.Errorf("bold expects true, got %q", p.Value)
+		return "", fmt.Errorf("bold expects true, got %q", val)
+	})
 
-	case "gap":
-		g, err := strconv.Atoi(p.Value)
+	c.RegisterStyleProp("gap", func(val string, _ *Catalog) (string, error) {
+		g, err := strconv.Atoi(val)
 		if err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("style.Gap(%d)", g), nil
+	})
 
-	case "expand":
-		switch p.Value {
+	c.RegisterStyleProp("expand", func(val string, _ *Catalog) (string, error) {
+		switch val {
 		case "h", "horizontal":
 			return "style.ExpandH()", nil
 		case "v", "vertical":
@@ -438,30 +450,26 @@ func compileBaseStyleProp(p StylePropDecl) (string, error) {
 		case "both", "hv", "all":
 			return "style.ExpandBoth()", nil
 		default:
-			return "", fmt.Errorf("expand expects h, v, or both, got %q", p.Value)
+			return "", fmt.Errorf("expand expects h, v, or both, got %q", val)
 		}
+	})
 
-	case "min-size":
-		fields := strings.Fields(p.Value)
+	c.RegisterStyleProp("min-size", func(val string, _ *Catalog) (string, error) {
+		fields := strings.Fields(val)
 		if len(fields) != 2 {
-			return "", fmt.Errorf("min-size expects `<w> <h>`, got %q", p.Value)
+			return "", fmt.Errorf("min-size expects `<w> <h>`, got %q", val)
 		}
 		w, e1 := strconv.ParseFloat(fields[0], 32)
 		h, e2 := strconv.ParseFloat(fields[1], 32)
 		if e1 != nil || e2 != nil {
-			return "", fmt.Errorf("invalid min-size %q", p.Value)
+			return "", fmt.Errorf("invalid min-size %q", val)
 		}
 		return fmt.Sprintf("style.MinSize(%v, %v)", w, h), nil
+	})
 
-	default:
-		return "", fmt.Errorf("unknown <style> property %q", p.Key)
-	}
-}
-
-func compilePseudoStyleProp(p StylePropDecl) (string, error) {
-	switch p.Key {
-	case "bg", "background":
-		isTok, cExpr, err := compileColorExpr(p.Value)
+	// Pseudo-state properties
+	psBgFn := func(val string, cat *Catalog) (string, error) {
+		isTok, cExpr, err := CompileColorExpr(val, cat)
 		if err != nil {
 			return "", err
 		}
@@ -469,8 +477,12 @@ func compilePseudoStyleProp(p StylePropDecl) (string, error) {
 			return fmt.Sprintf("style.StateBgToken(%s)", cExpr), nil
 		}
 		return fmt.Sprintf("style.StateBg(%s)", cExpr), nil
-	case "border-color":
-		isTok, cExpr, err := compileColorExpr(p.Value)
+	}
+	c.RegisterPseudoProp("bg", psBgFn)
+	c.RegisterPseudoProp("background", psBgFn)
+
+	c.RegisterPseudoProp("border-color", func(val string, cat *Catalog) (string, error) {
+		isTok, cExpr, err := CompileColorExpr(val, cat)
 		if err != nil {
 			return "", err
 		}
@@ -478,8 +490,10 @@ func compilePseudoStyleProp(p StylePropDecl) (string, error) {
 			return fmt.Sprintf("style.StateBorderToken(%s)", cExpr), nil
 		}
 		return fmt.Sprintf("style.StateBorderColor(%s)", cExpr), nil
-	case "color", "font-color":
-		isTok, cExpr, err := compileColorExpr(p.Value)
+	})
+
+	psFgFn := func(val string, cat *Catalog) (string, error) {
+		isTok, cExpr, err := CompileColorExpr(val, cat)
 		if err != nil {
 			return "", err
 		}
@@ -487,7 +501,7 @@ func compilePseudoStyleProp(p StylePropDecl) (string, error) {
 			return fmt.Sprintf("style.StateFontToken(%s)", cExpr), nil
 		}
 		return fmt.Sprintf("style.StateFontColor(%s)", cExpr), nil
-	default:
-		return "", fmt.Errorf("unsupported pseudo-state property %q", p.Key)
 	}
+	c.RegisterPseudoProp("color", psFgFn)
+	c.RegisterPseudoProp("font-color", psFgFn)
 }

@@ -1,6 +1,12 @@
+// Package headless provides host-agnostic, zero-style UI algorithms and controllers
+// (16-way HeightTree virtualization, 4-edge auto-flipping popup anchors, LIFO
+// OverlayStack Escape/outside-click/focus-trap coordination, and roving keyboard navigation).
 package headless
 
-import "github.com/gradii/gx/style"
+import (
+	"github.com/gradii/gx/runtime"
+	"github.com/gradii/gx/style"
+)
 
 // Placement specifies preferred anchor placement of a floating popover/dropdown/tooltip.
 type Placement uint8
@@ -16,6 +22,28 @@ const (
 	LeftStart
 )
 
+// AnchorConfig configures floating overlay spacing and viewport clamping margins
+// without hardcoded magic offsets.
+type AnchorConfig struct {
+	Placement      Placement
+	Gap            float32
+	ViewportMargin float32
+}
+
+// DefaultAnchorConfig returns standard popup spacing for preferred placement.
+func DefaultAnchorConfig(preferred Placement) AnchorConfig {
+	return AnchorConfig{
+		Placement:      preferred,
+		Gap:            6,
+		ViewportMargin: 8,
+	}
+}
+
+// AnchorConfigToken allows an application or subtree to customize default popup gap/margins via DI.
+var AnchorConfigToken = runtime.NewTokenWithDefault[AnchorConfig]("gx.AnchorConfig", func() AnchorConfig {
+	return DefaultAnchorConfig(BottomStart)
+})
+
 // PlacementResult holds the final screen position and resolved placement after
 // 4-edge viewport collision flipping and margin clamping.
 type PlacementResult struct {
@@ -25,7 +53,7 @@ type PlacementResult struct {
 }
 
 // ComputePlacement solves zero-flicker floating overlay placement using the
-// popup's same-frame GetCombinedMinimumSize() against viewportRect (auto-flipping
+// popup's same-frame CombinedMinSize() against viewportRect (auto-flipping
 // Bottom <-> Top or Right <-> Left when overflowing and clamping inside marginPx).
 func ComputePlacement(
 	trigger style.Rect,
@@ -56,7 +84,7 @@ func ComputePlacement(
 			return style.V2(trigger.Right()+gapPx, trigger.Pos.Y)
 		case LeftStart:
 			return style.V2(trigger.Pos.X-gapPx-popupSize.X, trigger.Pos.Y)
-		default: // BottomStart
+		default:
 			return style.V2(trigger.Pos.X, trigger.Bottom()+gapPx)
 		}
 	}
@@ -131,7 +159,6 @@ func ComputePlacement(
 		}
 	}
 
-	// Clamp orthogonally within viewport margins so popovers never clip off-screen.
 	if pos.X+popupSize.X > maxX {
 		pos.X = maxX - popupSize.X
 	}
@@ -148,5 +175,59 @@ func ComputePlacement(
 		Pos:       pos,
 		Placement: resolved,
 		Flipped:   flipped,
+	}
+}
+
+// PositionMeasurableNow synchronously measures popup & trigger via runtime.Measurable,
+// solves 4-edge auto-flip against popup.Host().ViewportRect(), and writes
+// popup.SetGlobalPosition(res.Pos) before first draw (0 flicker).
+func PositionMeasurableNow(popup, trigger runtime.Measurable, cfg AnchorConfig) PlacementResult {
+	if popup == nil || trigger == nil {
+		return PlacementResult{}
+	}
+	host := popup.Host()
+	if host == nil {
+		return PlacementResult{}
+	}
+	popSize := popup.CombinedMinSize()
+	curRect := popup.GlobalRect()
+	if curRect.Size.X > popSize.X {
+		popSize.X = curRect.Size.X
+	}
+	if curRect.Size.Y > popSize.Y {
+		popSize.Y = curRect.Size.Y
+	}
+	vp := host.ViewportRect()
+	if vp.Size.X <= 0 || vp.Size.Y <= 0 {
+		return PlacementResult{}
+	}
+	res := ComputePlacement(trigger.GlobalRect(), popSize, vp, cfg.Placement, cfg.Gap, cfg.ViewportMargin)
+	popup.SetGlobalPosition(res.Pos)
+	return res
+}
+
+// BindPopupAnchor positions popup immediately relative to trigger and re-anchors
+// automatically whenever popup resizes (e.g. searchable dropdown filtering).
+func BindPopupAnchor(popupRef, triggerRef *runtime.Ref[runtime.ControlHandle], cfg AnchorConfig) (detach func()) {
+	active := true
+	reanchor := func() {
+		if !active || popupRef == nil || triggerRef == nil {
+			return
+		}
+		pop, ok1 := popupRef.Get()
+		trig, ok2 := triggerRef.Get()
+		if !ok1 || !ok2 {
+			return
+		}
+		PositionMeasurableNow(pop, trig, cfg)
+	}
+	reanchor()
+	if popupRef != nil && runtime.ResizedEventID != 0 {
+		if pop, ok := popupRef.Get(); ok && pop.Host() != nil {
+			pop.Host().BindEvent(pop.NodeID(), runtime.ResizedEventID, reanchor)
+		}
+	}
+	return func() {
+		active = false
 	}
 }

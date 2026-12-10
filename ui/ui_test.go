@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/gradii/gx/gxtest"
-	"github.com/gradii/gx/rt"
+	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/style"
 	"github.com/gradii/gx/ui"
 	"github.com/gradii/signals"
@@ -16,18 +16,18 @@ var badgeStyle = style.NewClass("test.Badge",
 	style.BgToken(style.TokenAccentPrimary),
 )
 
-// StatusBadge is a Pure-Go (Option A) component struct implementing rt.View.
+// StatusBadge is a Pure-Go (Option A) component struct implementing runtime.View.
 type StatusBadge struct {
-	Label  rt.In[string]
-	Online rt.In[bool]
-	Mods   rt.Mods
+	Label  runtime.In[string]
+	Online runtime.In[bool]
+	Mods   runtime.Mods
 }
 
-func (p StatusBadge) Mount(m *rt.Assembler) {
+func (p StatusBadge) Mount(m *runtime.Assembler) {
 	ui.MountComp(m, "StatusBadge", p.Mods, nil, p.Build)
 }
 
-func (p StatusBadge) Build(_ *rt.Ctx) rt.View {
+func (p StatusBadge) Build(_ *runtime.Ctx) runtime.View {
 	return ui.Panel(
 		ui.HBox(
 			ui.When(p.Online,
@@ -47,9 +47,9 @@ func TestPureGoDeclarativeOptionAComponentAndSingleRootMods(t *testing.T) {
 
 	app := gxtest.MountWithRuntime(srt, ui.VBox(
 		StatusBadge{
-			Label:  rt.S[string](nameSig),
-			Online: rt.S[bool](onlineSig),
-			Mods:   rt.Mods{TestID: "badge-root"},
+			Label:  runtime.S[string](nameSig),
+			Online: runtime.S[bool](onlineSig),
+			Mods:   runtime.Mods{TestID: "badge-root"},
 		},
 	).Gap(8))
 	defer app.Destroy()

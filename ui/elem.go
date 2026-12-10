@@ -1,39 +1,39 @@
 // Package ui provides the Pure-Go (Option A) 1:1 native Godot 4 declarative
 // element and control-flow constructors. Every constructor returns an immutable
-// blueprint implementing rt.View (Mount(*rt.Assembler)) with zero VDOM diffing.
+// blueprint implementing runtime.View (Mount(*runtime.Assembler)) with zero VDOM diffing.
 package ui
 
 import (
 	"github.com/gradii/gx/anim"
-	"github.com/gradii/gx/richtext"
-	"github.com/gradii/gx/rt"
+	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
 )
 
-type elemOp func(m *rt.Assembler, id rt.NodeID)
+type elemOp func(m *runtime.Assembler, id runtime.NodeID)
 
 type subSlotEntry struct {
-	slot  rt.SubSlotID
-	views []rt.View
+	slot  runtime.SubSlotID
+	views []runtime.View
 }
 
 // Elem is a composable zero-VDOM blueprint for a 1:1 native Godot 4 widget.
 type Elem struct {
-	widget   rt.WidgetDesc
+	widget   runtime.WidgetDesc
 	ops      []elemOp
-	mods     rt.Mods
+	mods     runtime.Mods
 	classes  []*style.Class
-	conds    []rt.CondClass
+	conds    []runtime.CondClass
 	layout   style.LayoutSpec
-	ref      *rt.Ref[rt.ControlHandle]
-	children []rt.View
+	ref      *runtime.Ref[runtime.ControlHandle]
+	disabled runtime.In[bool]
+	children []runtime.View
 	subSlots []subSlotEntry
 }
 
 // NewElem creates a raw 1:1 widget blueprint for any registered WidgetDesc
 // (including third-party custom controls).
-func NewElem(w rt.WidgetDesc, children ...rt.View) Elem {
+func NewElem(w runtime.WidgetDesc, children ...runtime.View) Elem {
 	return Elem{widget: w, children: children}
 }
 
@@ -45,11 +45,14 @@ func (e Elem) withOp(op elemOp) Elem {
 	return e
 }
 
-// Mount implements rt.View.
-func (e Elem) Mount(m *rt.Assembler) {
+// Mount implements runtime.View.
+func (e Elem) Mount(m *runtime.Assembler) {
 	id := m.ElemBegin(e.widget)
 	if e.ref != nil {
 		m.BindControlRef(e.ref, id)
+	}
+	if isDefaultFocusable(e.widget, e.layout) {
+		registerNodeInFocusScope(m, id, e.disabled, e.mods.Hidden)
 	}
 	for _, op := range e.ops {
 		op(m, id)
@@ -72,17 +75,17 @@ func (e Elem) Mount(m *rt.Assembler) {
 	m.ElemEnd()
 }
 
-// Children appends or sets child Views on a container Elem.
-func (e Elem) Children(kids ...rt.View) Elem {
-	cp := make([]rt.View, len(e.children)+len(kids))
+// Children appends child Views on a container Elem.
+func (e Elem) Children(kids ...runtime.View) Elem {
+	cp := make([]runtime.View, len(e.children)+len(kids))
 	copy(cp, e.children)
 	copy(cp[len(e.children):], kids)
 	e.children = cp
 	return e
 }
 
-// InSubSlot mounts views into a specialized region (e.g., rt.SubSlotHeader on Foldable).
-func (e Elem) InSubSlot(slot rt.SubSlotID, views ...rt.View) Elem {
+// InSubSlot mounts views into a specialized region (e.g., runtime.SubSlotHeader on Foldable).
+func (e Elem) InSubSlot(slot runtime.SubSlotID, views ...runtime.View) Elem {
 	cp := make([]subSlotEntry, len(e.subSlots)+1)
 	copy(cp, e.subSlots)
 	cp[len(e.subSlots)] = subSlotEntry{slot: slot, views: views}
@@ -92,10 +95,10 @@ func (e Elem) InSubSlot(slot rt.SubSlotID, views ...rt.View) Elem {
 
 // --- Universal Layout, Style, Ref & Lifecycle Modifiers ---
 
-func (e Elem) Ref(r *rt.Ref[rt.ControlHandle]) Elem { e.ref = r; return e }
-func (e Elem) TestID(id string) Elem                { e.mods.TestID = id; return e }
-func (e Elem) WithMods(mods rt.Mods) Elem           { e.mods = e.mods.Merge(mods); return e }
-func (e Elem) Transition(t anim.Transition) Elem    { e.mods.Transition = t; return e }
+func (e Elem) Ref(r *runtime.Ref[runtime.ControlHandle]) Elem { e.ref = r; return e }
+func (e Elem) TestID(id string) Elem                          { e.mods.TestID = id; return e }
+func (e Elem) WithMods(mods runtime.Mods) Elem                { e.mods = e.mods.Merge(mods); return e }
+func (e Elem) Transition(t anim.Transition) Elem              { e.mods.Transition = t; return e }
 
 func (e Elem) Class(cls ...*style.Class) Elem {
 	cp := make([]*style.Class, len(e.classes)+len(cls))
@@ -105,23 +108,16 @@ func (e Elem) Class(cls ...*style.Class) Elem {
 	return e
 }
 
-func (e Elem) ClassWhen(cls *style.Class, cond rt.In[bool]) Elem {
-	cp := make([]rt.CondClass, len(e.conds)+1)
+func (e Elem) ClassWhen(cls *style.Class, cond runtime.In[bool]) Elem {
+	cp := make([]runtime.CondClass, len(e.conds)+1)
 	copy(cp, e.conds)
-	cp[len(e.conds)] = rt.CondClass{Class: cls, When: cond}
+	cp[len(e.conds)] = runtime.CondClass{Class: cls, When: cond}
 	e.conds = cp
 	return e
 }
 
-func (e Elem) Hidden(hidden bool) Elem                { e.mods.Hidden = rt.V(hidden); return e }
-func (e Elem) BindHidden(in rt.In[bool]) Elem         { e.mods.Hidden = in; return e }
-func (e Elem) Name(name string) Elem                  { return Set(e, schema.PropCustomName, name) }
-func (e Elem) Variation(v string) Elem                { return Set(e, schema.PropThemeVariation, v) }
-func (e Elem) BindVariation(in rt.In[string]) Elem    { return Bind(e, schema.PropThemeVariation, in) }
-func (e Elem) Tooltip(tip string) Elem                { return Set(e, schema.PropTooltip, tip) }
-func (e Elem) BindTooltip(in rt.In[string]) Elem      { return Bind(e, schema.PropTooltip, in) }
-func (e Elem) Modulate(c style.RGBA) Elem             { return Set(e, schema.PropModulate, c) }
-func (e Elem) BindModulate(in rt.In[style.RGBA]) Elem { return Bind(e, schema.PropModulate, in) }
+func (e Elem) Hidden(hidden bool) Elem             { e.mods.Hidden = runtime.V(hidden); return e }
+func (e Elem) BindHidden(in runtime.In[bool]) Elem { e.mods.Hidden = in; return e }
 
 func (e Elem) MinSize(w, h float32) Elem {
 	e.layout = e.layout.Merge(style.LayoutSpec{Mask: style.LayoutHasMinSize, MinSize: style.V2(w, h)})
@@ -187,205 +183,195 @@ func (e Elem) FocusMode(m style.FocusMode) Elem {
 
 // --- Generic Open Property, Model & Event Combinators ---
 
-func Set[T any](e Elem, prop rt.PropDesc[T], val T) Elem {
-	return e.withOp(func(m *rt.Assembler, id rt.NodeID) {
-		rt.SetStatic(m, id, prop, val)
+func Set[T any](e Elem, prop runtime.PropDesc[T], val T) Elem {
+	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
+		runtime.SetStatic(m, id, prop, val)
 	})
 }
 
-func Bind[T any](e Elem, prop rt.PropDesc[T], in rt.In[T]) Elem {
-	return e.withOp(func(m *rt.Assembler, id rt.NodeID) {
-		rt.BindProp(m, id, prop, in)
+func Bind[T any](e Elem, prop runtime.PropDesc[T], in runtime.In[T]) Elem {
+	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
+		runtime.BindProp(m, id, prop, in)
 	})
 }
 
-func BindModel[T any](e Elem, mp rt.ModelPropDesc[T], model rt.Model[T]) Elem {
-	return e.withOp(func(m *rt.Assembler, id rt.NodeID) {
-		rt.BindModel(m, id, mp, model)
+func BindModel[T any](e Elem, mp runtime.ModelPropDesc[T], model runtime.Model[T]) Elem {
+	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
+		runtime.BindModel(m, id, mp, model)
 	})
 }
 
-func On[E any](e Elem, ev rt.EventDesc[E], fn func(E)) Elem {
-	return e.withOp(func(m *rt.Assembler, id rt.NodeID) {
-		rt.On(m, id, ev, fn)
+func On[E any](e Elem, ev runtime.EventDesc[E], fn func(E)) Elem {
+	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
+		runtime.On(m, id, ev, fn)
 	})
 }
 
-func OnAction(e Elem, ev rt.EventDesc[struct{}], fn func()) Elem {
-	return e.withOp(func(m *rt.Assembler, id rt.NodeID) {
-		rt.OnAction(m, id, ev, fn)
+func OnAction(e Elem, ev runtime.EventDesc[struct{}], fn func()) Elem {
+	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
+		runtime.OnAction(m, id, ev, fn)
 	})
 }
 
-// --- Ergonomic Built-In Widget Properties & Events ---
+// --- Modal FocusScope DI Coordination ---
 
-func (e Elem) Gap(px int) Elem                   { return Set(e, schema.PropGap, px) }
-func (e Elem) BindGap(in rt.In[int]) Elem        { return Bind(e, schema.PropGap, in) }
-func (e Elem) Align(a style.Align) Elem          { return Set(e, schema.PropAlign, int(a)) }
-func (e Elem) Columns(cols int) Elem             { return Set(e, schema.PropColumns, cols) }
-func (e Elem) Margins(in style.Insets) Elem      { return Set(e, schema.PropMargins, in) }
-func (e Elem) SplitOffset(px int) Elem           { return Set(e, schema.PropSplitOffset, px) }
-func (e Elem) Title(t string) Elem               { return Set(e, schema.PropTitle, t) }
-func (e Elem) BindTitle(in rt.In[string]) Elem   { return Bind(e, schema.PropTitle, in) }
-func (e Elem) Folded(f bool) Elem                { return Set(e, schema.PropFolded, f) }
-func (e Elem) ModelFolded(m rt.Model[bool]) Elem { return BindModel(e, schema.ModelFolded, m) }
+// FocusScopeToken provides the nearest enclosing *FocusScope (such as a modal dialog)
+// so focusable controls mounted inside slots register into its Tab / Shift+Tab ring.
+var FocusScopeToken = runtime.NewToken[*FocusScope]("gx.FocusScope")
 
-func (e Elem) Text(s string) Elem                      { return Set(e, schema.PropText, s) }
-func (e Elem) BindText(in rt.In[string]) Elem          { return Bind(e, schema.PropText, in) }
-func (e Elem) ModelText(m rt.Model[string]) Elem       { return BindModel(e, schema.ModelText, m) }
-func (e Elem) Doc(d richtext.Doc) Elem                 { return Set(e, schema.PropRichDoc, d) }
-func (e Elem) BindDoc(in rt.In[richtext.Doc]) Elem     { return Bind(e, schema.PropRichDoc, in) }
-func (e Elem) FontSize(px int) Elem                    { return Set(e, schema.PropFontSize, px) }
-func (e Elem) FontColor(c style.RGBA) Elem             { return Set(e, schema.PropFontColor, c) }
-func (e Elem) BindFontColor(in rt.In[style.RGBA]) Elem { return Bind(e, schema.PropFontColor, in) }
-func (e Elem) Placeholder(s string) Elem               { return Set(e, schema.PropPlaceholder, s) }
-func (e Elem) BindPlaceholder(in rt.In[string]) Elem   { return Bind(e, schema.PropPlaceholder, in) }
-func (e Elem) Editable(v bool) Elem                    { return Set(e, schema.PropEditable, v) }
-func (e Elem) BindEditable(in rt.In[bool]) Elem        { return Bind(e, schema.PropEditable, in) }
-func (e Elem) MaxLength(n int) Elem                    { return Set(e, schema.PropMaxLength, n) }
-func (e Elem) Secret(v bool) Elem                      { return Set(e, schema.PropSecret, v) }
-func (e Elem) Autowrap(v bool) Elem                    { return Set(e, schema.PropAutowrap, v) }
-func (e Elem) FitContent(v bool) Elem                  { return Set(e, schema.PropFitContent, v) }
-func (e Elem) ScrollActive(v bool) Elem                { return Set(e, schema.PropScrollActive, v) }
-func (e Elem) ScrollFollowing(v bool) Elem             { return Set(e, schema.PropScrollFollowing, v) }
-
-func (e Elem) Color(c style.RGBA) Elem             { return Set(e, schema.PropColor, c) }
-func (e Elem) BindColor(in rt.In[style.RGBA]) Elem { return Bind(e, schema.PropColor, in) }
-func (e Elem) Texture(key string) Elem             { return Set(e, schema.PropTexture, key) }
-func (e Elem) BindTexture(in rt.In[string]) Elem   { return Bind(e, schema.PropTexture, in) }
-func (e Elem) Icon(key string) Elem                { return Set(e, schema.PropIcon, key) }
-func (e Elem) BindIcon(in rt.In[string]) Elem      { return Bind(e, schema.PropIcon, in) }
-func (e Elem) ExpandIcon(v bool) Elem              { return Set(e, schema.PropExpandIcon, v) }
-
-func (e Elem) Disabled(v bool) Elem               { return Set(e, schema.PropDisabled, v) }
-func (e Elem) BindDisabled(in rt.In[bool]) Elem   { return Bind(e, schema.PropDisabled, in) }
-func (e Elem) Flat(v bool) Elem                   { return Set(e, schema.PropFlat, v) }
-func (e Elem) ToggleMode(v bool) Elem             { return Set(e, schema.PropToggleMode, v) }
-func (e Elem) Pressed(v bool) Elem                { return Set(e, schema.PropPressed, v) }
-func (e Elem) BindPressed(in rt.In[bool]) Elem    { return Bind(e, schema.PropPressed, in) }
-func (e Elem) ModelPressed(m rt.Model[bool]) Elem { return BindModel(e, schema.ModelPressed, m) }
-
-func (e Elem) Value(v float64) Elem                { return Set(e, schema.PropValue, v) }
-func (e Elem) BindValue(in rt.In[float64]) Elem    { return Bind(e, schema.PropValue, in) }
-func (e Elem) ModelValue(m rt.Model[float64]) Elem { return BindModel(e, schema.ModelValue, m) }
-func (e Elem) Range(minV, maxV, step float64) Elem {
-	return Set(Set(Set(e, schema.PropMinValue, minV), schema.PropMaxValue, maxV), schema.PropStep, step)
-}
-func (e Elem) ShowPercentage(v bool) Elem { return Set(e, schema.PropShowPercentage, v) }
-
-func (e Elem) ScrollModes(h, v style.ScrollMode) Elem {
-	return Set(Set(e, schema.PropHScrollMode, int(h)), schema.PropVScrollMode, int(v))
-}
-func (e Elem) ModelScrollX(m rt.Model[int]) Elem { return BindModel(e, schema.ModelScrollX, m) }
-func (e Elem) ModelScrollY(m rt.Model[int]) Elem { return BindModel(e, schema.ModelScrollY, m) }
-
-func (e Elem) BindTabs(in rt.In[[]string]) Elem            { return Bind(e, schema.PropTabs, in) }
-func (e Elem) ModelTab(m rt.Model[int]) Elem               { return BindModel(e, schema.ModelTab, m) }
-func (e Elem) BindOptions(in rt.In[[]string]) Elem         { return Bind(e, schema.PropOptions, in) }
-func (e Elem) ModelSelected(m rt.Model[int]) Elem          { return BindModel(e, schema.ModelSelected, m) }
-func (e Elem) BindItems(in rt.In[[]schema.ListItem]) Elem  { return Bind(e, schema.PropItems, in) }
-func (e Elem) BindTreeSpec(in rt.In[schema.TreeSpec]) Elem { return Bind(e, schema.PropTreeSpec, in) }
-
-func (e Elem) OnClick(fn func()) Elem                         { return OnAction(e, schema.EvClick, fn) }
-func (e Elem) OnDoubleClick(fn func()) Elem                   { return OnAction(e, schema.EvDoubleClick, fn) }
-func (e Elem) OnRightClick(fn func()) Elem                    { return OnAction(e, schema.EvRightClick, fn) }
-func (e Elem) OnPointerEnter(fn func()) Elem                  { return OnAction(e, schema.EvPointerEnter, fn) }
-func (e Elem) OnPointerExit(fn func()) Elem                   { return OnAction(e, schema.EvPointerExit, fn) }
-func (e Elem) OnResized(fn func()) Elem                       { return OnAction(e, schema.EvResized, fn) }
-func (e Elem) OnToggle(fn func(bool)) Elem                    { return On(e, schema.EvToggle, fn) }
-func (e Elem) OnValueChange(fn func(float64)) Elem            { return On(e, schema.EvValueChange, fn) }
-func (e Elem) OnTextChange(fn func(string)) Elem              { return On(e, schema.EvTextChange, fn) }
-func (e Elem) OnSubmit(fn func(string)) Elem                  { return On(e, schema.EvTextSubmit, fn) }
-func (e Elem) OnFocusChange(fn func(bool)) Elem               { return On(e, schema.EvFocusChange, fn) }
-func (e Elem) OnKeyDown(fn func(schema.KeyEvent)) Elem        { return On(e, schema.EvKeyDown, fn) }
-func (e Elem) OnMetaClick(fn func(schema.MetaLinkEvent)) Elem { return On(e, schema.EvMetaClick, fn) }
-func (e Elem) OnTreeSelect(fn func(string)) Elem              { return On(e, schema.EvTreeSelect, fn) }
-func (e Elem) OnTreeCollapse(fn func(schema.TreeCollapseEvent)) Elem {
-	return On(e, schema.EvTreeCollapse, fn)
+type focusEntry struct {
+	ref      *runtime.Ref[runtime.ControlHandle]
+	owner    *runtime.BlockHead
+	disabled runtime.In[bool]
+	hidden   runtime.In[bool]
+	keyBound bool
+	alive    bool
 }
 
-// --- 1:1 Native Godot 4 Constructors ---
+// FocusScope tracks live focusable controls mounted inside a modal container in
+// mount order, filtering out disabled, hidden, or unmounted controls.
+type FocusScope struct {
+	entries []*focusEntry
+	onKey   func(schema.KeyEvent)
+}
 
-func VBox(children ...rt.View) Elem           { return NewElem(schema.VBox, children...) }
-func HBox(children ...rt.View) Elem           { return NewElem(schema.HBox, children...) }
-func Flow(children ...rt.View) Elem           { return NewElem(schema.Flow, children...) }
-func Grid(cols int, children ...rt.View) Elem { return NewElem(schema.Grid, children...).Columns(cols) }
-func Margin(in style.Insets, children ...rt.View) Elem {
-	return NewElem(schema.Margin, children...).Margins(in)
+// NewFocusScope creates a FocusScope with an optional key interceptor bound onto
+// every registered focusable control (e.g. Tab / Shift+Tab / Escape inside modals).
+func NewFocusScope(onKey func(schema.KeyEvent)) *FocusScope {
+	return &FocusScope{onKey: onKey}
 }
-func Center(children ...rt.View) Elem   { return NewElem(schema.Center, children...) }
-func Panel(children ...rt.View) Elem    { return NewElem(schema.Panel, children...) }
-func Scroll(child ...rt.View) Elem      { return NewElem(schema.Scroll, child...) }
-func HSplit(first, second rt.View) Elem { return NewElem(schema.HSplit, first, second) }
-func VSplit(first, second rt.View) Elem { return NewElem(schema.VSplit, first, second) }
-func Foldable(title string, children ...rt.View) Elem {
-	return NewElem(schema.Foldable, children...).Title(title)
-}
-func AspectRatio(ratio float64, child ...rt.View) Elem {
-	return Set(NewElem(schema.AspectRatio, child...), schema.PropRatio, ratio)
-}
-func Control(children ...rt.View) Elem { return NewElem(schema.Control, children...) }
-func Spacer() Elem                     { return Control().ExpandBoth().MouseFilter(style.MouseIgnore) }
 
-func Label(text ...string) Elem {
-	e := NewElem(schema.Label)
-	if len(text) > 0 {
-		e = e.Text(text[0])
+// AddRef registers an explicit ControlHandle Ref into s for the lifetime of c.
+func (s *FocusScope) AddRef(c *runtime.Ctx, owner *runtime.BlockHead, ref *runtime.Ref[runtime.ControlHandle], disabled, hidden runtime.In[bool]) {
+	if s == nil || c == nil || ref == nil {
+		return
 	}
-	return e
-}
-func RichText(doc ...richtext.Doc) Elem {
-	e := NewElem(schema.RichText).FitContent(true).ScrollActive(false)
-	if len(doc) > 0 {
-		e = e.Doc(doc[0])
+	ent := &focusEntry{
+		ref:      ref,
+		owner:    owner,
+		disabled: disabled,
+		hidden:   hidden,
+		alive:    true,
 	}
-	return e
+	s.entries = append(s.entries, ent)
+	c.OnDestroy(func() {
+		ent.alive = false
+		s.compact()
+	})
 }
-func TextureRect(tex ...string) Elem {
-	e := NewElem(schema.TextureRect)
-	if len(tex) > 0 {
-		e = e.Texture(tex[0])
-	}
-	return e
-}
-func NinePatchRect(tex string, patch style.Insets) Elem {
-	return Set(NewElem(schema.NinePatchRect).Texture(tex), schema.PropPatchMargins, patch)
-}
-func ColorRect(col style.RGBA) Elem { return NewElem(schema.ColorRect).Color(col) }
-func HSeparator() Elem              { return NewElem(schema.HSeparator) }
-func VSeparator() Elem              { return NewElem(schema.VSeparator) }
-func ProgressBar() Elem             { return NewElem(schema.ProgressBar) }
 
-func Button(label ...string) Elem {
-	e := NewElem(schema.Button)
-	if len(label) > 0 {
-		e = e.Text(label[0])
+// BindKeys attaches s.onKey to any newly mounted registered controls.
+func (s *FocusScope) BindKeys() {
+	if s == nil || s.onKey == nil {
+		return
 	}
-	return e
-}
-func TextureButton() Elem          { return NewElem(schema.TextureButton) }
-func LinkButton(label string) Elem { return NewElem(schema.LinkButton).Text(label) }
-func CheckBox(label ...string) Elem {
-	e := NewElem(schema.CheckBox)
-	if len(label) > 0 {
-		e = e.Text(label[0])
+	for _, ent := range s.entries {
+		if !ent.alive || ent.keyBound {
+			continue
+		}
+		h, ok := ent.ref.Get()
+		if !ok || h.Host() == nil {
+			continue
+		}
+		ent.keyBound = true
+		h.Host().BindEvent(h.NodeID(), schema.EvKeyDown.ID, s.onKey)
 	}
-	return e
 }
-func CheckButton(label ...string) Elem {
-	e := NewElem(schema.CheckButton)
-	if len(label) > 0 {
-		e = e.Text(label[0])
+
+// Focusables returns all currently mounted, visible, enabled focusable controls in DOM order.
+func (s *FocusScope) Focusables() []runtime.Focusable {
+	if s == nil || len(s.entries) == 0 {
+		return nil
 	}
-	return e
+	s.BindKeys()
+	out := make([]runtime.Focusable, 0, len(s.entries))
+	for _, ent := range s.entries {
+		if !ent.alive {
+			continue
+		}
+		if ent.owner != nil && (ent.owner.IsHidden() || ent.owner.IsSuspended()) {
+			continue
+		}
+		if ent.hidden.IsSet() && ent.hidden.Get() {
+			continue
+		}
+		if ent.disabled.IsSet() && ent.disabled.Get() {
+			continue
+		}
+		if h, ok := ent.ref.Get(); ok {
+			out = append(out, h)
+		}
+	}
+	return out
 }
-func TabBar() Elem                          { return NewElem(schema.TabBar) }
-func TabContainer(children ...rt.View) Elem { return NewElem(schema.TabContainer, children...) }
-func SpinBox() Elem                         { return NewElem(schema.SpinBox) }
-func HSlider() Elem                         { return NewElem(schema.HSlider) }
-func VSlider() Elem                         { return NewElem(schema.VSlider) }
-func LineEdit() Elem                        { return NewElem(schema.LineEdit) }
-func TextEdit() Elem                        { return NewElem(schema.TextEdit) }
-func OptionButton() Elem                    { return NewElem(schema.OptionButton) }
-func Tree() Elem                            { return NewElem(schema.Tree) }
-func ItemList() Elem                        { return NewElem(schema.ItemList) }
+
+func (s *FocusScope) compact() {
+	kept := s.entries[:0]
+	for _, ent := range s.entries {
+		if ent != nil && ent.alive {
+			kept = append(kept, ent)
+		}
+	}
+	for i := len(kept); i < len(s.entries); i++ {
+		s.entries[i] = nil
+	}
+	s.entries = kept
+}
+
+// TrackFocus allocates and registers a ControlHandle Ref into the active FocusScope
+// (if any) for use in .gx `ref={ui.TrackFocus(m, u.Disabled)}` attributes.
+// Returns nil when outside any FocusScope so BindControlRef performs zero work.
+func TrackFocus(m *runtime.Assembler, disabled runtime.In[bool]) *runtime.Ref[runtime.ControlHandle] {
+	return TrackFocusRef(m, nil, disabled)
+}
+
+// TrackFocusRef registers ref (allocating one if nil and inside a FocusScope) into
+// the active FocusScope via DI and returns ref.
+func TrackFocusRef(m *runtime.Assembler, ref *runtime.Ref[runtime.ControlHandle], disabled runtime.In[bool]) *runtime.Ref[runtime.ControlHandle] {
+	owner := m.CurrentBlock()
+	var probe runtime.BlockHead
+	ctx, fin := m.InitAOTBlock(&probe, runtime.CompMeta{Kind: "FocusTrack"}, nil)
+	scope, ok := FocusScopeToken.TryInject(ctx)
+	fin()
+	if !ok || scope == nil {
+		ctx.Scope().Destroy()
+		return ref
+	}
+	if ref == nil {
+		ref = &runtime.Ref[runtime.ControlHandle]{}
+	}
+	scope.AddRef(ctx, owner, ref, disabled, runtime.In[bool]{})
+	return ref
+}
+
+func registerNodeInFocusScope(m *runtime.Assembler, id runtime.NodeID, disabled, hidden runtime.In[bool]) {
+	owner := m.CurrentBlock()
+	var probe runtime.BlockHead
+	ctx, fin := m.InitAOTBlock(&probe, runtime.CompMeta{Kind: "FocusTrack"}, nil)
+	scope, ok := FocusScopeToken.TryInject(ctx)
+	fin()
+	if !ok || scope == nil {
+		ctx.Scope().Destroy()
+		return
+	}
+	ref := &runtime.Ref[runtime.ControlHandle]{}
+	ref.Set(runtime.NewControlHandle(m.Host(), id))
+	ctx.OnDestroy(ref.Clear)
+	scope.AddRef(ctx, owner, ref, disabled, hidden)
+	scope.BindKeys()
+}
+
+func isDefaultFocusable(w runtime.WidgetDesc, lay style.LayoutSpec) bool {
+	if (lay.Mask & style.LayoutHasFocusMode) != 0 {
+		return lay.FocusMode != style.FocusNone
+	}
+	switch w.BaseTheme {
+	case runtime.BaseButton, runtime.BaseCheckBox, runtime.BaseCheckButton,
+		runtime.BaseTabBar, runtime.BaseSpinBox, runtime.BaseSlider,
+		runtime.BaseLineEdit, runtime.BaseTextEdit, runtime.BaseOptionButton,
+		runtime.BaseTree, runtime.BaseItemList:
+		return true
+	default:
+		return false
+	}
+}

@@ -1,0 +1,44 @@
+package tkit
+
+component (u *TAccordion) TAccordion(
+	in Title: string = "",
+	model Open: bool = true,
+	slot Header,
+	slot Children,
+) state {
+	<style>
+		.wrap { padding: 0; radius: 6; bg: $surface.card; border: 1 $border.subtle; }
+		.hdr {
+			padding: 8 12;
+			radius: 6;
+			bg: $surface.elevated;
+			color: $text.primary;
+			&:hover { bg: $surface.hover; }
+		}
+		.body { padding: 10 12; bg: $surface.card; }
+	</style>
+
+	<Panel class="wrap" expand="h">
+		<VBox gap=0 expand="h">
+			<HBox gap=6 expand="h">
+				<Button
+					ref={trackFocus(m, falseIn())}
+					class="hdr"
+					label={u.headerText()}
+					expand="h"
+					@Click={u.toggle()}
+				/>
+				@if u.Header != nil {
+					<slot name="Header" />
+				}
+			</HBox>
+			@if u.Open.Get() {
+				<Panel class="body" expand="h">
+					<VBox gap=6 expand="h">
+						<slot />
+					</VBox>
+				</Panel>
+			}
+		</VBox>
+	</Panel>
+}

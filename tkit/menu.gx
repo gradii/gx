@@ -1,0 +1,62 @@
+package tkit
+
+import "github.com/gradii/gx/headless"
+
+component (u *TMenu) TMenu(
+	model Open: bool = false,
+	in Items: []MenuItem = nil,
+	in Placement: headless.Placement,
+	in Gap: float32,
+	out Select(id string),
+	slot Trigger,
+) state {
+	<style>
+		.menu { padding: 6; radius: 6; bg: $surface.elevated; border: 1 $border.default; }
+		.item {
+			padding: 6 12;
+			radius: 4;
+			bg: #00000000;
+			color: $text.primary;
+			&:hover { bg: $surface.hover; }
+		}
+		.itemActive { bg: $surface.hover; border: 1 $border.focus; }
+	</style>
+
+	<VBox ref={&u.rootRef} gap=0>
+		@if u.Trigger != nil {
+			<HBox ref={&u.triggerRef} @KeyDown={u.onKeyDown($event)}>
+				<slot name="Trigger" />
+			</HBox>
+		}
+		@if u.Open.Get() {
+			<Portal layer="popover" @transition:fade=100ms>
+				<Panel ref={&u.menuRef} class="menu" testID="tmenu-panel" @KeyDown={u.onKeyDown($event)}>
+					<VBox gap=2>
+						@for (ent of u.entries(); track ent.Key) {
+							@if ent.Item.Separator {
+								<HSeparator />
+							} @else {
+								<Button
+									ref={u.bindItemRef(ent.Key)}
+									class="item"
+									class:itemActive={ent.Index == u.activeIdx.Get()}
+									label={ent.Item.Label}
+									disabled={ent.Item.Disabled}
+									@Click={u.pick(ent.Item.ID)}
+									@KeyDown={u.onKeyDown($event)}
+								/>
+							}
+						}
+					</VBox>
+					<popupAnchor
+						raw:Popup={&u.menuRef}
+						raw:Trigger={u.anchorTrigger()}
+						raw:Cfg={u.anchorCfg()}
+						raw:OnMount={u.onPopupMount}
+						raw:OnUnmount={u.clearOverlay}
+					/>
+				</Panel>
+			</Portal>
+		}
+	</VBox>
+}

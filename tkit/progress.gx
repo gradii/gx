@@ -1,0 +1,17 @@
+package tkit
+
+component (u *TProgress) TProgress(
+	in Value: float64 = 0,
+	in Min: float64 = 0,
+	in Max: float64 = 100,
+	in ShowPercent: bool = true,
+) {
+	<ProgressBar
+		value={u.Value.Get()}
+		minValue={u.Min.Get()}
+		maxValue={u.Max.Get()}
+		showPercentage={u.ShowPercent.Get()}
+		minHeight=18
+		expand="h"
+	/>
+}

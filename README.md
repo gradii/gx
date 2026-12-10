@@ -4,7 +4,7 @@
 
 ## Highlights
 
-- **Unified Target (`rt.View` + `rt.BlockHead`)**: Author UI either in **100% Pure Go (`gx/ui`, Option A)** or in **AOT-compiled `.gx` templates (`cmd/gx`, Option B)** — both compile to the exact same zero-VDOM `BlockHead` + `CreateWatch` instruction kernel and interoperate freely.
+- **Unified Target (`runtime.View` + `runtime.BlockHead` in `gx/runtime`)**: Author UI either in **100% Pure Go (`gx/ui`, Option A)** or in **AOT-compiled `.gx` templates (`cmd/gx`, Option B)** — both compile to the exact same zero-VDOM `BlockHead` + `CreateWatch` instruction kernel and interoperate freely.
 - **0-Alloc Steady-State & 0-CPU Hidden Suspension**: Depth-sorted topological `Tree.Flush()` (`~63 ns/op, 0 B/op, 0 allocs/op`) and schedule-time `effHidden` suspension for hidden tabs, drawers, and panels.
 - **Strict Dual-Module Isolation**:
   - `github.com/gradii/gx` (root module): **100% pure Go (`CGO_ENABLED=0`)**, depending only on `github.com/gradii/signals` + Go stdlib — millisecond unit tests in `gx/gxtest`.

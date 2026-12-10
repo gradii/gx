@@ -1,0 +1,34 @@
+package tkit
+
+component (u *TCard) TCard(
+	in Title: string = "",
+	slot Header,
+	slot Children,
+	slot Footer,
+) {
+	<style>
+		.card { padding: 14; radius: 8; bg: $surface.card; border: 1 $border.subtle; }
+		.title { font-size: 16; bold: true; color: $text.primary; }
+	</style>
+
+	<Panel class="card">
+		<VBox gap=10 expand="both">
+			@if u.Header != nil {
+				<HBox gap=8 expand="h">
+					<slot name="Header" />
+				</HBox>
+			} @else if u.Title.Get() != "" {
+				<Label class="title" text={u.Title.Get()} expand="h" />
+			}
+			<VBox gap=8 expand="both">
+				<slot />
+			</VBox>
+			@if u.Footer != nil {
+				<HSeparator />
+				<HBox gap=8 expand="h">
+					<slot name="Footer" />
+				</HBox>
+			}
+		</VBox>
+	</Panel>
+}

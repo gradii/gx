@@ -1,0 +1,291 @@
+package runtime
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/gradii/gx/anim"
+	"github.com/gradii/signals"
+)
+
+type blockFlags uint16
+
+const (
+	flagQueued blockFlags = 1 << iota
+	flagSelfHidden
+	flagEffHidden
+	flagDirtyWhileHidden
+	flagInInit
+	flagDestroyed
+	flagSingleRootChecked
+)
+
+// CompMeta carries static component/directive identification and optional .gx:line location.
+type CompMeta struct {
+	Kind string // "Comp", "When", "Switch", "For", "Row", "Key", "Portal", "ErrorBoundary"
+	Name string
+	File string
+	Line int
+}
+
+// BlockHead is the universal scheduling, DI, visibility-suspension, and lifecycle
+// header embedded in both AOT-generated .gx block structs and pure-Go DynamicBlocks.
+type BlockHead struct {
+	meta        CompMeta
+	tree        *Tree
+	parent      *BlockHead
+	firstChild  *BlockHead
+	nextSibling *BlockHead
+	slot        *Slot
+	scope       *signals.DestroyRef
+	watch       *signals.Watch
+	providers   *diFrame
+	errBoundary *errorBoundaryState
+	onShow      []func()
+	onHide      []func()
+	depth       uint16
+	flags       blockFlags
+	ownedNodes  int
+	updateCount int
+}
+
+func (b *BlockHead) init(meta CompMeta, tree *Tree, parent *BlockHead, slot *Slot, leaveSpec anim.TransitionSpec) {
+	b.meta = meta
+	b.tree = tree
+	b.parent = parent
+	b.slot = slot
+	if parent != nil {
+		b.depth = parent.depth + 1
+		b.errBoundary = parent.errBoundary
+		if (parent.flags & flagEffHidden) != 0 {
+			b.flags |= flagEffHidden
+		}
+		b.nextSibling = parent.firstChild
+		parent.firstChild = b
+	}
+	b.scope = tree.rt.NewDestroyRef()
+	b.scope.OnDestroy(func() {
+		b.flags |= flagDestroyed
+		if b.watch != nil {
+			b.watch.Destroy()
+			b.watch = nil
+		}
+		willHoldVisuals := !leaveSpec.IsZero() && tree.forceImmediate == 0
+		if willHoldVisuals {
+			tree.inLeaveHold++
+		}
+		for b.firstChild != nil {
+			ch := b.firstChild
+			b.firstChild = ch.nextSibling
+			ch.nextSibling = nil
+			ch.parent = nil
+			ch.scope.Destroy()
+		}
+		if willHoldVisuals {
+			tree.inLeaveHold--
+		}
+		if b.parent != nil {
+			b.parent.unlinkChild(b)
+			b.parent = nil
+		}
+		if b.slot != nil {
+			s := b.slot
+			b.slot = nil
+			if tree.inLeaveHold > 0 && !s.isPortalRoot {
+				return
+			}
+			s.leaveSubtree(tree, leaveSpec)
+		}
+	})
+}
+
+func (b *BlockHead) unlinkChild(target *BlockHead) {
+	var prev *BlockHead
+	for cur := b.firstChild; cur != nil; cur = cur.nextSibling {
+		if cur == target {
+			if prev == nil {
+				b.firstChild = cur.nextSibling
+			} else {
+				prev.nextSibling = cur.nextSibling
+			}
+			cur.nextSibling = nil
+			return
+		}
+		prev = cur
+	}
+}
+
+func (b *BlockHead) canInject() bool        { return (b.flags & flagInInit) != 0 }
+func (b *BlockHead) IsHidden() bool         { return (b.flags & flagSelfHidden) != 0 }
+func (b *BlockHead) IsSuspended() bool      { return (b.flags & flagEffHidden) != 0 }
+func (b *BlockHead) IsDirtySuspended() bool { return (b.flags & flagDirtyWhileHidden) != 0 }
+func (b *BlockHead) UpdateCount() int       { return b.updateCount }
+func (b *BlockHead) OwnedNodes() int        { return b.ownedNodes }
+
+func (b *BlockHead) ensureProviders() *diFrame {
+	if b.providers == nil {
+		b.providers = &diFrame{}
+	}
+	return b.providers
+}
+
+func (b *BlockHead) Path() string {
+	var parts []string
+	for cur := b; cur != nil; cur = cur.parent {
+		label := cur.meta.Name
+		if label == "" {
+			label = cur.meta.Kind
+		} else if cur.meta.Kind != "" && cur.meta.Kind != "Comp" && cur.meta.Kind != "Root" {
+			label = cur.meta.Kind + ":" + label
+		}
+		if label != "" {
+			parts = append(parts, label)
+		}
+	}
+	for l, r := 0, len(parts)-1; l < r; l, r = l+1, r-1 {
+		parts[l], parts[r] = parts[r], parts[l]
+	}
+	return strings.Join(parts, " > ")
+}
+
+func (b *BlockHead) setSelfHidden(hidden bool) {
+	if (b.flags & flagDestroyed) != 0 {
+		return
+	}
+	wasSelf := (b.flags & flagSelfHidden) != 0
+	if wasSelf == hidden {
+		return
+	}
+	if hidden {
+		b.flags |= flagSelfHidden
+	} else {
+		b.flags &^= flagSelfHidden
+	}
+	parentEff := b.parent != nil && (b.parent.flags&flagEffHidden) != 0
+	b.applyEffectiveHidden(hidden || parentEff, true)
+}
+
+func (b *BlockHead) applyEffectiveHidden(nextEff bool, toggleOwnSlot bool) {
+	if (b.flags & flagDestroyed) != 0 {
+		return
+	}
+	wasEff := (b.flags & flagEffHidden) != 0
+	if wasEff != nextEff {
+		if nextEff {
+			b.flags |= flagEffHidden
+		} else {
+			b.flags &^= flagEffHidden
+			// Becoming visible: flush deferred Watch BEFORE flipping SetVisible(true)
+			// so users never see a single frame of stale values!
+			if (b.flags&flagDirtyWhileHidden) != 0 && b.watch != nil {
+				b.flags &^= flagDirtyWhileHidden
+				b.tree.runWatchSafe(b)
+			}
+		}
+		for ch := b.firstChild; ch != nil; ch = ch.nextSibling {
+			chSelf := (ch.flags & flagSelfHidden) != 0
+			ch.applyEffectiveHidden(nextEff || chSelf, false)
+		}
+		if b.slot != nil {
+			if toggleOwnSlot {
+				b.slot.setSubtreeVisible(b.tree.host, (b.flags&flagSelfHidden) == 0)
+			} else if b.slot.isPortalRoot {
+				// Gap A: Kite-string <Portal> is physically mounted in OverlayRoot (not
+				// under an ancestor container node), so toggling ancestor effHidden must
+				// explicitly hide/show the portaled overlay root after syncing watches!
+				b.slot.setSubtreeVisible(b.tree.host, !nextEff)
+			}
+		}
+		if nextEff {
+			for _, fn := range b.onHide {
+				b.tree.rt.UntrackDo(fn)
+			}
+		} else {
+			for _, fn := range b.onShow {
+				b.tree.rt.UntrackDo(fn)
+			}
+		}
+		return
+	}
+	if toggleOwnSlot && b.slot != nil {
+		b.slot.setSubtreeVisible(b.tree.host, (b.flags&flagSelfHidden) == 0)
+	}
+}
+
+func (b *BlockHead) attachWatch(fn func(), allowSignalWrites bool) {
+	w := b.tree.rt.CreateWatch(fn, func(_ *signals.Watch) {
+		b.tree.enqueue(b)
+	}, allowSignalWrites)
+	b.watch = w
+	if (b.flags & flagEffHidden) != 0 {
+		b.flags |= flagDirtyWhileHidden
+		return
+	}
+	b.tree.runWatchSafe(b)
+}
+
+func (b *BlockHead) dump(sb *strings.Builder, prefix string, isLast, isRoot bool) {
+	connector := ""
+	childPrefix := prefix
+	if !isRoot {
+		if isLast {
+			connector = "└─ "
+			childPrefix = prefix + "   "
+		} else {
+			connector = "├─ "
+			childPrefix = prefix + "│  "
+		}
+	}
+	vis := "visible"
+	if (b.flags & flagSelfHidden) != 0 {
+		vis = "HIDDEN"
+	} else if (b.flags & flagEffHidden) != 0 {
+		vis = "inherited-hidden"
+	}
+	state := "active"
+	if (b.flags & flagEffHidden) != 0 {
+		state = "SUSPENDED"
+	}
+	label := b.meta.Name
+	if label == "" {
+		label = b.meta.Kind
+	} else if b.meta.Kind != "" && b.meta.Kind != "Comp" {
+		label = b.meta.Kind + ":" + label
+	}
+	fmt.Fprintf(sb, "%s%s[%s] (depth=%d, %s, %s, nodes=%d, dirtySuspended=%v, updates=%d)\n",
+		prefix, connector, label, b.depth, vis, state, b.ownedNodes, b.IsDirtySuspended(), b.updateCount)
+
+	var kids []*BlockHead
+	for ch := b.firstChild; ch != nil; ch = ch.nextSibling {
+		kids = append(kids, ch)
+	}
+	for i := len(kids) - 1; i >= 0; i-- {
+		kids[i].dump(sb, childPrefix, i == 0, false)
+	}
+}
+
+// DynamicBlock is the general-purpose block backing hand-written pure-Go components
+// (Option A). It embeds the exact same BlockHead as AOT-compiled .gx blocks and
+// coalesces all dynamic properties of the component into 1 single CreateWatch.
+type DynamicBlock struct {
+	BlockHead
+	nodes    [8]NodeID
+	extra    []NodeID
+	updaters []func()
+}
+
+func (d *DynamicBlock) recordNode(id NodeID) {
+	idx := d.ownedNodes
+	d.ownedNodes++
+	if idx < len(d.nodes) {
+		d.nodes[idx] = id
+	} else {
+		d.extra = append(d.extra, id)
+	}
+}
+
+func (d *DynamicBlock) AddUpdater(fn func()) {
+	if fn != nil {
+		d.updaters = append(d.updaters, fn)
+	}
+}

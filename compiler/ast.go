@@ -63,11 +63,12 @@ type ParamDecl struct {
 
 // ComponentDecl represents a complete component block in a .gx file.
 type ComponentDecl struct {
-	Receiver   string // e.g. "u" in `component (u *UserCard) UserCard(...)`
-	Name       string // e.g. "UserCard"
-	TypeParams string // optional generic declaration e.g. "[T any]"
-	TypeArgs   string // optional generic instantiation names e.g. "[T]"
-	HasState   bool   // `state` modifier -> embeds lowerCamelState from companion .go
+	Comments   []string // optional leading `//` doc comment lines
+	Receiver   string   // e.g. "u" in `component (u *UserCard) UserCard(...)`
+	Name       string   // e.g. "UserCard"
+	TypeParams string   // optional generic declaration e.g. "[T any]"
+	TypeArgs   string   // optional generic instantiation names e.g. "[T]"
+	HasState   bool     // `state` modifier -> embeds lowerCamelState from companion .go
 	Params     []ParamDecl
 	Styles     []StyleRuleDecl
 	Body       []Node
@@ -114,6 +115,7 @@ const (
 	AttrEvent                        // @Click={u.onSave()} or @TextChange={u.onInput($event)}
 	AttrRef                          // ref={&u.inputRef}
 	AttrTransition                   // @transition:fade=150ms
+	AttrRawProp                      // raw:Policy={richtext.PolicyPlainOnly()} (non-In Go struct field)
 )
 
 type AttrDecl struct {

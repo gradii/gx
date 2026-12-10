@@ -1,81 +1,22 @@
 package godot
 
 import (
-	"sync"
-
 	"github.com/gradii/gx/anim"
-	"github.com/gradii/gx/rt"
+	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/style"
 	"graphics.gd/classdb/ButtonGroup"
 	"graphics.gd/classdb/Control"
 	"graphics.gd/classdb/FoldableContainer"
+	"graphics.gd/classdb/LineEdit"
 	"graphics.gd/classdb/Node"
 	"graphics.gd/classdb/ScrollContainer"
+	"graphics.gd/classdb/TextEdit"
 	"graphics.gd/classdb/Theme"
+	"graphics.gd/classdb/Viewport"
 	"graphics.gd/variant/Float"
 	"graphics.gd/variant/Object"
-	"graphics.gd/variant/Rect2"
 	"graphics.gd/variant/Vector2"
 )
-
-const (
-	slotIndexBits = 20
-	slotIndexMask = (1 << slotIndexBits) - 1
-	slotGenMask   = (1 << (32 - slotIndexBits)) - 1
-)
-
-func packNodeID(idx uint32, gen uint16) rt.NodeID {
-	return rt.NodeID((uint32(gen)&slotGenMask)<<slotIndexBits | (idx & slotIndexMask))
-}
-
-func unpackNodeID(id rt.NodeID) (idx uint32, gen uint16) {
-	v := uint32(id)
-	return v & slotIndexMask, uint16((v >> slotIndexBits) & slotGenMask)
-}
-
-// CustomWidgetInstance wraps a custom Godot Control registered via DefineControl
-// (such as a custom _Draw sparkline, shader canvas, or 3D SubViewport preview).
-type CustomWidgetInstance struct {
-	Node         Node.Instance
-	SetCustom    func(prop rt.PropID, val any)
-	BindCustomEv func(ev rt.EventID, handler any)
-	Destroy      func()
-}
-
-// CustomWidgetFactory instantiates a CustomWidgetInstance for a registered WidgetDesc.
-type CustomWidgetFactory func() CustomWidgetInstance
-
-var (
-	customMu       sync.RWMutex
-	customRegistry = make(map[rt.WidgetID]CustomWidgetFactory)
-)
-
-// DefineControl registers a custom Godot Control factory into gx/rt's open widget
-// registry so custom widgets can be mounted seamlessly in both pure-Go and .gx views.
-func DefineControl(name string, baseTheme rt.BaseThemeKind, factory CustomWidgetFactory) rt.WidgetDesc {
-	desc := rt.RegisterWidget(name, baseTheme)
-	if factory != nil {
-		customMu.Lock()
-		customRegistry[desc.ID] = factory
-		customMu.Unlock()
-	}
-	return desc
-}
-
-type godotSlot struct {
-	gen         uint16
-	alive       bool
-	external    bool
-	titleBar    bool
-	widget      rt.WidgetDesc
-	node        Node.Instance
-	ctrl        Control.Instance
-	box         *trampolineBox
-	tree        *treeState
-	custom      CustomWidgetInstance
-	testID      string
-	cancelTween func()
-}
 
 type namedButtonGroup struct {
 	name  string
@@ -98,18 +39,19 @@ type HostOptions struct {
 	ReleaseButtonFocusOnClick bool
 }
 
-// Host implements rt.Host backed by real Godot 4.7 Nodes and Controls stored in
+var _ runtime.Host = (*Host)(nil)
+
+// Host implements runtime.Host backed by real Godot 4.7 Nodes and Controls stored in
 // a dense generational slot slice (zero Go pointer maps for Godot handles).
 type Host struct {
-	slots             []godotSlot
-	freeList          []uint32
-	liveCount         int
+	slotPool
+	rootCtrl          Control.Instance
 	themeCache        *ThemeCache
 	textures          TextureResolver
 	releaseBtnFocus   bool
 	sceneShuttingDown bool
 	buttonGroups      []namedButtonGroup
-	byTestID          map[string]rt.NodeID
+	byTestID          map[string]runtime.NodeID
 }
 
 // NewHost creates a Godot 4.7 Host with generational slot pooling and a ThemeCache.
@@ -117,18 +59,23 @@ func NewHost(opts HostOptions) *Host {
 	tc := opts.ThemeCache
 	if tc == nil {
 		tc = NewThemeCache(opts.BaseTheme, opts.InitialTokens)
+	} else if opts.BaseTheme != Theme.Nil {
+		tc.SetBaseTheme(opts.BaseTheme)
 	}
 	return &Host{
-		slots:           make([]godotSlot, 1, 128), // index 0 reserved for invalid NodeID(0)
+		slotPool:        newSlotPool(128),
 		themeCache:      tc,
 		textures:        opts.Textures,
 		releaseBtnFocus: opts.ReleaseButtonFocusOnClick,
-		byTestID:        make(map[string]rt.NodeID, 32),
+		byTestID:        make(map[string]runtime.NodeID, 32),
 	}
 }
 
 // ThemeCache returns the Host's shared ThemeCache.
 func (h *Host) ThemeCache() *ThemeCache { return h.themeCache }
+
+// Textures returns the Host's configured TextureResolver (may be nil).
+func (h *Host) Textures() TextureResolver { return h.textures }
 
 // LiveNodes returns the count of currently alive host-created Godot nodes.
 func (h *Host) LiveNodes() int { return h.liveCount }
@@ -140,8 +87,38 @@ func (h *Host) SetTokens(tokens style.Tokens) {
 	}
 }
 
+// SetBaseTheme merges or replaces the artist-authored base Godot Theme underneath
+// gx's compiled TypeVariations and token overrides without mutating base.
+func (h *Host) SetBaseTheme(base Theme.Instance) {
+	var prevTheme Theme.Instance
+	if h.themeCache != nil {
+		prevTheme = h.themeCache.Theme()
+		h.themeCache.SetBaseTheme(base)
+	} else {
+		h.themeCache = NewThemeCache(base, style.DarkTokens())
+	}
+	th := h.themeCache.Theme()
+	if th == Theme.Nil {
+		return
+	}
+	if h.rootCtrl != Control.Nil {
+		h.rootCtrl.SetTheme(th)
+	}
+	for i := 1; i < len(h.slots); i++ {
+		s := &h.slots[i]
+		if s.alive && s.external && s.ctrl != Control.Nil {
+			s.ctrl.SetTheme(th)
+			if p := s.ctrl.AsNode().GetParent(); p != Node.Nil {
+				if pc, ok := Object.As[Control.Instance](p); ok && (prevTheme == Theme.Nil || pc.Theme() == prevTheme) {
+					pc.SetTheme(th)
+				}
+			}
+		}
+	}
+}
+
 // FindByTestID resolves an alive NodeID by its testID attribute (used in Godot integration tests).
-func (h *Host) FindByTestID(testID string) (rt.NodeID, bool) {
+func (h *Host) FindByTestID(testID string) (runtime.NodeID, bool) {
 	id, ok := h.byTestID[testID]
 	if !ok || h.resolveSlot(id) == nil {
 		return 0, false
@@ -150,8 +127,8 @@ func (h *Host) FindByTestID(testID string) (rt.NodeID, bool) {
 }
 
 // ControlOf safely unwraps the underlying Godot Control.Instance from a Ref[ControlHandle]
-// or any rt.NodeHandle, verifying slot generation so unmounted refs return (Control.Nil, false).
-func ControlOf(h *Host, handle rt.NodeHandle) (Control.Instance, bool) {
+// or any runtime.NodeHandle, verifying slot generation so unmounted refs return (Control.Nil, false).
+func ControlOf(h *Host, handle runtime.NodeHandle) (Control.Instance, bool) {
 	if h == nil || handle == nil {
 		return Control.Nil, false
 	}
@@ -162,8 +139,8 @@ func ControlOf(h *Host, handle rt.NodeHandle) (Control.Instance, bool) {
 	return s.ctrl, true
 }
 
-// NodeOf safely resolves an rt.NodeID to its live Godot Node.Instance.
-func (h *Host) NodeOf(id rt.NodeID) (Node.Instance, bool) {
+// NodeOf safely resolves an runtime.NodeID to its live Godot Node.Instance.
+func (h *Host) NodeOf(id runtime.NodeID) (Node.Instance, bool) {
 	s := h.resolveSlot(id)
 	if s == nil || s.node == Node.Nil {
 		return Node.Nil, false
@@ -171,15 +148,39 @@ func (h *Host) NodeOf(id rt.NodeID) (Node.Instance, bool) {
 	return s.node, true
 }
 
-// WrapExternalParent registers an existing Godot Node/Control (such as a root
-// scene container or overlay layer) as a valid rt.NodeID mount target without
-// taking ownership of freeing it.
-func (h *Host) WrapExternalParent(parent Node.Instance) rt.NodeID {
-	ctrl, _ := Object.As[Control.Instance](parent)
-	if ctrl != Control.Nil && h.themeCache != nil && h.themeCache.Theme() != Theme.Nil {
-		ctrl.SetTheme(h.themeCache.Theme())
+// WithSuppress executes fn while suppressing outgoing Godot signal callbacks on id,
+// preventing CGo two-way feedback loops inside custom PropHandler implementations.
+func (h *Host) WithSuppress(id runtime.NodeID, fn func()) {
+	if fn == nil {
+		return
 	}
-	return h.allocSlot(godotSlot{
+	if s := h.resolveSlot(id); s != nil && s.box != nil {
+		s.box.withSuppress(fn)
+		return
+	}
+	fn()
+}
+
+// CanFireEvent reports whether id is still mounted and not currently inside WithSuppress.
+func (h *Host) CanFireEvent(id runtime.NodeID) bool {
+	s := h.resolveSlot(id)
+	return s != nil && s.box != nil && s.box.canFire()
+}
+
+// WrapExternalParent registers an existing Godot Node/Control (such as a root
+// scene container or overlay layer) as a valid runtime.NodeID mount target without
+// taking ownership of freeing it.
+func (h *Host) WrapExternalParent(parent Node.Instance) runtime.NodeID {
+	ctrl, _ := Object.As[Control.Instance](parent)
+	if ctrl != Control.Nil {
+		if h.rootCtrl == Control.Nil {
+			h.rootCtrl = ctrl
+		}
+		if h.themeCache != nil && h.themeCache.Theme() != Theme.Nil {
+			ctrl.SetTheme(h.themeCache.Theme())
+		}
+	}
+	return h.allocSlot(nodeSlot{
 		external: true,
 		node:     parent,
 		ctrl:     ctrl,
@@ -187,56 +188,28 @@ func (h *Host) WrapExternalParent(parent Node.Instance) rt.NodeID {
 	})
 }
 
-func (h *Host) allocSlot(slot godotSlot) rt.NodeID {
-	var idx uint32
-	if n := len(h.freeList); n > 0 {
-		idx = h.freeList[n-1]
-		h.freeList = h.freeList[:n-1]
-		nextGen := h.slots[idx].gen + 1
-		if nextGen == 0 {
-			nextGen = 1
+func (h *Host) getOrCreateButtonGroup(name string) ButtonGroup.Instance {
+	for i := range h.buttonGroups {
+		if h.buttonGroups[i].name == name {
+			return h.buttonGroups[i].group
 		}
-		slot.gen = nextGen
-		slot.alive = true
-		h.slots[idx] = slot
-	} else {
-		idx = uint32(len(h.slots))
-		slot.gen = 1
-		slot.alive = true
-		h.slots = append(h.slots, slot)
 	}
-	if !slot.external {
-		h.liveCount++
-	}
-	return packNodeID(idx, slot.gen)
+	bg := ButtonGroup.New()
+	h.buttonGroups = append(h.buttonGroups, namedButtonGroup{name: name, group: bg})
+	return bg
 }
 
-func (h *Host) resolveSlot(id rt.NodeID) *godotSlot {
-	if id == 0 {
-		return nil
-	}
-	idx, gen := unpackNodeID(id)
-	if int(idx) >= len(h.slots) {
-		return nil
-	}
-	s := &h.slots[idx]
-	if !s.alive || s.gen != gen {
-		return nil
-	}
-	return s
-}
+// --- runtime.Host Scene Tree & Imperative Operations ---
 
-// --- rt.Host Implementation ---
-
-func (h *Host) CreateNode(desc rt.WidgetDesc) rt.NodeID {
+func (h *Host) CreateNode(desc runtime.WidgetDesc) runtime.NodeID {
 	node, ctrl, custom := h.instantiateWidget(desc)
 	if h.releaseBtnFocus && ctrl != Control.Nil {
 		switch desc.BaseTheme {
-		case rt.BaseButton, rt.BaseCheckBox, rt.BaseCheckButton:
+		case runtime.BaseButton, runtime.BaseCheckBox, runtime.BaseCheckButton:
 			ctrl.SetFocusMode(Control.FocusNone)
 		}
 	}
-	return h.allocSlot(godotSlot{
+	return h.allocSlot(nodeSlot{
 		widget: desc,
 		node:   node,
 		ctrl:   ctrl,
@@ -245,13 +218,13 @@ func (h *Host) CreateNode(desc rt.WidgetDesc) rt.NodeID {
 	})
 }
 
-func (h *Host) AddChild(parent, child rt.NodeID, subSlot rt.SubSlotID, index int) {
+func (h *Host) AddChild(parent, child runtime.NodeID, subSlot runtime.SubSlotID, index int) {
 	ps := h.resolveSlot(parent)
 	cs := h.resolveSlot(child)
 	if ps == nil || cs == nil || ps.node == Node.Nil || cs.node == Node.Nil {
 		return
 	}
-	if subSlot == rt.SubSlotHeader {
+	if subSlot == runtime.SubSlotHeader {
 		if fc, ok := Object.As[FoldableContainer.Instance](ps.node); ok && cs.ctrl != Control.Nil {
 			cs.titleBar = true
 			fc.AddTitleBarControl(cs.ctrl)
@@ -265,8 +238,8 @@ func (h *Host) AddChild(parent, child rt.NodeID, subSlot rt.SubSlotID, index int
 	}
 }
 
-func (h *Host) MoveChild(parent, child rt.NodeID, subSlot rt.SubSlotID, toIndex int) {
-	if subSlot == rt.SubSlotHeader {
+func (h *Host) MoveChild(parent, child runtime.NodeID, subSlot runtime.SubSlotID, toIndex int) {
+	if subSlot == runtime.SubSlotHeader {
 		return
 	}
 	ps := h.resolveSlot(parent)
@@ -277,7 +250,8 @@ func (h *Host) MoveChild(parent, child rt.NodeID, subSlot rt.SubSlotID, toIndex 
 	ps.node.MoveChild(cs.node, toIndex)
 }
 
-func (h *Host) Reparent(child, newParent rt.NodeID, subSlot rt.SubSlotID, toIndex int) {
+func (h *Host) Reparent(child, newParent runtime.NodeID, subSlot runtime.SubSlotID, toIndex int) {
+	_ = subSlot
 	cs := h.resolveSlot(child)
 	np := h.resolveSlot(newParent)
 	if cs == nil || np == nil || cs.node == Node.Nil || np.node == Node.Nil {
@@ -290,7 +264,7 @@ func (h *Host) Reparent(child, newParent rt.NodeID, subSlot rt.SubSlotID, toInde
 	}
 }
 
-func (h *Host) RemoveAndFree(parent, child rt.NodeID, subSlot rt.SubSlotID) {
+func (h *Host) RemoveAndFree(parent, child runtime.NodeID, subSlot runtime.SubSlotID) {
 	_ = subSlot
 	cs := h.resolveSlot(child)
 	if cs == nil {
@@ -310,9 +284,10 @@ func (h *Host) RemoveAndFree(parent, child rt.NodeID, subSlot rt.SubSlotID) {
 	if cs.testID != "" && h.byTestID[cs.testID] == child {
 		delete(h.byTestID, cs.testID)
 	}
+	if cs.ctrl != Control.Nil && cs.ctrl == h.rootCtrl {
+		h.rootCtrl = Control.Nil
+	}
 
-	// Recursively clear any descendant slots tracked in h.slots? Note: gx/rt Slot.removeSubtreeImmediate
-	// always frees descendant Slots bottom-up before freeing parent, so cs has zero live gx children left.
 	if !h.sceneShuttingDown {
 		if ps := h.resolveSlot(parent); ps != nil && ps.node != Node.Nil && cs.node != Node.Nil {
 			if cs.titleBar {
@@ -328,163 +303,16 @@ func (h *Host) RemoveAndFree(parent, child rt.NodeID, subSlot rt.SubSlotID) {
 		}
 	}
 
-	idx, _ := unpackNodeID(child)
-	wasExternal := cs.external
-	gen := cs.gen
-	h.slots[idx] = godotSlot{gen: gen}
-	h.freeList = append(h.freeList, idx)
-	if !wasExternal {
-		h.liveCount--
-	}
+	h.releaseSlot(child)
 }
 
-func (h *Host) SetVisible(id rt.NodeID, visible bool) {
+func (h *Host) SetVisible(id runtime.NodeID, visible bool) {
 	if s := h.resolveSlot(id); s != nil && s.ctrl != Control.Nil {
 		s.ctrl.AsCanvasItem().SetVisible(visible)
 	}
 }
 
-func (h *Host) SetClasses(id rt.NodeID, base rt.BaseThemeKind, classes []*style.Class) {
-	s := h.resolveSlot(id)
-	if s == nil || s.ctrl == Control.Nil || h.themeCache == nil {
-		return
-	}
-	varName, baseVis := h.themeCache.ResolveVariation(base, classes)
-	s.ctrl.SetThemeTypeVariation(varName)
-	if (baseVis.Mask & style.VisHasGap) != 0 {
-		applySeparationOverride(s.node, s.ctrl, baseVis.Gap)
-	}
-}
-
-func (h *Host) SetTestID(id rt.NodeID, testID string) {
-	s := h.resolveSlot(id)
-	if s == nil {
-		return
-	}
-	if s.testID != "" && h.byTestID[s.testID] == id {
-		delete(h.byTestID, s.testID)
-	}
-	s.testID = testID
-	if testID != "" {
-		h.byTestID[testID] = id
-		if s.node != Node.Nil {
-			s.node.SetName(testID)
-		}
-	}
-}
-
-func (h *Host) SetLayout(id rt.NodeID, spec style.LayoutSpec) {
-	s := h.resolveSlot(id)
-	if s == nil || s.ctrl == Control.Nil {
-		return
-	}
-	c := s.ctrl
-	m := spec.Mask
-	if (m & style.LayoutHasMinSize) != 0 {
-		cur := c.CustomMinimumSize()
-		if (m & style.LayoutHasMinWidth) != 0 {
-			cur.X = Float.X(spec.MinSize.X)
-		}
-		if (m & style.LayoutHasMinHeight) != 0 {
-			cur.Y = Float.X(spec.MinSize.Y)
-		}
-		c.SetCustomMinimumSize(cur)
-	}
-	if (m & style.LayoutHasSizeFlagsH) != 0 {
-		c.SetSizeFlagsHorizontal(Control.SizeFlags(spec.SizeFlagsH))
-	}
-	if (m & style.LayoutHasSizeFlagsV) != 0 {
-		c.SetSizeFlagsVertical(Control.SizeFlags(spec.SizeFlagsV))
-	}
-	if (m & style.LayoutHasStretchRatio) != 0 {
-		c.SetSizeFlagsStretchRatio(Float.X(spec.StretchRatio))
-	}
-	if (m&style.LayoutHasPreset) != 0 && spec.Preset != style.PresetNone {
-		c.SetAnchorsAndOffsetsPreset(toGDPreset(spec.Preset))
-	}
-	if (m & style.LayoutHasAnchors) != 0 {
-		c.SetAnchor(Rect2.SideLeft, Float.X(spec.Anchors.Left))
-		c.SetAnchor(Rect2.SideTop, Float.X(spec.Anchors.Top))
-		c.SetAnchor(Rect2.SideRight, Float.X(spec.Anchors.Right))
-		c.SetAnchor(Rect2.SideBottom, Float.X(spec.Anchors.Bottom))
-	}
-	if (m & style.LayoutHasOffsets) != 0 {
-		c.SetOffsetLeft(Float.X(spec.Offsets.Left))
-		c.SetOffsetTop(Float.X(spec.Offsets.Top))
-		c.SetOffsetRight(Float.X(spec.Offsets.Right))
-		c.SetOffsetBottom(Float.X(spec.Offsets.Bottom))
-	}
-	if (m & style.LayoutHasZIndex) != 0 {
-		z := int(spec.ZIndex)
-		if z < -4096 {
-			z = -4096
-		} else if z > 4096 {
-			z = 4096
-		}
-		ci := c.AsCanvasItem()
-		ci.SetZAsRelative(false)
-		ci.SetZIndex(z)
-	}
-	if (m & style.LayoutHasClip) != 0 {
-		c.SetClipContents(spec.ClipContents)
-	}
-	if (m & style.LayoutHasRotation) != 0 {
-		c.SetRotation(Float.X(spec.RotationRad))
-	}
-	if (m & style.LayoutHasScale) != 0 {
-		c.SetScale(Vector2.XY{X: Float.X(spec.Scale.X), Y: Float.X(spec.Scale.Y)})
-	}
-	if (m & style.LayoutHasPivot) != 0 {
-		c.SetPivotOffset(Vector2.XY{X: Float.X(spec.Pivot.X), Y: Float.X(spec.Pivot.Y)})
-	}
-	if (m & style.LayoutHasMouseFilter) != 0 {
-		c.SetMouseFilter(Control.MouseFilter(spec.MouseFilter))
-	}
-	if (m & style.LayoutHasFocusMode) != 0 {
-		c.SetFocusMode(Control.FocusMode(spec.FocusMode))
-	}
-}
-
-func toGDPreset(p style.AnchorPreset) Control.LayoutPreset {
-	switch p {
-	case style.PresetTopLeft:
-		return Control.PresetTopLeft
-	case style.PresetTopRight:
-		return Control.PresetTopRight
-	case style.PresetBottomLeft:
-		return Control.PresetBottomLeft
-	case style.PresetBottomRight:
-		return Control.PresetBottomRight
-	case style.PresetCenterLeft:
-		return Control.PresetCenterLeft
-	case style.PresetCenterTop:
-		return Control.PresetCenterTop
-	case style.PresetCenterRight:
-		return Control.PresetCenterRight
-	case style.PresetCenterBottom:
-		return Control.PresetCenterBottom
-	case style.PresetCenter:
-		return Control.PresetCenter
-	case style.PresetLeftWide:
-		return Control.PresetLeftWide
-	case style.PresetTopWide:
-		return Control.PresetTopWide
-	case style.PresetRightWide:
-		return Control.PresetRightWide
-	case style.PresetBottomWide:
-		return Control.PresetBottomWide
-	case style.PresetVCenterWide:
-		return Control.PresetVcenterWide
-	case style.PresetHCenterWide:
-		return Control.PresetHcenterWide
-	case style.PresetFullRect:
-		return Control.PresetFullRect
-	default:
-		return Control.PresetTopLeft
-	}
-}
-
-func (h *Host) Focus(id rt.NodeID) {
+func (h *Host) Focus(id runtime.NodeID) {
 	if s := h.resolveSlot(id); s != nil && s.ctrl != Control.Nil {
 		if s.ctrl.FocusMode() == Control.FocusNone {
 			s.ctrl.SetFocusMode(Control.FocusAll)
@@ -493,20 +321,20 @@ func (h *Host) Focus(id rt.NodeID) {
 	}
 }
 
-func (h *Host) ReleaseFocus(id rt.NodeID) {
+func (h *Host) ReleaseFocus(id runtime.NodeID) {
 	if s := h.resolveSlot(id); s != nil && s.ctrl != Control.Nil {
 		s.ctrl.ReleaseFocus()
 	}
 }
 
-func (h *Host) HasFocus(id rt.NodeID) bool {
+func (h *Host) HasFocus(id runtime.NodeID) bool {
 	if s := h.resolveSlot(id); s != nil && s.ctrl != Control.Nil {
 		return s.ctrl.HasFocus()
 	}
 	return false
 }
 
-func (h *Host) ScrollTo(id rt.NodeID, x, y int) {
+func (h *Host) ScrollTo(id runtime.NodeID, x, y int) {
 	s := h.resolveSlot(id)
 	if s == nil {
 		return
@@ -521,7 +349,7 @@ func (h *Host) ScrollTo(id rt.NodeID, x, y int) {
 	}
 }
 
-func (h *Host) ScrollOffset(id rt.NodeID) (int, int) {
+func (h *Host) ScrollOffset(id runtime.NodeID) (int, int) {
 	s := h.resolveSlot(id)
 	if s == nil {
 		return 0, 0
@@ -532,21 +360,85 @@ func (h *Host) ScrollOffset(id rt.NodeID) (int, int) {
 	return 0, 0
 }
 
-func (h *Host) GlobalRect(id rt.NodeID) style.Rect {
+func (h *Host) GlobalRect(id runtime.NodeID) style.Rect {
 	if s := h.resolveSlot(id); s != nil && s.ctrl != Control.Nil {
 		return fromGDRect(s.ctrl.GetGlobalRect())
 	}
 	return style.Rect{}
 }
 
-func (h *Host) CombinedMinSize(id rt.NodeID) style.Vec2 {
+func (h *Host) CombinedMinSize(id runtime.NodeID) style.Vec2 {
 	if s := h.resolveSlot(id); s != nil && s.ctrl != Control.Nil {
 		return fromGDVec2(s.ctrl.GetCombinedMinimumSize())
 	}
 	return style.Vec2{}
 }
 
-func (h *Host) StartTransition(id rt.NodeID, dir anim.Direction, spec anim.TransitionSpec, onDone func()) func() {
+// FocusedID returns the runtime.NodeID of the currently focused Godot Control
+// (if managed by this Host), enabling automatic modal RestoreFocus capture.
+func (h *Host) FocusedID() runtime.NodeID {
+	ctrl := h.rootCtrl
+	if ctrl == Control.Nil || !ctrl.AsNode().IsInsideTree() {
+		ctrl = h.firstInTreeControl()
+	}
+	if ctrl == Control.Nil {
+		return 0
+	}
+	vp := Viewport.Get(ctrl.AsNode())
+	if vp == Viewport.Nil {
+		return 0
+	}
+	foc := vp.GuiGetFocusOwner()
+	if foc == Control.Nil {
+		return 0
+	}
+	for i := 1; i < len(h.slots); i++ {
+		s := &h.slots[i]
+		if s.alive && s.ctrl == foc {
+			return packNodeID(uint32(i), s.gen)
+		}
+	}
+	return 0
+}
+
+// ViewportRect queries the active viewport's visible rectangle via GetViewportRect(),
+// falling back cleanly to the root control's bounding size or project viewport dimensions.
+func (h *Host) ViewportRect() style.Rect {
+	ctrl := Control.Nil
+	if h.rootCtrl != Control.Nil && h.rootCtrl.AsNode().IsInsideTree() {
+		ctrl = h.rootCtrl
+	} else {
+		ctrl = h.firstInTreeControl()
+	}
+	return resolveViewportRect(ctrl, h.rootCtrl)
+}
+
+// SetGlobalPosition positions a mounted Control in global viewport coordinates
+// (used by headless.BindPopupAnchor for zero-flicker 4-edge auto-flip overlays).
+func (h *Host) SetGlobalPosition(id runtime.NodeID, pos style.Vec2) {
+	if s := h.resolveSlot(id); s != nil && s.ctrl != Control.Nil {
+		s.ctrl.SetGlobalPosition(Vector2.XY{
+			X: Float.X(pos.X),
+			Y: Float.X(pos.Y),
+		})
+	}
+}
+
+func (h *Host) HasIMEComposition(id runtime.NodeID) bool {
+	s := h.resolveSlot(id)
+	if s == nil {
+		return false
+	}
+	if le, ok := Object.As[LineEdit.Instance](s.node); ok {
+		return le.HasImeText()
+	}
+	if te, ok := Object.As[TextEdit.Instance](s.node); ok {
+		return te.HasImeText()
+	}
+	return false
+}
+
+func (h *Host) StartTransition(id runtime.NodeID, dir anim.Direction, spec anim.TransitionSpec, onDone func()) func() {
 	s := h.resolveSlot(id)
 	if s == nil || s.ctrl == Control.Nil {
 		if onDone != nil {

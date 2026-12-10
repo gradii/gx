@@ -1,0 +1,35 @@
+package tkit
+
+import "github.com/gradii/gx/headless"
+
+component (u *TPopover) TPopover(
+	model Open: bool = false,
+	in Placement: headless.Placement,
+	in Gap: float32,
+	slot Trigger,
+	slot Content,
+) state {
+	<style>
+		.pop { padding: 10; radius: 8; bg: $surface.elevated; border: 1 $border.default; }
+	</style>
+
+	<VBox ref={&u.rootRef} gap=0>
+		<HBox ref={&u.triggerRef}>
+			<slot name="Trigger" />
+		</HBox>
+		@if u.Open.Get() {
+			<Portal layer="popover" @transition:fade=120ms>
+				<Panel ref={&u.popupRef} class="pop" testID="tpopover-card">
+					<slot name="Content" />
+					<popupAnchor
+						raw:Popup={&u.popupRef}
+						raw:Trigger={u.anchorTrigger()}
+						raw:Cfg={u.anchorCfg()}
+						raw:OnMount={u.onPopupMount}
+						raw:OnUnmount={u.clearOverlay}
+					/>
+				</Panel>
+			</Portal>
+		}
+	</VBox>
+}

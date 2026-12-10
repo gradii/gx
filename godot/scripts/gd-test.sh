@@ -1,26 +1,63 @@
 #!/bin/sh
-# Headless Godot 4.7 test runner for gx/godot.
+# Cross-platform headless Godot 4.7 test runner for gx/godot.
 #
 # IMPORTANT: Do NOT pass Go package paths (like `../..` or `./app`) or `-v` to
 # `gd test` directly, because `gd test` forwards raw CLI args to the `godot`
 # binary before `--headless` (causing Godot to treat package paths as scene
-# files and open error windows!). Instead, compile the c-shared test dylib directly
-# with `go test -c -buildmode=c-shared` and invoke `godot --headless --path ./graphics`,
-# then restore the gallery c-shared dylib cleanly via `go build -buildmode=c-shared`.
+# files and open error windows!). Instead, compile the c-shared test library
+# directly via `CGO_ENABLED=1 go test -c -buildmode=c-shared` and invoke
+# `"$GODOT_BIN" --headless -test.v` inside `graphics/`, restoring the gallery
+# c-shared library cleanly on exit.
 set -eu
 
 gallery_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../examples/gallery" && pwd)
 cd "$gallery_dir"
 
-GODOT_BIN=${GODOT_BIN:-/Applications/Godot.app/Contents/MacOS/godot}
-DYLIB="$gallery_dir/graphics/darwin_universal.dylib"
-ARCH_DYLIB="$gallery_dir/graphics/darwin_$(go env GOARCH).dylib"
+if [ -z "${GODOT_BIN:-}" ]; then
+    if command -v godot >/dev/null 2>&1; then
+        GODOT_BIN=$(command -v godot)
+    elif command -v godot4 >/dev/null 2>&1; then
+        GODOT_BIN=$(command -v godot4)
+    elif [ -x "/Applications/Godot.app/Contents/MacOS/godot" ]; then
+        GODOT_BIN="/Applications/Godot.app/Contents/MacOS/godot"
+    else
+        printf 'error: Godot 4.7 binary not found (set GODOT_BIN or add godot/godot4 to PATH)\n' >&2
+        exit 1
+    fi
+fi
+
+GOARCH=$(go env GOARCH)
+OS_NAME=$(uname -s)
+UNIVERSAL_LIB=""
+
+case "$OS_NAME" in
+    Darwin)
+        ARCH_LIB="$gallery_dir/graphics/darwin_${GOARCH}.dylib"
+        UNIVERSAL_LIB="$gallery_dir/graphics/darwin_universal.dylib"
+        ;;
+    Linux)
+        ARCH_LIB="$gallery_dir/graphics/linux_${GOARCH}.so"
+        ;;
+    MINGW*|MSYS*|CYGWIN*)
+        ARCH_LIB="$gallery_dir/graphics/windows_${GOARCH}.dll"
+        ;;
+    *)
+        printf 'error: unsupported host OS %s\n' "$OS_NAME" >&2
+        exit 1
+        ;;
+esac
+
+sync_universal() {
+    if [ -n "$UNIVERSAL_LIB" ]; then
+        cp -f "$ARCH_LIB" "$UNIVERSAL_LIB"
+    fi
+}
 
 restore_gallery() {
     test_status=$?
     trap - EXIT HUP INT TERM
-    CGO_ENABLED=1 go build -buildmode=c-shared -o "$ARCH_DYLIB" .
-    cp -f "$ARCH_DYLIB" "$DYLIB"
+    CGO_ENABLED=1 go build -buildmode=c-shared -o "$ARCH_LIB" .
+    sync_universal
     exit "$test_status"
 }
 trap restore_gallery EXIT
@@ -31,8 +68,8 @@ trap 'exit 143' TERM
 run_pkg_headless() {
     pkg="$1"
     printf '=== gd-headless-test: %s ===\n' "$pkg"
-    CGO_ENABLED=1 go test -c -buildmode=c-shared -o "$ARCH_DYLIB" "$pkg"
-    cp -f "$ARCH_DYLIB" "$DYLIB"
+    CGO_ENABLED=1 go test -c -buildmode=c-shared -o "$ARCH_LIB" "$pkg"
+    sync_universal
     (cd "$gallery_dir/graphics" && "$GODOT_BIN" --headless -test.v)
 }
 

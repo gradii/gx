@@ -1,0 +1,124 @@
+package godot
+
+import (
+	"github.com/gradii/gx/runtime"
+	"graphics.gd/classdb/Control"
+	"graphics.gd/classdb/Node"
+)
+
+const (
+	slotIndexBits = 20
+	slotIndexMask = (1 << slotIndexBits) - 1
+	slotGenMask   = (1 << (32 - slotIndexBits)) - 1
+)
+
+func packNodeID(idx uint32, gen uint16) runtime.NodeID {
+	return runtime.NodeID((uint32(gen)&slotGenMask)<<slotIndexBits | (idx & slotIndexMask))
+}
+
+func unpackNodeID(id runtime.NodeID) (idx uint32, gen uint16) {
+	v := uint32(id)
+	return v & slotIndexMask, uint16((v >> slotIndexBits) & slotGenMask)
+}
+
+// nodeSlot stores a live or pooled Godot scene node entry inside Host's dense
+// generational table so zero Go pointers ever cross into Godot C++ metadata.
+type nodeSlot struct {
+	gen         uint16
+	alive       bool
+	external    bool
+	titleBar    bool
+	widget      runtime.WidgetDesc
+	node        Node.Instance
+	ctrl        Control.Instance
+	box         *trampolineBox
+	tree        *treeState
+	custom      CustomWidgetInstance
+	testID      string
+	cancelTween func()
+}
+
+// slotPool manages O(1) generational runtime.NodeID allocation, validation, and free-list reuse.
+type slotPool struct {
+	slots     []nodeSlot
+	freeList  []uint32
+	liveCount int
+}
+
+func newSlotPool(initialCap int) slotPool {
+	if initialCap < 2 {
+		initialCap = 128
+	}
+	return slotPool{
+		slots: make([]nodeSlot, 1, initialCap), // index 0 reserved for invalid NodeID(0)
+	}
+}
+
+func (p *slotPool) allocSlot(slot nodeSlot) runtime.NodeID {
+	var idx uint32
+	if n := len(p.freeList); n > 0 {
+		idx = p.freeList[n-1]
+		p.freeList = p.freeList[:n-1]
+		nextGen := p.slots[idx].gen + 1
+		if nextGen == 0 {
+			nextGen = 1
+		}
+		slot.gen = nextGen
+		slot.alive = true
+		p.slots[idx] = slot
+	} else {
+		idx = uint32(len(p.slots))
+		slot.gen = 1
+		slot.alive = true
+		p.slots = append(p.slots, slot)
+	}
+	if !slot.external {
+		p.liveCount++
+	}
+	return packNodeID(idx, slot.gen)
+}
+
+func (p *slotPool) resolveSlot(id runtime.NodeID) *nodeSlot {
+	if id == 0 {
+		return nil
+	}
+	idx, gen := unpackNodeID(id)
+	if int(idx) >= len(p.slots) {
+		return nil
+	}
+	s := &p.slots[idx]
+	if !s.alive || s.gen != gen {
+		return nil
+	}
+	return s
+}
+
+func (p *slotPool) releaseSlot(id runtime.NodeID) {
+	if id == 0 {
+		return
+	}
+	idx, gen := unpackNodeID(id)
+	if int(idx) >= len(p.slots) {
+		return
+	}
+	s := &p.slots[idx]
+	if !s.alive || s.gen != gen {
+		return
+	}
+	wasExternal := s.external
+	p.slots[idx] = nodeSlot{gen: gen}
+	p.freeList = append(p.freeList, idx)
+	if !wasExternal {
+		p.liveCount--
+	}
+}
+
+func (p *slotPool) firstInTreeControl() Control.Instance {
+	for i := 1; i < len(p.slots); i++ {
+		s := &p.slots[i]
+		if s.alive && s.ctrl != Control.Nil && s.ctrl.AsNode().IsInsideTree() {
+			return s.ctrl
+		}
+	}
+	return Control.Nil
+}

@@ -1,0 +1,52 @@
+package tkit
+
+component (u *TInput) TInput(
+	model Value: string = "",
+	in Placeholder: string = "",
+	in Error: string = "",
+	in Disabled: bool = false,
+	in Secret: bool = false,
+	in Clearable: bool = false,
+	in MaxLength: int = 0,
+	out Submit(text string),
+) {
+	<style>
+		.field {
+			padding: 6 10;
+			radius: 6;
+			bg: $surface.input;
+			color: $text.primary;
+			border: 1 $border.default;
+			&:focus { border-color: $border.focus; }
+		}
+		.invalid {
+			border: 1 $danger;
+			&:focus { border-color: $danger; }
+		}
+		.errText { font-size: 12; color: $danger; }
+		.clearBtn { padding: 4 8; radius: 4; bg: $surface.elevated; color: $text.secondary; }
+	</style>
+
+	<VBox gap=4 expand="h">
+		<HBox gap=4 expand="h">
+			<LineEdit
+				ref={trackFocus(m, u.Disabled)}
+				class="field"
+				class:invalid={u.Error.Get() != ""}
+				model:Text={u.Value}
+				placeholder={u.Placeholder.Get()}
+				editable={!u.Disabled.Get()}
+				secret={u.Secret.Get()}
+				maxLength={u.MaxLength.Get()}
+				expand="h"
+				@Submit={u.Submit.Emit(nil, $event)}
+			/>
+			@if u.Clearable.Get() && u.Value.Get() != "" && !u.Disabled.Get() {
+				<Button ref={trackFocus(m, falseIn())} class="clearBtn" label="×" @Click={u.Value.Set(nil, "")} />
+			}
+		</HBox>
+		@if u.Error.Get() != "" {
+			<Label class="errText" text={u.Error.Get()} />
+		}
+	</VBox>
+}

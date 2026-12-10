@@ -7,7 +7,7 @@ import (
 	"fmt"
 
 	"github.com/gradii/gx/richtext"
-	"github.com/gradii/gx/rt"
+	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
 	"github.com/gradii/gx/tkit"
@@ -16,7 +16,7 @@ import (
 )
 
 // ThemeControllerToken exposes the writable root Theme signal to gallery controls via DI.
-var ThemeControllerToken = rt.NewToken[*signals.Signal[style.Tokens]]("gallery.ThemeController")
+var ThemeControllerToken = runtime.NewToken[*signals.Signal[style.Tokens]]("gallery.ThemeController")
 
 type VirtualLogRow struct {
 	Index     int
@@ -52,21 +52,21 @@ type galleryViewState struct {
 	trustedDoc     richtext.Doc
 }
 
-func (g *GalleryView) Init(c *rt.Ctx) {
+func (g *GalleryView) Init(c *runtime.Ctx) {
 	g.themeCtrl, _ = ThemeControllerToken.TryInject(c)
 	g.toasts = tkit.ToastToken.Inject(c)
 
-	g.activeTab = rt.Signal(c, "controls")
-	g.projectName = rt.Signal(c, "Asteroid Alpha")
-	g.autoSave = rt.Signal(c, true)
-	g.telemetry = rt.Signal(c, true)
-	g.volume = rt.Signal(c, 75.0)
-	g.selectedBackend = rt.Signal(c, "godot47")
-	g.menuOpen = rt.Signal(c, false)
-	g.popoverOpen = rt.Signal(c, false)
-	g.modalOpen = rt.Signal(c, false)
-	g.accArchOpen = rt.Signal(c, true)
-	g.accStatsOpen = rt.Signal(c, true)
+	g.activeTab = runtime.Signal(c, "controls")
+	g.projectName = runtime.Signal(c, "Asteroid Alpha")
+	g.autoSave = runtime.Signal(c, true)
+	g.telemetry = runtime.Signal(c, true)
+	g.volume = runtime.Signal(c, 75.0)
+	g.selectedBackend = runtime.Signal(c, "godot47")
+	g.menuOpen = runtime.Signal(c, false)
+	g.popoverOpen = runtime.Signal(c, false)
+	g.modalOpen = runtime.Signal(c, false)
+	g.accArchOpen = runtime.Signal(c, true)
+	g.accStatsOpen = runtime.Signal(c, true)
 
 	g.backendOptions = []tkit.SelectOption{
 		{Value: "godot47", Label: "Godot 4.7 + graphics.gd"},
@@ -79,17 +79,17 @@ func (g *GalleryView) Init(c *rt.Ctx) {
 		{Separator: true},
 		{ID: "reset", Label: "Reset Form Defaults"},
 	}
-	g.treeSpec = rt.Signal(c, schema.TreeSpec{
+	g.treeSpec = runtime.Signal(c, schema.TreeSpec{
 		Columns:             []schema.TreeColumn{{Title: "Package", Expand: true}, {Title: "CGO", MinWidth: 80}},
 		HideRoot:            true,
 		ColumnTitlesVisible: true,
-		SelectedKey:         "rt",
+		SelectedKey:         "runtime",
 		Rows: []schema.TreeRow{
 			{
 				Key:   "core",
 				Cells: []string{"github.com/gradii/gx", "0 (Pure Go)"},
 				Children: []schema.TreeRow{
-					{Key: "rt", Cells: []string{"gx/rt (Block + Depth Queue + DI)", "0"}, Selectable: true},
+					{Key: "runtime", Cells: []string{"gx/runtime (Block + Depth Queue + DI)", "0"}, Selectable: true},
 					{Key: "compiler", Cells: []string{"gx/compiler (.gx AOT Codegen)", "0"}, Selectable: true},
 					{Key: "tkit", Cells: []string{"gx/tkit (16 Core T* Components)", "0"}, Selectable: true},
 				},
@@ -186,9 +186,9 @@ func (g *GalleryView) onTreeSelect(key string) {
 
 // BuildGalleryRoot constructs the full GalleryView wired with its 100,000-row
 // TVirtualList, sortable TTable, and interactive TErrorBoundary crash demo.
-func BuildGalleryRoot(srt *signals.Runtime) rt.View {
+func BuildGalleryRoot(srt *signals.Runtime) runtime.View {
 	const totalVirtual = 100_000
-	subsystems := [4]string{"rt.Flush", "headless.HeightTree", "godot.ThemeCache", "compiler.AOT"}
+	subsystems := [4]string{"runtime.Flush", "headless.HeightTree", "godot.ThemeCache", "compiler.AOT"}
 	vData := make([]VirtualLogRow, totalVirtual)
 	for i := 0; i < totalVirtual; i++ {
 		vData[i] = VirtualLogRow{
@@ -197,29 +197,29 @@ func BuildGalleryRoot(srt *signals.Runtime) rt.View {
 			LatencyUs: 12 + (i*7)%85,
 		}
 	}
-	vRowsSig := srt.NewSignal(vData, signals.SignalOptions[[]VirtualLogRow]{Equal: rt.AlwaysUpdate[[]VirtualLogRow]})
+	vRowsSig := srt.NewSignal(vData, signals.SignalOptions[[]VirtualLogRow]{Equal: runtime.AlwaysUpdate[[]VirtualLogRow]})
 
 	tRowsSig := srt.NewSignal([]ServiceMetricRow{
 		{Name: "Block Reconciler", Status: "Active", CPU: 0.06, Nodes: 42},
 		{Name: "Virtual Viewport", Status: "Pooled", CPU: 0.14, Nodes: 24},
 		{Name: "Inactive Tab #2", Status: "Suspended", CPU: 0.00, Nodes: 18},
 		{Name: "Theme Cache", Status: "Cached", CPU: 0.01, Nodes: 14},
-	}, signals.SignalOptions[[]ServiceMetricRow]{Equal: rt.AlwaysUpdate[[]ServiceMetricRow]})
+	}, signals.SignalOptions[[]ServiceMetricRow]{Equal: runtime.AlwaysUpdate[[]ServiceMetricRow]})
 
 	crashArmed := srt.NewSignal(false)
 
 	virtualDemo := tkit.TVirtualList[VirtualLogRow]{
-		Items:          rt.S[[]VirtualLogRow](vRowsSig),
+		Items:          runtime.S[[]VirtualLogRow](vRowsSig),
 		RowHeight:      28,
 		ViewportHeight: 320,
 		Overscan:       4,
-		Row: func(rc tkit.VirtualRowCtx[VirtualLogRow]) rt.View {
+		Row: func(rc tkit.VirtualRowCtx[VirtualLogRow]) runtime.View {
 			return ui.HBox(
-				ui.Label().BindText(rt.Fn(func() string {
+				ui.Label().BindText(runtime.Fn(func() string {
 					r := rc.Item.Get()
 					return fmt.Sprintf("#%05d  %-20s", r.Index, r.Subsystem)
 				})).ExpandH(),
-				ui.Label().BindText(rt.Fn(func() string {
+				ui.Label().BindText(runtime.Fn(func() string {
 					return fmt.Sprintf("%d µs", rc.Item.Get().LatencyUs)
 				})),
 			).Gap(8)
@@ -227,7 +227,7 @@ func BuildGalleryRoot(srt *signals.Runtime) rt.View {
 	}
 
 	tableDemo := tkit.TTable[ServiceMetricRow]{
-		Rows:           rt.S[[]ServiceMetricRow](tRowsSig),
+		Rows:           runtime.S[[]ServiceMetricRow](tRowsSig),
 		RowHeight:      30,
 		ViewportHeight: 240,
 		Columns: []tkit.TableColumn[ServiceMetricRow]{
@@ -236,16 +236,16 @@ func BuildGalleryRoot(srt *signals.Runtime) rt.View {
 				Title:   "Subsystem",
 				Width:   160,
 				Compare: func(a, b ServiceMetricRow) int { return cmp.Compare(a.Name, b.Name) },
-				Cell: func(it rt.In[ServiceMetricRow]) rt.View {
-					return ui.Label().BindText(rt.Map(it, func(r ServiceMetricRow) string { return r.Name }))
+				Cell: func(it runtime.In[ServiceMetricRow]) runtime.View {
+					return ui.Label().BindText(runtime.Map(it, func(r ServiceMetricRow) string { return r.Name }))
 				},
 			},
 			{
 				ID:    "status",
 				Title: "State",
 				Width: 100,
-				Cell: func(it rt.In[ServiceMetricRow]) rt.View {
-					return ui.Label().BindText(rt.Map(it, func(r ServiceMetricRow) string { return r.Status }))
+				Cell: func(it runtime.In[ServiceMetricRow]) runtime.View {
+					return ui.Label().BindText(runtime.Map(it, func(r ServiceMetricRow) string { return r.Status }))
 				},
 			},
 			{
@@ -253,8 +253,8 @@ func BuildGalleryRoot(srt *signals.Runtime) rt.View {
 				Title:   "Frame ms",
 				Width:   100,
 				Compare: func(a, b ServiceMetricRow) int { return cmp.Compare(a.CPU, b.CPU) },
-				Cell: func(it rt.In[ServiceMetricRow]) rt.View {
-					return ui.Label().BindText(rt.Map(it, func(r ServiceMetricRow) string { return fmt.Sprintf("%.2f ms", r.CPU) }))
+				Cell: func(it runtime.In[ServiceMetricRow]) runtime.View {
+					return ui.Label().BindText(runtime.Map(it, func(r ServiceMetricRow) string { return fmt.Sprintf("%.2f ms", r.CPU) }))
 				},
 			},
 		},
@@ -263,30 +263,30 @@ func BuildGalleryRoot(srt *signals.Runtime) rt.View {
 	crashDemo := ui.VBox(
 		ui.Label("Triggering a panic inside TErrorBoundary isolates and replaces ONLY this widget:"),
 		tkit.TButton{
-			Label:   rt.V("Trigger Child Watch Panic"),
-			Variant: rt.V(tkit.VariantDanger),
+			Label:   runtime.V("Trigger Child Watch Panic"),
+			Variant: runtime.V(tkit.VariantDanger),
 			Click:   func() { crashArmed.Set(true) },
-			Mods:    rt.Mods{TestID: "btn-trigger-crash"},
+			Mods:    runtime.Mods{TestID: "btn-trigger-crash"},
 		},
 		tkit.TErrorBoundary{
-			Fallback: func(err any, reset func()) rt.View {
+			Fallback: func(err any, reset func()) runtime.View {
 				return tkit.TCard{
-					Title: rt.V("Recovered Fault"),
+					Title: runtime.V("Recovered Fault"),
 					Children: ui.VBox(
 						ui.Label(fmt.Sprintf("Caught panic: %v", err)),
 						tkit.TButton{
-							Label:   rt.V("Reset & Remount Subtree"),
-							Variant: rt.V(tkit.VariantPrimary),
+							Label:   runtime.V("Reset & Remount Subtree"),
+							Variant: runtime.V(tkit.VariantPrimary),
 							Click: func() {
 								crashArmed.Set(false)
 								reset()
 							},
-							Mods: rt.Mods{TestID: "btn-recover-crash"},
+							Mods: runtime.Mods{TestID: "btn-recover-crash"},
 						},
 					).Gap(8),
 				}
 			},
-			Children: ui.Label().TestID("crashable-label").BindText(rt.Fn(func() string {
+			Children: ui.Label().TestID("crashable-label").BindText(runtime.Fn(func() string {
 				if crashArmed.Get() {
 					panic("simulated nil-pointer in isolated child widget")
 				}

@@ -1,0 +1,75 @@
+package tkit
+
+import "github.com/gradii/gx/headless"
+
+component (u *TSelect) TSelect(
+	in Options: []SelectOption = nil,
+	model Value: string = "",
+	model Open: bool = false,
+	in Placeholder: string = "Select...",
+	in Searchable: bool = false,
+	in Disabled: bool = false,
+	in Placement: headless.Placement,
+	in Gap: float32,
+) state {
+	<style>
+		.trigger {
+			padding: 6 12;
+			radius: 6;
+			bg: $surface.input;
+			color: $text.primary;
+			border: 1 $border.default;
+			&:hover { border-color: $border.focus; }
+		}
+		.menu { padding: 6; radius: 6; bg: $surface.elevated; border: 1 $border.default; }
+		.opt {
+			padding: 6 10;
+			radius: 4;
+			bg: #00000000;
+			color: $text.primary;
+			&:hover { bg: $surface.hover; }
+		}
+		.optSelected { bg: $accent.primary; color: $text.inverse; }
+	</style>
+
+	<VBox ref={&u.rootRef} gap=0>
+		<Button
+			ref={u.bindTriggerRef(m)}
+			class="trigger"
+			label={u.displayLabel()}
+			disabled={u.Disabled.Get()}
+			@Click={u.toggleOpen()}
+			@KeyDown={u.onKey($event)}
+		/>
+		@if u.Open.Get() {
+			<Portal layer="popover" @transition:fade=120ms>
+				<Panel ref={&u.popupRef} class="menu" testID="tselect-popup" @KeyDown={u.onKey($event)}>
+					<VBox gap=4>
+						@if u.Searchable.Get() {
+							<LineEdit model:Text={u.filter} placeholder="Filter..." testID="tselect-filter" @KeyDown={u.onKey($event)} />
+						}
+						@for (opt of u.filteredOptions(); track opt.Value) {
+							<Button
+								class="opt"
+								class:optSelected={opt.Value == u.Value.Get() || $index == u.highlightIdx.Get()}
+								label={opt.Label}
+								disabled={opt.Disabled}
+								@Click={u.choose(opt.Value)}
+								@KeyDown={u.onKey($event)}
+							/>
+						} @empty {
+							<Label text="No matching options" />
+						}
+					</VBox>
+					<popupAnchor
+						raw:Popup={&u.popupRef}
+						raw:Trigger={u.anchorTrigger()}
+						raw:Cfg={u.anchorCfg()}
+						raw:OnMount={u.onPopupMount}
+						raw:OnUnmount={u.clearOverlay}
+					/>
+				</Panel>
+			</Portal>
+		}
+	</VBox>
+}

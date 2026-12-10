@@ -1,0 +1,28 @@
+package tkit
+
+component (u *TNumberInput) TNumberInput(
+	model Value: float64 = 0,
+	in Min: float64 = 0,
+	in Max: float64 = 100,
+	in Step: float64 = 1,
+	in Disabled: bool = false,
+	in Error: string = "",
+) {
+	<style>
+		.errText { font-size: 12; color: $danger; }
+	</style>
+
+	<VBox gap=4>
+		<SpinBox
+			ref={trackFocus(m, u.Disabled)}
+			model:Value={u.Value}
+			minValue={u.Min.Get()}
+			maxValue={u.Max.Get()}
+			step={u.Step.Get()}
+			editable={!u.Disabled.Get()}
+		/>
+		@if u.Error.Get() != "" {
+			<Label class="errText" text={u.Error.Get()} />
+		}
+	</VBox>
+}

@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-
 	"github.com/gradii/gx/tkit"
 )
 
@@ -12,55 +11,24 @@ component (g *GalleryView) GalleryView(
 	slot CrashDemo,
 ) state {
 	<style>
-		.shell {
-			padding: 16;
-			bg: $surface.canvas;
-		}
-		.topbar {
-			padding: 10 16;
-			radius: 8;
-			bg: $surface.elevated;
-			border: 1 $border.default;
-		}
-		.brand {
-			font-size: 18;
-			bold: true;
-			color: $text.primary;
-		}
-		.subtitle {
-			font-size: 13;
-			color: $text.secondary;
-		}
+		.shell { padding: 16; bg: $surface.canvas; }
+		.topbar { padding: 10 16; radius: 8; bg: $surface.elevated; border: 1 $border.default; }
+		.brand { font-size: 18; bold: true; color: $text.primary; }
+		.subtitle { font-size: 13; color: $text.secondary; }
 	</style>
 
 	<Panel class="shell" expand="both" testID="gallery-root">
 		<VBox gap=12 expand="both">
 			<tkit.TToastViewport />
-
 			<Panel class="topbar" expand="h">
 				<HBox gap=10 expand="h">
 					<Label class="brand" text="gx — Signal-Driven UI Component Gallery" />
 					<Label class="subtitle" text={g.themeLabel()} expand="h" />
-
-					<tkit.TButton
-						Label={g.toggleThemeButtonText()}
-						@Click={g.toggleTheme()}
-						testID="btn-toggle-theme"
-					/>
-					<tkit.TButton
-						Label="Toast"
-						@Click={g.pushSampleToast()}
-						testID="btn-push-toast"
-					/>
-					<tkit.TButton
-						Label="Open Settings Modal"
-						Variant={g.primaryVariant()}
-						@Click={g.openSettingsModal()}
-						testID="btn-open-modal"
-					/>
+					<tkit.TButton Label={g.toggleThemeButtonText()} @Click={g.toggleTheme()} testID="btn-toggle-theme" />
+					<tkit.TButton Label="Toast" @Click={g.pushSampleToast()} testID="btn-push-toast" />
+					<tkit.TButton Label="Open Settings Modal" Variant={g.primaryVariant()} @Click={g.openSettingsModal()} testID="btn-open-modal" />
 				</HBox>
 			</Panel>
-
 			<tkit.TTabs model:Active={g.activeTab} expand="both">
 				<:Bar>
 					<tkit.TTab ID="controls" Label="Inputs & Controls" testID="tab-controls" />
@@ -68,7 +36,6 @@ component (g *GalleryView) GalleryView(
 					<tkit.TTab ID="hierarchy" Label="Split, Accordion & Tree" testID="tab-hierarchy" />
 					<tkit.TTab ID="richtext" Label="RichText & Crash Isolation" testID="tab-richtext" />
 				</:Bar>
-
 				<tkit.TTabPanel ID="controls" expand="both">
 					<HBox gap=12 expand="both">
 						<tkit.TCard Title="Two-Way Signal Controls" expand="both">
@@ -88,27 +55,15 @@ component (g *GalleryView) GalleryView(
 							<tkit.TNumberInput model:Value={g.volume} Min=0.0 Max=100.0 Step=5.0 />
 							<tkit.TProgress Value={g.volume.Get()} />
 						</tkit.TCard>
-
 						<tkit.TCard Title="Overlays, Menus & Tooltips" expand="both">
 							<Label text="Select Target Backend:" />
-							<tkit.TSelect
-								Options={g.backendOptions}
-								model:Value={g.selectedBackend}
-								Searchable=true
-								testID="gallery-select-backend"
-							/>
-
+							<tkit.TSelect Options={g.backendOptions} model:Value={g.selectedBackend} Searchable=true testID="gallery-select-backend" />
 							<HBox gap=10 expand="h">
-								<tkit.TMenu
-									model:Open={g.menuOpen}
-									Items={g.quickActions}
-									@Select={g.onQuickAction}
-								>
+								<tkit.TMenu model:Open={g.menuOpen} Items={g.quickActions} @Select={g.onQuickAction}>
 									<:Trigger>
 										<tkit.TButton Label="Quick Actions ▾" @Click={g.toggleMenu()} />
 									</:Trigger>
 								</tkit.TMenu>
-
 								<tkit.TPopover model:Open={g.popoverOpen}>
 									<:Trigger>
 										<tkit.TButton Label="Inspector Popover" @Click={g.togglePopover()} />
@@ -120,7 +75,6 @@ component (g *GalleryView) GalleryView(
 										</VBox>
 									</:Content>
 								</tkit.TPopover>
-
 								<tkit.TTooltip Text="Zero-wrapper hover tooltip mounted via Portal">
 									<tkit.TButton Label="Hover Tooltip" />
 								</tkit.TTooltip>
@@ -128,7 +82,6 @@ component (g *GalleryView) GalleryView(
 						</tkit.TCard>
 					</HBox>
 				</tkit.TTabPanel>
-
 				<tkit.TTabPanel ID="data" expand="both">
 					<HBox gap=12 expand="both">
 						<tkit.TCard Title="100,000-Row Chunked HeightTree Virtual List" expand="both">
@@ -139,7 +92,6 @@ component (g *GalleryView) GalleryView(
 						</tkit.TCard>
 					</HBox>
 				</tkit.TTabPanel>
-
 				<tkit.TTabPanel ID="hierarchy" expand="both">
 					<tkit.TSplitPane Offset=320 expand="both">
 						<:First>
@@ -162,17 +114,13 @@ component (g *GalleryView) GalleryView(
 						</:Second>
 					</tkit.TSplitPane>
 				</tkit.TTabPanel>
-
 				<tkit.TTabPanel ID="richtext" expand="both">
 					<HBox gap=12 expand="both">
 						<tkit.TCard Title="Typed Multi-Node RichText AST + SanitizePolicy" expand="both">
 							<tkit.TRichText Doc={g.trustedDoc} />
 							<HSeparator />
 							<Label text="Untrusted User Markup (Clamped by PolicySafeUserMarkup):" />
-							<tkit.TRichText
-								Markup="[size=9999][b]Clamped Headline[/b][/size] — safe [color=#22c55e]green[/color] & stripped [img]res://secret.png[/img]"
-								testID="gallery-untrusted-richtext"
-							/>
+							<tkit.TRichText Markup="[size=9999][b]Clamped Headline[/b][/size] — safe [color=#22c55e]green[/color] & stripped [img]res://secret.png[/img]" testID="gallery-untrusted-richtext" />
 						</tkit.TCard>
 						<tkit.TCard Title="Subtree ErrorBoundary Crash Isolation" expand="both">
 							<slot name="CrashDemo" />
@@ -180,18 +128,12 @@ component (g *GalleryView) GalleryView(
 					</HBox>
 				</tkit.TTabPanel>
 			</tkit.TTabs>
-
 			<tkit.TDialog model:Open={g.modalOpen} Title="Nested Overlay LIFO Stack Test">
-				<Label text="Press Esc once when dropdown is open: closes ONLY dropdown, keeping modal alive!" />
-				<tkit.TSelect
-					Options={g.backendOptions}
-					model:Value={g.selectedBackend}
-					Searchable=true
-					testID="modal-nested-select"
-				/>
 				<:Footer>
 					<tkit.TButton Label="Close" @Click={g.closeSettingsModal()} />
 				</:Footer>
+				<Label text="Press Esc once when dropdown is open: closes ONLY dropdown, keeping modal alive!" />
+				<tkit.TSelect Options={g.backendOptions} model:Value={g.selectedBackend} Searchable=true testID="modal-nested-select" />
 			</tkit.TDialog>
 		</VBox>
 	</Panel>

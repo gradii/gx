@@ -1,5 +1,7 @@
 package style
 
+import "sync"
+
 // Tokens defines a semantic design-system palette (dark, light, or custom game theme).
 type Tokens struct {
 	Name string
@@ -39,6 +41,20 @@ type Tokens struct {
 	FontSizeMD int
 	FontSizeLG int
 	FontSizeXL int
+
+	// Custom stores open user/game-registered color tokens created via RegisterColorToken.
+	Custom map[TokenColorID]RGBA
+}
+
+// WithCustom returns a copy of t overriding a custom registered TokenColorID.
+func (t Tokens) WithCustom(id TokenColorID, col RGBA) Tokens {
+	cp := make(map[TokenColorID]RGBA, len(t.Custom)+1)
+	for k, v := range t.Custom {
+		cp[k] = v
+	}
+	cp[id] = col
+	t.Custom = cp
+	return t
 }
 
 // DarkTokens returns the built-in modern dark design tokens.
@@ -115,7 +131,7 @@ func LightTokens() Tokens {
 
 // ColorRef holds either a literal RGBA or a named TokenColorID resolved against
 // the active Tokens palette during ThemeCache compilation and hot-swap.
-type TokenColorID uint8
+type TokenColorID uint16
 
 const (
 	TokenColorLiteral TokenColorID = iota
@@ -137,7 +153,41 @@ const (
 	TokenSuccess
 	TokenWarning
 	TokenDanger
+	tokenFirstCustom TokenColorID = 64
 )
+
+type customTokenEntry struct {
+	id       TokenColorID
+	name     string
+	fallback RGBA
+}
+
+var (
+	customTokMu     sync.RWMutex
+	nextCustomTokID = tokenFirstCustom
+	customByName    = make(map[string]customTokenEntry)
+	customByID      = make(map[TokenColorID]customTokenEntry)
+)
+
+// RegisterColorToken registers a custom design-system color token (e.g. "$brand.gold")
+// usable in both Go `style.BgToken(id)` rules and `.gx` `<style>` blocks without
+// modifying gx/style source code.
+func RegisterColorToken(name string, fallback RGBA) TokenColorID {
+	if name != "" && name[0] != '$' {
+		name = "$" + name
+	}
+	customTokMu.Lock()
+	defer customTokMu.Unlock()
+	if existing, ok := customByName[name]; ok {
+		return existing.id
+	}
+	id := nextCustomTokID
+	nextCustomTokID++
+	entry := customTokenEntry{id: id, name: name, fallback: fallback}
+	customByName[name] = entry
+	customByID[id] = entry
+	return id
+}
 
 // ColorVal represents either a fixed RGBA literal or a semantic TokenColorID
 // (such as `$surface.card` in a .gx <style> block).
@@ -192,8 +242,23 @@ func (cv ColorVal) Resolve(tok Tokens) RGBA {
 		c = tok.Warning
 	case TokenDanger:
 		c = tok.Danger
-	default:
+	case TokenColorLiteral:
 		c = cv.Literal
+	default:
+		if tok.Custom != nil {
+			if customCol, ok := tok.Custom[cv.Token]; ok {
+				c = customCol
+				break
+			}
+		}
+		customTokMu.RLock()
+		entry, ok := customByID[cv.Token]
+		customTokMu.RUnlock()
+		if ok {
+			c = entry.fallback
+		} else {
+			c = cv.Literal
+		}
 	}
 	if cv.Alpha > 0 && cv.Alpha < 1 {
 		c = c.WithAlpha(cv.Alpha)
@@ -241,6 +306,12 @@ func ParseTokenColor(name string) (TokenColorID, bool) {
 	case "$danger":
 		return TokenDanger, true
 	default:
+		customTokMu.RLock()
+		entry, ok := customByName[name]
+		customTokMu.RUnlock()
+		if ok {
+			return entry.id, true
+		}
 		return TokenColorLiteral, false
 	}
 }

@@ -3,8 +3,10 @@
 package main
 
 import (
+	"bytes"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,53 +17,72 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 {
-		usage()
-		os.Exit(2)
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) < 1 {
+		usage(stderr)
+		return 2
 	}
-	cmd := os.Args[1]
+	cmd := args[0]
 	switch cmd {
 	case "generate", "gen":
-		fs := flag.NewFlagSet("generate", flag.ExitOnError)
+		fs := flag.NewFlagSet("generate", flag.ContinueOnError)
+		fs.SetOutput(stderr)
 		watch := fs.Bool("watch", false, "Watch .gx files and regenerate on modification")
-		_ = fs.Parse(os.Args[2:])
+		if err := fs.Parse(args[1:]); err != nil {
+			return 2
+		}
 		roots := fs.Args()
 		if len(roots) == 0 {
 			roots = []string{"."}
 		}
-		if err := runGenerate(roots, *watch); err != nil {
-			fmt.Fprintf(os.Stderr, "gx generate: %v\n", err)
-			os.Exit(1)
+		if err := runGenerate(roots, *watch, stdout, stderr); err != nil {
+			fmt.Fprintf(stderr, "gx generate: %v\n", err)
+			return 1
 		}
+		return 0
 
 	case "check":
-		roots := os.Args[2:]
+		fs := flag.NewFlagSet("check", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		if err := fs.Parse(args[1:]); err != nil {
+			return 2
+		}
+		roots := fs.Args()
 		if len(roots) == 0 {
 			roots = []string{"."}
 		}
 		if err := runCheck(roots); err != nil {
-			fmt.Fprintf(os.Stderr, "gx check: %v\n", err)
-			os.Exit(1)
+			fmt.Fprintf(stderr, "gx check: %v\n", err)
+			return 1
 		}
+		return 0
 
 	case "fmt":
-		roots := os.Args[2:]
-		if len(roots) == 0 {
-			roots = []string{"."}
+		fs := flag.NewFlagSet("fmt", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		write := fs.Bool("w", false, "write result to (source) file instead of stdout")
+		list := fs.Bool("l", false, "list files whose formatting differs from gx fmt's")
+		if err := fs.Parse(args[1:]); err != nil {
+			return 2
 		}
-		if err := runFmt(roots); err != nil {
-			fmt.Fprintf(os.Stderr, "gx fmt: %v\n", err)
-			os.Exit(1)
+		roots := fs.Args()
+		if err := runFmt(roots, *write, *list, stdin, stdout); err != nil {
+			fmt.Fprintf(stderr, "gx fmt: %v\n", err)
+			return 1
 		}
+		return 0
 
 	default:
-		usage()
-		os.Exit(2)
+		usage(stderr)
+		return 2
 	}
 }
 
-func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: gx <generate [--watch] | check | fmt> [paths...]")
+func usage(w io.Writer) {
+	fmt.Fprintln(w, "Usage: gx <generate [--watch] | check | fmt [-w] [-l]> [paths...]")
 }
 
 func collectGXFiles(roots []string) ([]string, error) {
@@ -81,7 +102,7 @@ func collectGXFiles(roots []string) ([]string, error) {
 			if err != nil {
 				return err
 			}
-			if d.IsDir() && (strings.HasPrefix(d.Name(), ".") && d.Name() != "." && d.Name() != "..") {
+			if d.IsDir() && strings.HasPrefix(d.Name(), ".") && d.Name() != "." && d.Name() != ".." {
 				return filepath.SkipDir
 			}
 			if !d.IsDir() && strings.HasSuffix(d.Name(), ".gx") {
@@ -96,12 +117,14 @@ func collectGXFiles(roots []string) ([]string, error) {
 	return files, nil
 }
 
-func runGenerate(roots []string, watch bool) error {
+func runGenerate(roots []string, watch bool, stdout, stderr io.Writer) error {
+	cat := compiler.DefaultCatalog()
 	compileAll := func(mtimes map[string]time.Time) error {
 		files, err := collectGXFiles(roots)
 		if err != nil {
 			return err
 		}
+		peersByDir := make(map[string]map[string]compiler.ComponentSig)
 		for _, f := range files {
 			st, err := os.Stat(f)
 			if err != nil {
@@ -110,11 +133,23 @@ func runGenerate(roots []string, watch bool) error {
 			if prev, ok := mtimes[f]; ok && !st.ModTime().After(prev) {
 				continue
 			}
-			if _, err := compiler.CompileAndWrite(f); err != nil {
+			dir := filepath.Dir(f)
+			peers, ok := peersByDir[dir]
+			if !ok {
+				peers, err = compiler.IndexDirectoryPeers(dir, cat)
+				if err != nil {
+					return err
+				}
+				peersByDir[dir] = peers
+			}
+			if _, err := compiler.CompileAndWrite(f, compiler.CompileOptions{
+				Catalog:        cat,
+				PeerComponents: peers,
+			}); err != nil {
 				return err
 			}
 			mtimes[f] = st.ModTime()
-			fmt.Printf("compiled %s\n", f)
+			fmt.Fprintf(stdout, "compiled %s\n", f)
 		}
 		return nil
 	}
@@ -126,11 +161,11 @@ func runGenerate(roots []string, watch bool) error {
 	if !watch {
 		return nil
 	}
-	fmt.Println("watching .gx files for changes...")
+	fmt.Fprintln(stdout, "watching .gx files for changes...")
 	for {
 		time.Sleep(250 * time.Millisecond)
 		if err := compileAll(mtimes); err != nil {
-			fmt.Fprintf(os.Stderr, "gx watch error: %v\n", err)
+			fmt.Fprintf(stderr, "gx watch error: %v\n", err)
 		}
 	}
 }
@@ -140,19 +175,59 @@ func runCheck(roots []string) error {
 	if err != nil {
 		return err
 	}
+	peersByDir := make(map[string]map[string]compiler.ComponentSig)
+	cat := compiler.DefaultCatalog()
 	for _, f := range files {
+		dir := filepath.Dir(f)
+		peers, ok := peersByDir[dir]
+		if !ok {
+			peers, err = compiler.IndexDirectoryPeers(dir, cat)
+			if err != nil {
+				return err
+			}
+			peersByDir[dir] = peers
+		}
 		raw, err := os.ReadFile(f)
 		if err != nil {
 			return err
 		}
-		if _, err := compiler.CompileFile(filepath.Base(f), raw); err != nil {
-			return fmt.Errorf("%s: %w", f, err)
+		baseName := filepath.Base(f)
+		if _, err := compiler.CompileFileWithOptions(baseName, raw, compiler.CompileOptions{
+			Catalog:        cat,
+			PeerComponents: peers,
+		}); err != nil {
+			return compiler.QualifyFileError(f, baseName, err)
 		}
 	}
 	return nil
 }
 
-func runFmt(roots []string) error {
+func runFmt(roots []string, write, list bool, stdin io.Reader, stdout io.Writer) error {
+	if len(roots) == 1 && roots[0] == "-" {
+		if write {
+			return fmt.Errorf("cannot use -w with standard input")
+		}
+		raw, err := io.ReadAll(stdin)
+		if err != nil {
+			return err
+		}
+		formatted, err := compiler.Format("<standard input>.gx", raw)
+		if err != nil {
+			return err
+		}
+		if list {
+			if !bytes.Equal(formatted, raw) {
+				fmt.Fprintln(stdout, "<standard input>")
+			}
+			return nil
+		}
+		_, err = stdout.Write(formatted)
+		return err
+	}
+
+	if len(roots) == 0 {
+		roots = []string{"."}
+	}
 	files, err := collectGXFiles(roots)
 	if err != nil {
 		return err
@@ -162,14 +237,23 @@ func runFmt(roots []string) error {
 		if err != nil {
 			return err
 		}
-		// Validate syntax before formatting whitespace normalization.
-		if _, err := compiler.Parse(filepath.Base(f), string(raw)); err != nil {
-			return fmt.Errorf("%s: %w", f, err)
+		baseName := filepath.Base(f)
+		formatted, err := compiler.Format(baseName, raw)
+		if err != nil {
+			return compiler.QualifyFileError(f, baseName, err)
 		}
-		norm := strings.ReplaceAll(string(raw), "\r\n", "\n")
-		norm = strings.TrimRight(norm, " \t\n") + "\n"
-		if norm != string(raw) {
-			if err := os.WriteFile(f, []byte(norm), 0o644); err != nil {
+		changed := !bytes.Equal(formatted, raw)
+		if list && changed {
+			fmt.Fprintln(stdout, f)
+		}
+		if write {
+			if changed {
+				if err := os.WriteFile(f, formatted, 0o644); err != nil {
+					return err
+				}
+			}
+		} else if !list {
+			if _, err := stdout.Write(formatted); err != nil {
 				return err
 			}
 		}
