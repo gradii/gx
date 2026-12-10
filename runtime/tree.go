@@ -17,6 +17,7 @@ type Tree struct {
 	root           *BlockHead
 	onError        func(err any, stack []byte)
 	onDiag         func(Diagnostic)
+	onWakeup       func()
 	portalTargets  map[string]NodeID
 	defaultOverlay NodeID
 	buckets        [][]*BlockHead
@@ -30,6 +31,7 @@ type Tree struct {
 	forceImmediate   int
 	inLeaveHold      int
 	flushing         bool
+	mounting         bool
 	afterRenderDirty bool
 	strictDiag       bool
 }
@@ -69,8 +71,27 @@ func WithErrorHandler(fn func(err any, stack []byte)) MountOption {
 	return func(t *Tree) { t.onError = fn }
 }
 
+// WithWakeup registers an edge-triggered host scheduler callback (modeled on Angular
+// Zoneless ChangeDetectionScheduler.notify) invoked strictly on 0 -> 1 dirty transitions
+// outside MountRoot / Flush so event-driven hosts sleep at 0 CPU/CGo across idle frames.
+func WithWakeup(fn func()) MountOption {
+	return func(t *Tree) { t.onWakeup = fn }
+}
+
 func (t *Tree) Runtime() *signals.Runtime { return t.rt }
 func (t *Tree) Host() Host                { return t.host }
+
+// HasPendingWork reports whether dirty UI Watch blocks or phased AfterRender hooks
+// await execution on the next Flush().
+func (t *Tree) HasPendingWork() bool {
+	return t != nil && (t.maxQueuedDepth >= 0 || (t.afterRenderDirty && len(t.afterRender) > 0))
+}
+
+func (t *Tree) notifyWakeup() {
+	if t != nil && !t.flushing && !t.mounting && t.onWakeup != nil {
+		t.onWakeup()
+	}
+}
 
 func (t *Tree) registerLeavingSlot(s *Slot) {
 	t.leavingSlots = append(t.leavingSlots, s)
@@ -112,6 +133,7 @@ func (t *Tree) enqueue(b *BlockHead) {
 	if (b.flags & flagQueued) != 0 {
 		return
 	}
+	wasPending := t.HasPendingWork()
 	b.flags |= flagQueued
 	d := int(b.depth)
 	for len(t.buckets) <= d {
@@ -120,6 +142,9 @@ func (t *Tree) enqueue(b *BlockHead) {
 	t.buckets[d] = append(t.buckets[d], b)
 	if d > t.maxQueuedDepth {
 		t.maxQueuedDepth = d
+	}
+	if !wasPending {
+		t.notifyWakeup()
 	}
 }
 
@@ -341,6 +366,7 @@ func MountRoot(srt *signals.Runtime, host Host, hostParent NodeID, rootView View
 		tree.env.populate(rootHead.ensureProviders())
 	}
 
+	tree.mounting = true
 	srt.Batch(func() {
 		srt.UntrackDo(func() {
 			if rootView != nil {
@@ -350,6 +376,7 @@ func MountRoot(srt *signals.Runtime, host Host, hostParent NodeID, rootView View
 			}
 		})
 	})
+	tree.mounting = false
 	tree.Flush()
 	return &RootRef{tree: tree, root: rootHead}
 }

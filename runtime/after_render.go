@@ -115,8 +115,17 @@ func (m *Assembler) AfterRenderEffect(spec AfterRenderSpec) (unregister func()) 
 // RequestAfterRender marks the tree so the current or next Flush() executes active
 // AfterEveryRender / AfterNextRender hooks after an imperative host geometry mutation.
 func (t *Tree) RequestAfterRender() {
-	if t != nil {
-		t.afterRenderDirty = true
+	t.markAfterRenderDirty()
+}
+
+func (t *Tree) markAfterRenderDirty() {
+	if t == nil {
+		return
+	}
+	wasPending := t.HasPendingWork()
+	t.afterRenderDirty = true
+	if !wasPending && len(t.afterRender) > 0 {
+		t.notifyWakeup()
 	}
 }
 
@@ -156,7 +165,7 @@ func (t *Tree) registerAfterRender(owner *BlockHead, spec AfterRenderSpec, kind 
 				fn()
 			}, func(_ *signals.Watch) {
 				entry.dirtyPhases |= arPhaseEarlyRead
-				t.afterRenderDirty = true
+				t.markAfterRenderDirty()
 			}, false) // NG0600: read-only phase
 		}
 		if spec.Write != nil {
@@ -167,7 +176,7 @@ func (t *Tree) registerAfterRender(owner *BlockHead, spec AfterRenderSpec, kind 
 				fn()
 			}, func(_ *signals.Watch) {
 				entry.dirtyPhases |= arPhaseWrite
-				t.afterRenderDirty = true
+				t.markAfterRenderDirty()
 			}, true) // Write phase permits Signal writes
 		}
 		if spec.Read != nil {
@@ -178,13 +187,13 @@ func (t *Tree) registerAfterRender(owner *BlockHead, spec AfterRenderSpec, kind 
 				fn()
 			}, func(_ *signals.Watch) {
 				entry.dirtyPhases |= arPhaseRead
-				t.afterRenderDirty = true
+				t.markAfterRenderDirty()
 			}, false) // NG0600: read-only phase
 		}
 	}
 
 	t.afterRender = append(t.afterRender, entry)
-	t.afterRenderDirty = true
+	t.markAfterRenderDirty()
 
 	unreg := func() {
 		if !entry.dead {

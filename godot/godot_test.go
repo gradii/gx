@@ -1,8 +1,11 @@
 package godot_test
 
 import (
+	"fmt"
 	"math"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,13 +18,16 @@ import (
 	"github.com/gradii/gx/style"
 	"github.com/gradii/gx/tkit"
 	"github.com/gradii/gx/ui"
+	"github.com/gradii/signals"
 	"graphics.gd/classdb/Button"
+	"graphics.gd/classdb/CanvasLayer"
 	"graphics.gd/classdb/Control"
 	"graphics.gd/classdb/Engine"
 	"graphics.gd/classdb/Image"
 	"graphics.gd/classdb/ImageTexture"
 	"graphics.gd/classdb/Input"
 	"graphics.gd/classdb/InputEventKey"
+	"graphics.gd/classdb/Label"
 	"graphics.gd/classdb/LineEdit"
 	"graphics.gd/classdb/Node"
 	"graphics.gd/classdb/PanelContainer"
@@ -32,6 +38,7 @@ import (
 	"graphics.gd/classdb/Texture2D"
 	"graphics.gd/classdb/Theme"
 	_ "graphics.gd/startup"
+	"graphics.gd/variant/Callable"
 	"graphics.gd/variant/Color"
 	"graphics.gd/variant/Float"
 	"graphics.gd/variant/Object"
@@ -982,4 +989,535 @@ func TestGodotAfterRenderSameFramePopupDynamicTextGrowthAutoFlip(t *testing.T) {
 	}
 
 	app.Destroy()
+}
+
+func newFrameStepper(t *testing.T, tree SceneTree.Instance) func(frames int) {
+	t.Helper()
+	var armed atomic.Bool
+	done := make(chan struct{}, 1)
+	endOfFrame := Callable.New(func() {
+		select {
+		case done <- struct{}{}:
+		default:
+		}
+	})
+	onFrame := Callable.New(func() {
+		if armed.CompareAndSwap(true, false) {
+			Callable.Defer(endOfFrame)
+		}
+	})
+	Object.Call(tree, "connect", "process_frame", onFrame)
+	t.Cleanup(func() {
+		Object.Call(tree, "disconnect", "process_frame", onFrame)
+	})
+	return func(frames int) {
+		t.Helper()
+		for i := 0; i < frames; i++ {
+			armed.Store(true)
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatalf("timed out waiting for Godot process frame %d/%d", i+1, frames)
+			}
+		}
+	}
+}
+
+// Step 9 Acid Test: True Zoneless on-demand wakeup in Godot 4.7.
+// Advancing 10 consecutive idle frames triggers strictly 0 App.Flush() runs
+// (IsProcessing() == false); mutating a signal on frame 11 wakes UIRootNode once
+// so frame 12 flushes strictly 1 time and immediately returns to SetProcess(false).
+func TestGodotZonelessIdleFramesZeroFlushesAndSingleFrameWakeup(t *testing.T) {
+	tree := requireSceneTree(t)
+	stage := mountStage(t, tree)
+	stepFrames := newFrameStepper(t, tree)
+
+	srt := godot.NewRuntime()
+	statusSig := srt.NewSignal("Idle-0")
+	hiddenSig := srt.NewSignal("Hidden-0")
+	effectOnlySig := srt.NewSignal(0)
+	var effectObserved atomic.Int64
+
+	app := godot.MountApp(stage, ui.VBox(
+		ui.Label().BindText(runtime.S[string](statusSig)).TestID("zoneless-lbl"),
+		ui.Comp("HiddenSub", func(_ *runtime.Ctx) runtime.View {
+			return ui.Label().BindText(runtime.S[string](hiddenSig))
+		}).WithMods(runtime.Mods{Hidden: runtime.V(true)}),
+		ui.Comp("EffectProbe", func(c *runtime.Ctx) runtime.View {
+			c.Effect("probe", func() {
+				effectObserved.Store(int64(effectOnlySig.Get()))
+			})
+			return ui.Label().Text("fx")
+		}),
+	), godot.MountOptions{Runtime: srt})
+	defer app.Destroy()
+
+	rootNode := app.Control().AsNode()
+	if rootNode.IsProcessing() {
+		t.Fatal("expected UIRootNode IsProcessing() == false immediately after quiescent MountApp")
+	}
+	if got := app.FlushCount(); got != 0 {
+		t.Fatalf("expected 0 post-mount FlushCount() initially, got %d", got)
+	}
+
+	// Frames 1..10: advance 10 consecutive idle Godot frames -> strictly 0 flushes!
+	startEngineFrame := Engine.GetProcessFrames()
+	stepFrames(10)
+	elapsedFrames := Engine.GetProcessFrames() - startEngineFrame
+	if elapsedFrames < 10 {
+		t.Fatalf("expected >= 10 real Godot process frames elapsed, got %d", elapsedFrames)
+	}
+	if got := app.FlushCount(); got != 0 {
+		t.Fatalf("expected strictly 0 App.Flush() runs across 10 idle frames, got %d", got)
+	}
+	if rootNode.IsProcessing() {
+		t.Fatal("expected UIRootNode to remain in SetProcess(false) across 10 idle frames")
+	}
+
+	// Frame 11: mutate signal (coalescing multiple writes) WITHOUT manual app.Flush().
+	stepFrames(1)
+	for i := 1; i <= 10; i++ {
+		statusSig.Set("Frame-11-intermediate")
+	}
+	statusSig.Set("Frame-11-settled")
+	if !rootNode.IsProcessing() {
+		t.Fatal("expected 0->1 dirty edge on frame 11 to arm SetProcess(true)")
+	}
+	if got := app.FlushCount(); got != 0 {
+		t.Fatalf("expected FlushCount() still 0 prior to frame 12 _process, got %d", got)
+	}
+
+	// Frame 12: advance 1 frame -> flushes strictly 1 time, updates C++ Label, and returns to SetProcess(false)!
+	stepFrames(1)
+	if got := app.FlushCount(); got != 1 {
+		t.Fatalf("expected strictly 1 App.Flush() on frame 12, got %d", got)
+	}
+	if rootNode.IsProcessing() {
+		t.Fatal("expected UIRootNode to immediately return to SetProcess(false) after frame 12 flush")
+	}
+	lblID, ok := app.Host().FindByTestID("zoneless-lbl")
+	if !ok {
+		t.Fatal("missing zoneless-lbl")
+	}
+	lblNode, _ := app.Host().NodeOf(lblID)
+	lbl, _ := Object.As[Label.Instance](lblNode)
+	if lbl.Text() != "Frame-11-settled" {
+		t.Fatalf("expected C++ Label text updated to 'Frame-11-settled' on frame 12, got %q", lbl.Text())
+	}
+
+	// Hidden subtree silence: mutating a signal inside hidden=true subtree across 5 frames wakes 0 times!
+	hiddenSig.Set("Hidden-Noise")
+	if rootNode.IsProcessing() {
+		t.Fatal("expected signal mutation inside hidden=true subtree NOT to wake UIRootNode")
+	}
+	stepFrames(5)
+	if got := app.FlushCount(); got != 1 {
+		t.Fatalf("expected FlushCount() to remain 1 across 5 more idle frames, got %d", got)
+	}
+
+	// Pure Effect wakeup: mutating a signal tracked ONLY by c.Effect wakes via Runtime.SetScheduler, flushes once, and sleeps again!
+	effectOnlySig.Set(77)
+	if !rootNode.IsProcessing() {
+		t.Fatal("expected pure c.Effect dirty edge to arm SetProcess(true)")
+	}
+	stepFrames(1)
+	if got := app.FlushCount(); got != 2 || effectObserved.Load() != 77 || rootNode.IsProcessing() {
+		t.Fatalf("expected pure Effect flush (FlushCount=2, effectObserved=77, IsProcessing=false), got flushes=%d val=%d proc=%v",
+			app.FlushCount(), effectObserved.Load(), rootNode.IsProcessing())
+	}
+}
+
+func mustFindID(t *testing.T, h *godot.Host, testID string) runtime.NodeID {
+	t.Helper()
+	id, ok := h.FindByTestID(testID)
+	if !ok {
+		t.Fatalf("missing Godot node with testID=%q", testID)
+	}
+	return id
+}
+
+func TestGodotZonelessBoundaryCasesDetachedMountCanvasLayerMultiHUDAndAsyncWakeup(t *testing.T) {
+	tree := requireSceneTree(t)
+	stage := mountStage(t, tree)
+	stepFrames := newFrameStepper(t, tree)
+
+	// Boundary 1: Detached MountApp(Control.Nil) WITHOUT AfterRender hooks -> AddChild -> 0 extra flushes & immediate sleep!
+	{
+		detachedNoHooks := godot.MountApp(Control.Nil, ui.Label("Detached Static"), godot.MountOptions{})
+		stage.AsNode().AddChild(detachedNoHooks.Control().AsNode())
+		if detachedNoHooks.Control().AsNode().IsProcessing() {
+			t.Fatal("expected detached App without AfterRender hooks to stay SetProcess(false) after Ready()")
+		}
+		stepFrames(3)
+		if got := detachedNoHooks.FlushCount(); got != 0 {
+			t.Fatalf("expected 0 post-mount flushes for detached App without AfterRender hooks, got %d", got)
+		}
+		detachedNoHooks.Destroy()
+	}
+
+	// Boundary 2: Detached MountApp(Control.Nil) WITH open TPopover (AfterEveryRender) -> AddChild triggers
+	// Ready() RequestAfterRender() -> Frame 1 re-anchors above bottom-edge trigger and returns to SetProcess(false)!
+	{
+		srt := godot.NewRuntime()
+		openSig := srt.NewSignal(true)
+		var wrapRef runtime.Ref[runtime.ControlHandle]
+		detachedPop := godot.MountApp(Control.Nil, ui.Control(
+			ui.VBox(
+				tkit.TPopover{
+					Open:    runtime.Bind[bool](openSig),
+					Trigger: ui.Button("Detached Trigger").MinSize(120, 28),
+					Content: ui.Label(strings.Repeat("Tall detached popup line\n", 10) + "End"),
+				},
+			).Ref(&wrapRef),
+		), godot.MountOptions{Runtime: srt})
+
+		stage.AsNode().AddChild(detachedPop.Control().AsNode())
+		vp := detachedPop.Host().ViewportRect()
+		trigY := Float.X(vp.Bottom() - 60)
+		trigPos := Vector2.XY{X: 140, Y: trigY}
+		wrapH, _ := wrapRef.Get()
+		wrapCtrl, _ := godot.ControlOf(detachedPop.Host(), wrapH)
+		wrapCtrl.SetSize(Vector2.XY{X: 120, Y: 28})
+		wrapCtrl.SetGlobalPosition(trigPos)
+		if innerVBox, ok := Object.As[Control.Instance](wrapCtrl.AsNode().GetChild(0)); ok {
+			innerVBox.SetSize(Vector2.XY{X: 120, Y: 28})
+			innerVBox.SetGlobalPosition(trigPos)
+		}
+
+		// Ready() queued 1 AfterRender wakeup on entering SceneTree -> advance 1 frame!
+		stepFrames(1)
+		if got := detachedPop.FlushCount(); got != 1 {
+			t.Fatalf("expected 1 Ready()-triggered AfterRender flush on frame 1, got %d", got)
+		}
+		if detachedPop.Control().AsNode().IsProcessing() {
+			t.Fatal("expected detachedPop to return to SetProcess(false) right after Frame 1 anchor pass")
+		}
+		popID, ok := detachedPop.Host().FindByTestID("tpopover-card")
+		if !ok {
+			t.Fatal("missing tpopover-card in detachedPop")
+		}
+		popRect := detachedPop.Host().GlobalRect(popID)
+		if popRect.Pos.Y >= float32(trigY) {
+			t.Fatalf("expected detachedPop to auto-flip ABOVE bottom-edge trigger (Y < %.1f) on Frame 1, got %+v",
+				float32(trigY), popRect)
+		}
+		detachedPop.Destroy()
+	}
+
+	// Boundary 3: Non-Control CanvasLayer parent (rootCtrl == Control.Nil) & off-tree Control.New() deterministic Flush().
+	{
+		cl := CanvasLayer.New()
+		stage.AsNode().AddChild(cl.AsNode())
+		host := godot.NewHost(godot.HostOptions{})
+		parentID := host.WrapExternalParent(cl.AsNode())
+		srt := godot.NewRuntime()
+		nextRan := 0
+		fxRan := 0
+		sig := srt.NewSignal(1)
+		root := runtime.MountRoot(srt, host, parentID, ui.Comp("CanvasLayerProbe", func(c *runtime.Ctx) runtime.View {
+			c.AfterNextRender(runtime.AfterRenderSpec{Read: func() { nextRan++ }})
+			c.AfterRenderEffect(runtime.AfterRenderSpec{EarlyRead: func() { _ = sig.Get(); fxRan++ }})
+			return ui.Label().Text("in-canvas-layer")
+		}))
+		if nextRan != 1 || fxRan != 1 {
+			t.Fatalf("expected CanvasLayer AfterNextRender=1 & AfterRenderEffect=1 (no deadlock), got next=%d fx=%d", nextRan, fxRan)
+		}
+		sig.Set(2)
+		root.Flush()
+		if nextRan != 1 || fxRan != 2 {
+			t.Fatalf("expected CanvasLayer AfterRenderEffect update fx=2, got next=%d fx=%d", nextRan, fxRan)
+		}
+		root.Destroy()
+		stage.AsNode().RemoveChild(cl.AsNode())
+		cl.AsNode().QueueFree()
+
+		// Off-tree Control.New() (never added to SceneTree) deterministic Flush():
+		offBox := Control.New()
+		offSrt := godot.NewRuntime()
+		offSig := offSrt.NewSignal(10)
+		offRuns := 0
+		offApp := godot.MountApp(offBox, ui.Comp("OffTreeProbe", func(c *runtime.Ctx) runtime.View {
+			c.AfterRenderEffect(runtime.AfterRenderSpec{EarlyRead: func() { _ = offSig.Get(); offRuns++ }})
+			return ui.Label().Text("off-tree")
+		}), godot.MountOptions{Runtime: offSrt})
+		offSig.Set(20)
+		offApp.Flush()
+		if offRuns != 2 {
+			t.Fatalf("expected deterministic off-tree Flush() to execute AfterRenderEffect twice, got %d", offRuns)
+		}
+		offApp.Destroy()
+		offBox.AsNode().QueueFree()
+	}
+
+	// Boundary 4 & 5: Overlapping & 20x repeated Multi-HUD create/destroy sharing 1 *signals.Runtime
+	// + real background goroutine ScheduleAsync wakeup without clobbering or data races!
+	{
+		sharedRT := godot.NewRuntime()
+		asyncVal := sharedRT.NewSignal(0)
+		var hud2EffectObserved atomic.Int64
+
+		oldHUD := godot.MountApp(stage, ui.Label("Old HUD"), godot.MountOptions{Runtime: sharedRT})
+		// Overlap: mount surviving hud2 BEFORE destroying oldHUD (simulating cross-fade scene transition)!
+		hud2 := godot.MountApp(stage, ui.VBox(
+			ui.Label().BindText(runtime.Fn(func() string {
+				return fmt.Sprintf("Async-%d", asyncVal.Get())
+			})).TestID("hud2-async-lbl"),
+			ui.Comp("HUD2Effect", func(c *runtime.Ctx) runtime.View {
+				c.Effect("hud2fx", func() {
+					hud2EffectObserved.Store(int64(asyncVal.Get()))
+				})
+				return ui.Label().Text("ok")
+			}),
+		), godot.MountOptions{Runtime: sharedRT})
+		defer hud2.Destroy()
+
+		// Destroy oldHUD after hud2 mounted, plus 20 rapid transient HUD mount/destroy cycles on sharedRT!
+		oldHUD.Destroy()
+		for i := 0; i < 20; i++ {
+			transient := godot.MountApp(stage, ui.Label("Transient"), godot.MountOptions{Runtime: sharedRT})
+			transient.Destroy()
+		}
+
+		if hud2.Control().AsNode().IsProcessing() {
+			t.Fatal("expected surviving hud2 to remain asleep (SetProcess(false)) after sibling HUD churn")
+		}
+
+		// Fire ScheduleAsync from a real background goroutine while hud2 is asleep!
+		dispatched := make(chan struct{})
+		go func() {
+			sharedRT.ScheduleAsync(func() {
+				asyncVal.Set(2026)
+			})
+			close(dispatched)
+		}()
+		<-dispatched
+
+		// Step 2 frames so background wakeup + Process flush settle deterministically.
+		stepFrames(2)
+		if got := hud2EffectObserved.Load(); got != 2026 {
+			t.Fatalf("expected surviving hud2 Effect to wake from background ScheduleAsync and observe 2026, got %d", got)
+		}
+		if hud2.Control().AsNode().IsProcessing() {
+			t.Fatal("expected surviving hud2 to return to SetProcess(false) after draining ScheduleAsync")
+		}
+		lblID, ok := hud2.Host().FindByTestID("hud2-async-lbl")
+		if !ok {
+			t.Fatal("missing hud2-async-lbl")
+		}
+		lblNode, _ := hud2.Host().NodeOf(lblID)
+		lbl, _ := Object.As[Label.Instance](lblNode)
+		if lbl.Text() != "Async-2026" {
+			t.Fatalf("expected hud2 C++ Label updated to 'Async-2026', got %q", lbl.Text())
+		}
+		hud2.Destroy() // Destroy() is also deferred above -> exercises Destroy() idempotency too!
+	}
+
+	// Boundary 6: Simultaneous coexisting Multi-HUDs (TopHUD + BottomHUD) both alive on 1 Runtime
+	// + custom prevSched restoration after the last HUD is destroyed!
+	{
+		var prevSchedCalls atomic.Int64
+		customRT := signals.NewRuntime(signals.RuntimeOptions{
+			Scheduler:  func(func()) { prevSchedCalls.Add(1) },
+			OwnerCheck: signals.SerialGoroutines,
+		})
+		sharedNum := customRT.NewSignal(1)
+		var topFx, botFx atomic.Int64
+
+		topHUD := godot.MountApp(stage, ui.VBox(
+			ui.Label().BindText(runtime.Fn(func() string { return fmt.Sprintf("Top-%d", sharedNum.Get()) })).TestID("coexist-top-lbl"),
+			ui.Comp("TopFx", func(c *runtime.Ctx) runtime.View {
+				c.Effect("top", func() { topFx.Store(int64(sharedNum.Get())) })
+				return ui.Label().Text("t")
+			}),
+		), godot.MountOptions{Runtime: customRT})
+
+		botHUD := godot.MountApp(stage, ui.VBox(
+			ui.Label().BindText(runtime.Fn(func() string { return fmt.Sprintf("Bot-%d", sharedNum.Get()) })).TestID("coexist-bot-lbl"),
+			ui.Comp("BotFx", func(c *runtime.Ctx) runtime.View {
+				c.Effect("bot", func() { botFx.Store(int64(sharedNum.Get())) })
+				return ui.Label().Text("b")
+			}),
+		), godot.MountOptions{Runtime: customRT})
+
+		if topHUD.Control().AsNode().IsProcessing() || botHUD.Control().AsNode().IsProcessing() {
+			t.Fatal("expected both coexisting HUDs to start asleep (SetProcess(false))")
+		}
+
+		// Mutate shared signal once -> BOTH coexisting HUDs wake up, update C++ labels & Effects on Frame +1, and sleep!
+		sharedNum.Set(88)
+		if !topHUD.Control().AsNode().IsProcessing() || !botHUD.Control().AsNode().IsProcessing() {
+			t.Fatal("expected shared signal mutation to wake BOTH topHUD and botHUD")
+		}
+		stepFrames(1)
+		if topHUD.Control().AsNode().IsProcessing() || botHUD.Control().AsNode().IsProcessing() {
+			t.Fatal("expected both coexisting HUDs to return to SetProcess(false) after flush")
+		}
+		topNode, _ := topHUD.Host().NodeOf(mustFindID(t, topHUD.Host(), "coexist-top-lbl"))
+		botNode, _ := botHUD.Host().NodeOf(mustFindID(t, botHUD.Host(), "coexist-bot-lbl"))
+		topLbl, _ := Object.As[Label.Instance](topNode)
+		botLbl, _ := Object.As[Label.Instance](botNode)
+		if topLbl.Text() != "Top-88" || botLbl.Text() != "Bot-88" || topFx.Load() != 88 || botFx.Load() != 88 {
+			t.Fatalf("simultaneous multi-HUD sync mismatch: top=%q/%d bot=%q/%d",
+				topLbl.Text(), topFx.Load(), botLbl.Text(), botFx.Load())
+		}
+
+		// Destroy topHUD -> botHUD still wakes & updates cleanly!
+		topHUD.Destroy()
+		sharedNum.Set(99)
+		stepFrames(1)
+		if botLbl.Text() != "Bot-99" || botFx.Load() != 99 {
+			t.Fatalf("expected surviving botHUD to update to Bot-99, got %q/%d", botLbl.Text(), botFx.Load())
+		}
+
+		// Destroy last HUD (botHUD) -> customRT's original prevSched MUST be restored (0 map leak)!
+		botHUD.Destroy()
+		beforeRestoreCount := prevSchedCalls.Load()
+		standaloneFx := customRT.Effect(func() { _ = sharedNum.Get() })
+		customRT.Flush()
+		sharedNum.Set(100)
+		if prevSchedCalls.Load() <= beforeRestoreCount {
+			t.Fatal("expected original Runtime scheduler restored after last HUD Destroy()")
+		}
+		standaloneFx.Destroy()
+	}
+
+	// Boundary 7: Concurrent background goroutines hammering ScheduleAsync AT THE EXACT MOMENT
+	// app.Destroy() runs + advancing frames past C++ _flush_delete_queue memdelete (ObjectDB wakeNodeID safety)!
+	for round := 0; round < 10; round++ {
+		raceRT := godot.NewRuntime()
+		raceSig := raceRT.NewSignal(0)
+		victim := godot.MountApp(stage, ui.Label().BindText(runtime.Fn(func() string {
+			return fmt.Sprintf("R-%d", raceSig.Get())
+		})), godot.MountOptions{Runtime: raceRT})
+
+		var wg sync.WaitGroup
+		gun := make(chan struct{})
+		for g := 0; g < 8; g++ {
+			wg.Add(1)
+			go func(v int) {
+				defer wg.Done()
+				<-gun
+				for k := 0; k < 8; k++ {
+					raceRT.ScheduleAsync(func() {
+						raceSig.Set(v + k)
+					})
+				}
+			}(g * 10)
+		}
+		close(gun)
+		victim.Destroy()
+		stepFrames(2) // forces Godot C++ _flush_delete_queue memdelete while background calls drain!
+		wg.Wait()
+	}
+
+	// Boundary 8: Detached MountApp(Control.Nil) + Signal mutated WHILE STILL DETACHED -> then AddChild!
+	{
+		preRT := godot.NewRuntime()
+		preSig := preRT.NewSignal("Cold-Boot")
+		preApp := godot.MountApp(Control.Nil, ui.Label().BindText(runtime.S[string](preSig)).TestID("prewarm-lbl"),
+			godot.MountOptions{Runtime: preRT})
+		// Mutate signal BEFORE attaching to SceneTree (without manual Flush):
+		preSig.Set("Mutated-While-Detached")
+		stage.AsNode().AddChild(preApp.Control().AsNode())
+		stepFrames(1)
+		if preApp.FlushCount() != 1 || preApp.Control().AsNode().IsProcessing() {
+			t.Fatalf("expected detached mutation to auto-flush once on Frame 1 and sleep, got flushes=%d proc=%v",
+				preApp.FlushCount(), preApp.Control().AsNode().IsProcessing())
+		}
+		preNode, _ := preApp.Host().NodeOf(mustFindID(t, preApp.Host(), "prewarm-lbl"))
+		preLbl, _ := Object.As[Label.Instance](preNode)
+		if preLbl.Text() != "Mutated-While-Detached" {
+			t.Fatalf("expected prewarmed label 'Mutated-While-Detached', got %q", preLbl.Text())
+		}
+		preApp.Destroy()
+	}
+
+	// Boundary 9: Reactive Unhide (hideSig: true -> false) + Asleep Button Click & Escape ShortcutInput
+	// + 15 full whole-HUD MountApp -> Destroy recreations!
+	{
+		uiRT := godot.NewRuntime()
+		hideTab := uiRT.NewSignal(true)
+		tabText := uiRT.NewSignal("Hidden-Init")
+		modalOpen := uiRT.NewSignal(false)
+		clicks := uiRT.NewSignal(0)
+		nextRenderCount := 0
+
+		hud := godot.MountApp(stage, ui.VBox(
+			ui.Button("WakeClick").OnClick(func() {
+				clicks.Set(clicks.Get() + 1)
+				modalOpen.Set(true)
+			}).TestID("asleep-btn"),
+			ui.Label().BindText(runtime.Fn(func() string { return fmt.Sprintf("Clicks-%d", clicks.Get()) })).TestID("asleep-clicks"),
+			ui.Comp("DeferredTab", func(c *runtime.Ctx) runtime.View {
+				c.AfterNextRender(runtime.AfterRenderSpec{Read: func() { nextRenderCount++ }})
+				return ui.Label().BindText(runtime.S[string](tabText)).TestID("deferred-tab-lbl")
+			}).WithMods(runtime.Mods{Hidden: runtime.S[bool](hideTab)}),
+			tkit.TDialog{
+				Open:     runtime.Bind[bool](modalOpen),
+				Title:    runtime.V("WakeModal"),
+				Children: ui.Label("Body").TestID("wake-modal-body"),
+			},
+		), godot.MountOptions{Runtime: uiRT})
+
+		// Mutate tabText while hidden -> 0 wakeups across 3 frames!
+		tabText.Set("Revealed-Fresh")
+		stepFrames(3)
+		if hud.FlushCount() != 0 || nextRenderCount != 0 || hud.Control().AsNode().IsProcessing() {
+			t.Fatalf("expected 0 wakeups while reactive tab hidden, got flushes=%d next=%d", hud.FlushCount(), nextRenderCount)
+		}
+
+		// Unhide reactive tab -> wakes once, updates C++ Label + fires deferred AfterNextRender, then sleeps!
+		hideTab.Set(false)
+		stepFrames(1)
+		tabNode, _ := hud.Host().NodeOf(mustFindID(t, hud.Host(), "deferred-tab-lbl"))
+		tabLbl, _ := Object.As[Label.Instance](tabNode)
+		if tabLbl.Text() != "Revealed-Fresh" || nextRenderCount != 1 || hud.Control().AsNode().IsProcessing() {
+			t.Fatalf("reactive unhide failed: text=%q next=%d proc=%v",
+				tabLbl.Text(), nextRenderCount, hud.Control().AsNode().IsProcessing())
+		}
+
+		// Click real Godot Button while asleep (without manual Flush) -> wakes Process strictly once, opens TDialog, and sleeps!
+		flushesBeforeClick := hud.FlushCount()
+		btnNode, _ := hud.Host().NodeOf(mustFindID(t, hud.Host(), "asleep-btn"))
+		Object.Call(btnNode, "emit_signal", "pressed")
+		stepFrames(1)
+		if hud.FlushCount() != flushesBeforeClick+1 {
+			t.Fatalf("expected Button press while asleep to wake Process strictly once (%d -> %d), got %d",
+				flushesBeforeClick, flushesBeforeClick+1, hud.FlushCount())
+		}
+		if _, open := hud.Host().FindByTestID("wake-modal-body"); !open || hud.Control().AsNode().IsProcessing() {
+			t.Fatal("expected TDialog mounted via auto-wake Process and UIRootNode back to SetProcess(false)")
+		}
+
+		// Press Escape via ShortcutInput while asleep -> closes TDialog synchronously (while C++ Leave Tween runs at 0 Go Process wakeups)!
+		esc := InputEventKey.New()
+		esc.SetKeycode(Input.KeyEscape)
+		esc.SetPressed(true)
+		hud.RootNode().ShortcutInput(esc.AsInputEvent())
+		if modalOpen.Get() || hud.Overlays().Len() != 0 || hud.Control().AsNode().IsProcessing() {
+			t.Fatalf("expected Escape ShortcutInput to close TDialog (open=%v overlays=%d) and remain SetProcess(false) (proc=%v)",
+				modalOpen.Get(), hud.Overlays().Len(), hud.Control().AsNode().IsProcessing())
+		}
+		flushesAfterEsc := hud.FlushCount()
+		stepFrames(3)
+		if hud.FlushCount() != flushesAfterEsc {
+			t.Fatalf("expected 0 extra flushes across 3 frames after Escape close, got %d -> %d", flushesAfterEsc, hud.FlushCount())
+		}
+		hud.Destroy()
+
+		// 15 full whole-HUD MountApp -> Destroy cycles in real Godot!
+		wholeHUDNextRuns := 0
+		for i := 0; i < 15; i++ {
+			cycleApp := godot.MountApp(stage, ui.Comp("CycleHUD", func(c *runtime.Ctx) runtime.View {
+				c.AfterNextRender(runtime.AfterRenderSpec{Read: func() { wholeHUDNextRuns++ }})
+				return ui.Label("cycle")
+			}), godot.MountOptions{})
+			stepFrames(1)
+			cycleApp.Destroy()
+		}
+		if wholeHUDNextRuns != 15 || stage.AsNode().GetChildCount() != 0 {
+			t.Fatalf("whole-HUD 15x cycle mismatch: nextRuns=%d children=%d",
+				wholeHUDNextRuns, stage.AsNode().GetChildCount())
+		}
+	}
 }

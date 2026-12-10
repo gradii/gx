@@ -2,6 +2,7 @@ package godot
 
 import (
 	"sync"
+	"sync/atomic"
 
 	"github.com/gradii/gx/headless"
 	"github.com/gradii/gx/runtime"
@@ -15,6 +16,7 @@ import (
 	"graphics.gd/classdb/InputEventKey"
 	"graphics.gd/classdb/InputEventMouseButton"
 	"graphics.gd/classdb/LineEdit"
+	"graphics.gd/classdb/Node"
 	"graphics.gd/classdb/SceneTree"
 	"graphics.gd/classdb/SpinBox"
 	"graphics.gd/classdb/TextEdit"
@@ -23,7 +25,81 @@ import (
 	"graphics.gd/variant/Object"
 )
 
-var registerOnce sync.Once
+var (
+	registerOnce    sync.Once
+	runtimeMuxMu    sync.Mutex
+	runtimeWakeMuxs = make(map[*signals.Runtime]*runtimeWakeMux)
+)
+
+type runtimeWakeMux struct {
+	apps []*App
+	prev func(func())
+}
+
+func (m *runtimeWakeMux) dispatch(func()) {
+	var stackBuf [4]*App
+	runtimeMuxMu.Lock()
+	targets := append(stackBuf[:0], m.apps...)
+	runtimeMuxMu.Unlock()
+	for _, a := range targets {
+		a.onRuntimeScheduled()
+	}
+}
+
+// attachRuntimeWakeup subscribes app to srt's Effect/ScheduleAsync scheduler without
+// clobbering sibling HUDs or overlapping scene-transition MountApp/Destroy lifecycles.
+func attachRuntimeWakeup(srt *signals.Runtime, app *App) func() {
+	if srt == nil || app == nil {
+		return func() {}
+	}
+	runtimeMuxMu.Lock()
+	mux := runtimeWakeMuxs[srt]
+	install := false
+	if mux == nil {
+		mux = &runtimeWakeMux{}
+		runtimeWakeMuxs[srt] = mux
+		install = true
+	}
+	mux.apps = append(mux.apps, app)
+	runtimeMuxMu.Unlock()
+
+	if install {
+		prev := srt.SetScheduler(mux.dispatch)
+		runtimeMuxMu.Lock()
+		mux.prev = prev
+		runtimeMuxMu.Unlock()
+	}
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			var restore func(func())
+			shouldRestore := false
+			runtimeMuxMu.Lock()
+			if cur := runtimeWakeMuxs[srt]; cur == mux {
+				for i, a := range mux.apps {
+					if a == app {
+						last := len(mux.apps) - 1
+						mux.apps[i] = mux.apps[last]
+						mux.apps[last] = nil
+						mux.apps = mux.apps[:last]
+						break
+					}
+				}
+				if len(mux.apps) == 0 {
+					delete(runtimeWakeMuxs, srt)
+					restore = mux.prev
+					shouldRestore = true
+				}
+			}
+			runtimeMuxMu.Unlock()
+
+			if shouldRestore && restore != nil {
+				srt.SetScheduler(restore)
+			}
+		})
+	}
+}
 
 // RegisterClasses registers gx/godot's Control.Extension classes with Godot's ClassDB.
 // Safe to call multiple times; must be called before loading the main scene.
@@ -61,28 +137,48 @@ type UIRootNode struct {
 	app *App
 }
 
+// Ready runs immediately after Godot C++ NOTIFICATION_READY (which implicitly enables
+// processing on any Node overriding _process). If MountApp ran detached (e.g. Control.Nil
+// prior to SceneTree.Add), Ready requests one post-entry AfterRender pass when layout
+// hooks exist, then syncs UIRootNode to SetProcess(false) whenever quiescent.
+func (n *UIRootNode) Ready() {
+	if a := n.app; a != nil && !a.destroyed.Load() {
+		if a.mountedDetached && a.rootRef != nil {
+			a.mountedDetached = false
+			a.rootRef.Tree().RequestAfterRender()
+		}
+		a.syncProcessState()
+	}
+}
+
 // ExitTree runs automatically when Godot's SceneTree shuts down (e.g. window close
 // or tree.Quit()), cleaning up Go reactive watches and DI services without touching
 // already-tearing-down C++ scene nodes, and making post-Scene() Destroy() idempotent.
 func (n *UIRootNode) ExitTree() {
-	if n.app != nil && !n.app.destroyed {
+	if n.app != nil && !n.app.destroyed.Load() {
 		n.app.teardownFromSceneExit()
 	}
 }
 
-// Process flushes coalesced signal updates top-down once per Godot idle frame.
+// Process flushes coalesced signal updates top-down once per Godot idle frame when
+// dirty, and immediately suspends itself via SetProcess(false) once drained.
 func (n *UIRootNode) Process(_ Float.X) {
-	if n.app != nil {
-		n.app.Flush()
-		if n.app.quitFramesLeft > 0 {
-			n.app.quitFramesLeft--
-			if n.app.quitFramesLeft == 0 {
-				if tree := SceneTree.Get(n.Super().AsNode()); tree != SceneTree.Nil {
-					tree.Quit()
-				}
+	a := n.app
+	if a == nil || a.destroyed.Load() {
+		return
+	}
+	if a.HasPendingWork() {
+		a.Flush()
+	}
+	if a.quitFramesLeft > 0 {
+		a.quitFramesLeft--
+		if a.quitFramesLeft == 0 {
+			if tree := SceneTree.Get(n.Super().AsNode()); tree != SceneTree.Nil {
+				tree.Quit()
 			}
 		}
 	}
+	a.sleepIfIdle()
 }
 
 // Input intercepts outside pointer-down events when a dismissible dropdown/popover/modal
@@ -139,20 +235,27 @@ func (n *UIRootNode) ShortcutInput(event InputEvent.Instance) {
 // coordinating stacked portal overlay layers ("popover", "modal", "tooltip",
 // "toast"), live ThemeToken hot-swap, and LIFO Escape/focus management.
 type App struct {
-	node           *UIRootNode
-	srt            *signals.Runtime
-	host           *Host
-	overlays       *headless.OverlayStack
-	rootRef        *runtime.RootRef
-	themeSig       *signals.Signal[style.Tokens]
-	themeFx        *signals.EffectRef
-	contentLayer   Control.Instance
-	modalLayer     Control.Instance
-	popoverLayer   Control.Instance
-	tooltipLayer   Control.Instance
-	toastLayer     Control.Instance
-	quitFramesLeft int
-	destroyed      bool
+	node            *UIRootNode
+	wakeNodeID      Object.ID
+	srt             *signals.Runtime
+	detachSched     func()
+	host            *Host
+	overlays        *headless.OverlayStack
+	rootRef         *runtime.RootRef
+	themeSig        *signals.Signal[style.Tokens]
+	themeFx         *signals.EffectRef
+	contentLayer    Control.Instance
+	modalLayer      Control.Instance
+	popoverLayer    Control.Instance
+	tooltipLayer    Control.Instance
+	toastLayer      Control.Instance
+	flushCount      atomic.Uint64
+	quitFramesLeft  int
+	mountedDetached bool
+	rtDirty         atomic.Bool
+	awake           atomic.Bool
+	mounting        atomic.Bool
+	destroyed       atomic.Bool
 }
 
 // MountApp creates and attaches a full-rect UIRootNode mounting view with stacked
@@ -173,8 +276,6 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 	srt := opts.Runtime
 	if srt == nil {
 		srt = NewRuntime()
-	} else {
-		srt.SetScheduler(func(func()) {})
 	}
 
 	themeSig := opts.ThemeSig
@@ -202,19 +303,23 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 	}
 
 	app := &App{
-		node:           uiNode,
-		srt:            srt,
-		host:           host,
-		overlays:       headless.NewOverlayStack(),
-		themeSig:       themeSig,
-		contentLayer:   mkLayer("GXContent"),
-		popoverLayer:   mkLayer("GXPopovers"),
-		modalLayer:     mkLayer("GXModals"),
-		tooltipLayer:   mkLayer("GXTooltips"),
-		toastLayer:     mkLayer("GXToasts"),
-		quitFramesLeft: opts.AutoQuitAfterFrames,
+		node:            uiNode,
+		wakeNodeID:      Object.Instance(rootCtrl.AsObject()).ID(),
+		srt:             srt,
+		host:            host,
+		overlays:        headless.NewOverlayStack(),
+		themeSig:        themeSig,
+		contentLayer:    mkLayer("GXContent"),
+		popoverLayer:    mkLayer("GXPopovers"),
+		modalLayer:      mkLayer("GXModals"),
+		tooltipLayer:    mkLayer("GXTooltips"),
+		toastLayer:      mkLayer("GXToasts"),
+		quitFramesLeft:  opts.AutoQuitAfterFrames,
+		mountedDetached: !rootCtrl.AsNode().IsInsideTree(),
 	}
+	app.mounting.Store(true)
 	uiNode.app = app
+	app.detachSched = attachRuntimeWakeup(srt, app)
 
 	contentID := host.WrapExternalParent(app.contentLayer.AsNode())
 	popoverID := host.WrapExternalParent(app.popoverLayer.AsNode())
@@ -243,6 +348,7 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 		contentID,
 		view,
 		runtime.WithEnv(runtime.NewEnv(bindings...)),
+		runtime.WithWakeup(app.wake),
 		runtime.WithOverlayRoot(popoverID),
 		runtime.WithPortalLayer("overlay", popoverID),
 		runtime.WithPortalLayer("popover", popoverID),
@@ -250,8 +356,10 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 		runtime.WithPortalLayer("tooltip", tooltipID),
 		runtime.WithPortalLayer("toast", toastID),
 	)
+	app.rtDirty.Store(false)
+	app.mounting.Store(false)
 
-	rootCtrl.AsNode().SetProcess(true)
+	app.syncProcessState()
 	rootCtrl.AsNode().SetProcessInput(true)
 	rootCtrl.AsNode().SetProcessShortcutInput(true)
 	return app
@@ -264,16 +372,104 @@ func (a *App) Host() *Host                                { return a.host }
 func (a *App) Overlays() *headless.OverlayStack           { return a.overlays }
 func (a *App) Root() *runtime.RootRef                     { return a.rootRef }
 func (a *App) ThemeSignal() *signals.Signal[style.Tokens] { return a.themeSig }
+
+// FlushCount returns the cumulative number of post-mount App.Flush() executions
+// (0 across idle Zoneless frames when no reactive work is pending).
+func (a *App) FlushCount() uint64 {
+	if a == nil {
+		return 0
+	}
+	return a.flushCount.Load()
+}
+
+// HasPendingWork reports whether dirty UI Watch blocks, Effects, ScheduleAsync callbacks,
+// or phased AfterRender hooks await execution on the next Flush().
+func (a *App) HasPendingWork() bool {
+	if a == nil || a.destroyed.Load() {
+		return false
+	}
+	if a.rtDirty.Load() {
+		return true
+	}
+	return a.rootRef != nil && a.rootRef.Tree().HasPendingWork()
+}
+
+func (a *App) shouldProcess() bool {
+	return !a.destroyed.Load() && (a.HasPendingWork() || a.quitFramesLeft > 0)
+}
+
+func (a *App) setNodeProcess(enable bool) {
+	if a == nil || a.wakeNodeID == 0 || a.destroyed.Load() {
+		return
+	}
+	inst := a.wakeNodeID.Instance()
+	if inst == Object.Nil || a.destroyed.Load() {
+		return
+	}
+	if n, ok := Object.As[Node.Instance](inst); ok && !n.IsQueuedForDeletion() {
+		n.SetProcess(enable)
+	}
+}
+
+func (a *App) wake() {
+	if a == nil || a.mounting.Load() || a.destroyed.Load() {
+		return
+	}
+	if a.awake.CompareAndSwap(false, true) {
+		a.setNodeProcess(true)
+	}
+}
+
+func (a *App) onRuntimeScheduled() {
+	if a == nil || a.destroyed.Load() {
+		return
+	}
+	a.rtDirty.Store(true)
+	a.wake()
+}
+
+func (a *App) syncProcessState() {
+	if a == nil || a.wakeNodeID == 0 || a.destroyed.Load() {
+		return
+	}
+	want := a.shouldProcess()
+	a.awake.Store(want)
+	a.setNodeProcess(want)
+}
+
+func (a *App) sleepIfIdle() {
+	if a == nil || a.wakeNodeID == 0 || a.destroyed.Load() || a.shouldProcess() {
+		return
+	}
+	if a.awake.CompareAndSwap(true, false) {
+		if a.shouldProcess() {
+			if a.awake.CompareAndSwap(false, true) {
+				return
+			}
+		}
+		a.setNodeProcess(false)
+	}
+}
+
 func (a *App) Flush() {
+	if a == nil || a.destroyed.Load() {
+		return
+	}
+	a.flushCount.Add(1)
+	a.rtDirty.Store(false)
 	if a.rootRef != nil {
 		a.rootRef.Flush()
 	}
+	a.sleepIfIdle()
 }
 
 // IsTyping reports whether the user currently has keyboard focus inside a text-entry
 // control (LineEdit, TextEdit, or SpinBox), allowing game WASD/hotkey handlers in
 // _UnhandledInput to yield cleanly.
 func (a *App) IsTyping() bool {
+	if a == nil || a.destroyed.Load() || a.node == nil {
+		return false
+	}
 	vp := Viewport.Get(a.node.Super().AsNode())
 	if vp == Viewport.Nil {
 		return false
@@ -297,6 +493,9 @@ func (a *App) IsTyping() bool {
 // IsPointerOverUI reports whether the mouse cursor is currently hovering an interactive
 // GUI Control (useful for suppressing 2D/3D world zoom/click selection).
 func (a *App) IsPointerOverUI() bool {
+	if a == nil || a.destroyed.Load() || a.node == nil {
+		return false
+	}
 	vp := Viewport.Get(a.node.Super().AsNode())
 	if vp == Viewport.Nil {
 		return false
@@ -305,10 +504,9 @@ func (a *App) IsPointerOverUI() bool {
 }
 
 func (a *App) teardownFromSceneExit() {
-	if a.destroyed {
+	if !a.destroyed.CompareAndSwap(false, true) {
 		return
 	}
-	a.destroyed = true
 	a.host.sceneShuttingDown = true
 	if a.themeFx != nil {
 		a.themeFx.Destroy()
@@ -318,6 +516,10 @@ func (a *App) teardownFromSceneExit() {
 		a.rootRef.Destroy()
 		a.rootRef = nil
 	}
+	if a.detachSched != nil {
+		a.detachSched()
+		a.detachSched = nil
+	}
 	if a.node != nil {
 		a.node.app = nil
 	}
@@ -326,10 +528,9 @@ func (a *App) teardownFromSceneExit() {
 // Destroy tears down the mounted reactive UI tree, effects, and UIRootNode cleanly.
 // Safe and idempotent even if called after startup.Scene() has already exited.
 func (a *App) Destroy() {
-	if a.destroyed {
+	if !a.destroyed.CompareAndSwap(false, true) {
 		return
 	}
-	a.destroyed = true
 	if a.themeFx != nil {
 		a.themeFx.Destroy()
 		a.themeFx = nil
@@ -337,6 +538,10 @@ func (a *App) Destroy() {
 	if a.rootRef != nil {
 		a.rootRef.Destroy()
 		a.rootRef = nil
+	}
+	if a.detachSched != nil {
+		a.detachSched()
+		a.detachSched = nil
 	}
 	if a.node != nil {
 		n := a.node
