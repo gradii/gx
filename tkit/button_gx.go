@@ -39,6 +39,7 @@ var _gxStyle_TButton_ghost = style.NewClass("TButton.ghost",
 var _gxTView_TButton = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TButton", File: "button.gx", Line: 3}
 
 var (
+	_gxClassCombos_TButton_0 = [8][]*style.Class{{_gxStyle_TButton_base}, {_gxStyle_TButton_base, _gxStyle_TButton_primary}, {_gxStyle_TButton_base, _gxStyle_TButton_danger}, {_gxStyle_TButton_base, _gxStyle_TButton_primary, _gxStyle_TButton_danger}, {_gxStyle_TButton_base, _gxStyle_TButton_ghost}, {_gxStyle_TButton_base, _gxStyle_TButton_primary, _gxStyle_TButton_ghost}, {_gxStyle_TButton_base, _gxStyle_TButton_danger, _gxStyle_TButton_ghost}, {_gxStyle_TButton_base, _gxStyle_TButton_primary, _gxStyle_TButton_danger, _gxStyle_TButton_ghost}}
 	_gxClasses_TButton_0     = []*style.Class{_gxStyle_TButton_base}
 	_gxCondClasses_TButton_0 = []*style.Class{_gxStyle_TButton_primary, _gxStyle_TButton_danger, _gxStyle_TButton_ghost}
 )
@@ -112,7 +113,7 @@ func (u TButton) Mount(m *runtime.Assembler) {
 		}
 		if !_b.init || _cMask0 != _b.prevClass0 {
 			_b.prevClass0 = _cMask0
-			runtime.SyncRootClasses(_host, _b.n0, schema.Button.BaseTheme, _gxClasses_TButton_0, _gxCondClasses_TButton_0, _cMask0, style.LayoutSpec{}, u.Mods, _b.init)
+			runtime.SyncRootClassCombo(_host, _b.n0, schema.Button.BaseTheme, _gxClassCombos_TButton_0[_cMask0&0x7], _gxClasses_TButton_0, _gxCondClasses_TButton_0, _cMask0, style.LayoutSpec{}, u.Mods, _b.init)
 		}
 //line button.gx:45
 		_v0 := u.Label.Get()

@@ -18,6 +18,8 @@ func (sb *subBlockBuilder) emitNode(n Node) error {
 		return sb.emitFor(tn)
 	case *KeyNode:
 		return sb.emitKey(tn)
+	case *LetNode:
+		return sb.emitLet(tn)
 	default:
 		return fmt.Errorf("unsupported AST node %T", n)
 	}
@@ -43,7 +45,7 @@ func (sb *subBlockBuilder) emitElement(el *ElementNode) error {
 				transExpr = te
 			}
 		}
-		childView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, true, sb.subDecls)
+		childView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, sb.childLetScope(""), true, sb.subDecls)
 		if err != nil {
 			return err
 		}
@@ -82,7 +84,7 @@ func (sb *subBlockBuilder) emitSlotOutlet(el *ElementNode) error {
 		}
 		var argExpr string
 		if argAttr.Kind == AttrExpr {
-			argExpr = rewriteDollarVars(argAttr.Value, sb.loops)
+			argExpr = sb.rewriteMountExpr(argAttr.Value)
 		} else {
 			argExpr = formatUntypedStaticLiteral(*argAttr)
 		}
@@ -92,7 +94,7 @@ func (sb *subBlockBuilder) emitSlotOutlet(el *ElementNode) error {
 			fmt.Fprintf(&sb.buf, "\t\tm.Project(%s.%s(%s))\n\t}\n", recv, slotName, argExpr)
 			return nil
 		}
-		fbView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, false, sb.subDecls)
+		fbView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, sb.childLetScope(""), false, sb.subDecls)
 		if err != nil {
 			return err
 		}
@@ -107,7 +109,7 @@ func (sb *subBlockBuilder) emitSlotOutlet(el *ElementNode) error {
 		fmt.Fprintf(&sb.buf, "\tm.Project(%s.%s)\n", recv, slotName)
 		return nil
 	}
-	fbView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, false, sb.subDecls)
+	fbView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, sb.childLetScope(""), false, sb.subDecls)
 	if err != nil {
 		return err
 	}
@@ -160,13 +162,13 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 				return fmt.Errorf("%s:%d: undefined <style> class %q in class:%s", sb.gc.file.Filename, a.Pos.Line, a.Name, a.Name)
 			}
 			condClassVars = append(condClassVars, clsVar)
-			condBits = append(condBits, condBitExpr{expr: a.Value, line: a.Pos.Line})
+			condBits = append(condBits, condBitExpr{expr: sb.rewriteWatchExpr(a.Value), line: a.Pos.Line})
 			needsField = true
 		case AttrRawProp:
 			return fmt.Errorf("%s:%d: raw:%s is only valid on Go component struct fields, not native widget <%s>",
 				sb.gc.file.Filename, a.Pos.Line, a.Name, el.Tag)
 		default:
-			if layAccum.addAttr(*a, sb.loops) {
+			if layAccum.addAttr(*a, sb.mountLets, sb.loops) {
 				continue
 			}
 			switch a.Name {
@@ -184,7 +186,7 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 			case "hidden":
 				if isContainer {
 					if a.Kind == AttrExpr {
-						expr := rewriteDollarVars(a.Value, sb.loops)
+						expr := sb.rewriteMountExpr(a.Value)
 						containerHiddenIn = fmt.Sprintf("%s.Fn(func() bool {\n%s//line %s:%d\n\t\treturn %s\n\t})",
 							rt, pLine, sb.gc.file.Filename, a.Pos.Line, expr)
 					} else {
@@ -224,9 +226,18 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 	}
 
 	hasDynClass := len(condBits) > 0
-	baseClsExpr := sb.gc.hoistClassSlice(baseClassVars)
-	condClsExpr := sb.gc.hoistCondClassSlice(condClassVars)
-	forceStyleInCall := isSingleRoot || !isContainer || hasDynClass || baseClsExpr != "nil"
+	var baseClsExpr, condClsExpr, comboTableExpr string
+	if hasDynClass {
+		comboTableExpr = sb.gc.hoistClassComboTable(baseClassVars, condClassVars)
+	}
+	if !hasDynClass || isSingleRoot || comboTableExpr == "" {
+		baseClsExpr = sb.gc.hoistClassSlice(baseClassVars)
+		condClsExpr = sb.gc.hoistCondClassSlice(condClassVars)
+	} else {
+		baseClsExpr = "nil"
+		condClsExpr = "nil"
+	}
+	forceStyleInCall := isSingleRoot || !isContainer || hasDynClass || baseClsExpr != "nil" || len(baseClassVars) > 0
 	layExpr, hasLayout := sb.gc.finishLayoutExpr(layAccum, forceStyleInCall || !layAccum.isEmpty())
 
 	var nRef string
@@ -278,15 +289,16 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 	if hasDynClass {
 		ci := len(sb.classSyncs)
 		sb.classSyncs = append(sb.classSyncs, classWatchSync{
-			nodeField:     nRef,
-			prevField:     fmt.Sprintf("%s.prevClass%d", sb.blockVar, ci),
-			maskType:      pickCondMaskType(len(condBits), isSingleRoot),
-			baseThemeExpr: wSpec.SchemaExpr + ".BaseTheme",
-			baseClsExpr:   baseClsExpr,
-			condClsExpr:   condClsExpr,
-			layoutExpr:    layExpr,
-			isRoot:        isSingleRoot,
-			conds:         condBits,
+			nodeField:      nRef,
+			prevField:      fmt.Sprintf("%s.prevClass%d", sb.blockVar, ci),
+			maskType:       pickCondMaskType(len(condBits), isSingleRoot),
+			baseThemeExpr:  wSpec.SchemaExpr + ".BaseTheme",
+			baseClsExpr:    baseClsExpr,
+			condClsExpr:    condClsExpr,
+			comboTableExpr: comboTableExpr,
+			layoutExpr:     layExpr,
+			isRoot:         isSingleRoot,
+			conds:          condBits,
 		})
 	}
 
@@ -327,7 +339,7 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 			nodeField: nRef,
 			prevField: fmt.Sprintf("%s.prev%d", sb.blockVar, prevIdx),
 			goType:    "bool",
-			expr:      leafDynHiddenAttr.Value,
+			expr:      sb.rewriteWatchExpr(leafDynHiddenAttr.Value),
 			line:      leafDynHiddenAttr.Pos.Line,
 			isHidden:  true,
 		})
@@ -338,7 +350,7 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 		switch a.Kind {
 		case AttrRef:
 			fmt.Fprintf(&sb.buf, "//line %s:%d\n", sb.gc.file.Filename, a.Pos.Line)
-			fmt.Fprintf(&sb.buf, "\tm.BindControlRef(%s, %s)\n", a.Value, nRef)
+			fmt.Fprintf(&sb.buf, "\tm.BindControlRef(%s, %s)\n", sb.rewriteMountExpr(a.Value), nRef)
 
 		case AttrModel:
 			mpVar, ok := sb.gc.cat.LookupWidgetModel(a.Name)
@@ -350,7 +362,7 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 			}
 			sb.gc.recordPkgImport(sb.gc.cat.LookupModelImport(a.Name))
 			fmt.Fprintf(&sb.buf, "//line %s:%d\n", sb.gc.file.Filename, a.Pos.Line)
-			fmt.Fprintf(&sb.buf, "\t%s.BindModel(m, %s, %s, %s)\n", rt, nRef, mpVar, sb.gc.wrapModelArg(a.Value))
+			fmt.Fprintf(&sb.buf, "\t%s.BindModel(m, %s, %s, %s)\n", rt, nRef, mpVar, sb.gc.wrapModelArg(sb.rewriteMountExpr(a.Value)))
 
 		case AttrEvent:
 			evSpec, ok := sb.gc.cat.LookupWidgetEvent(a.Name)
@@ -361,7 +373,7 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 				sb.gc.needsSchema = true
 			}
 			sb.gc.recordPkgImport(evSpec.NeedsPkg)
-			expr := rewriteDollarVars(a.Value, sb.loops)
+			expr := sb.rewriteMountExpr(a.Value)
 			if evSpec.IsAction {
 				fmt.Fprintf(&sb.buf, "\t%s.OnAction(m, %s, %s, func() {\n%s//line %s:%d\n\t\t%s\n\t})\n",
 					rt, nRef, evSpec.SchemaExpr, pLine, sb.gc.file.Filename, a.Pos.Line, expr)
@@ -386,7 +398,7 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 						nodeField: nRef,
 						prevField: fmt.Sprintf("%s.prev%d", sb.blockVar, prevIdx),
 						goType:    pSpec.GoType,
-						expr:      a.Value,
+						expr:      sb.rewriteWatchExpr(a.Value),
 						line:      a.Pos.Line,
 						spec:      pSpec,
 					})
@@ -409,26 +421,30 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 		}
 		subSlotExpr = sb.gc.qualifyRuntimeExpr(subSlotExpr)
 		fmt.Fprintf(&sb.buf, "\t_prevSub := m.SubSlotBegin(%s)\n", subSlotExpr)
+		savedSlotScope := sb.snapshotLexicalLetScope()
 		for _, ch := range ns.Content {
 			if err := sb.emitNode(ch); err != nil {
 				return err
 			}
 		}
+		sb.restoreLexicalLetScope(savedSlotScope)
 		sb.buf.WriteString("\tm.SubSlotEnd(_prevSub)\n")
 	}
 
 	if containerHiddenIn != "" {
-		childView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, true, sb.subDecls)
+		childView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, sb.childLetScope(""), true, sb.subDecls)
 		if err != nil {
 			return err
 		}
 		fmt.Fprintf(&sb.buf, "\tm.MountHiddenChildren(%s, %s, %s)\n", nRef, containerHiddenIn, childView)
 	} else {
+		savedChildScope := sb.snapshotLexicalLetScope()
 		for _, ch := range el.Children {
 			if err := sb.emitNode(ch); err != nil {
 				return err
 			}
 		}
+		sb.restoreLexicalLetScope(savedChildScope)
 	}
 	sb.buf.WriteString("\tm.ElemEnd()\n")
 	return nil
@@ -473,7 +489,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 			if !ok {
 				return fmt.Errorf("%s:%d: undefined <style> class %q", sb.gc.file.Filename, a.Pos.Line, a.Name)
 			}
-			expr := rewriteDollarVars(a.Value, sb.loops)
+			expr := sb.rewriteMountExpr(a.Value)
 			extConds = append(extConds, fmt.Sprintf("%s.CondClass{Class: %s, When: %s.Fn(func() bool {\n%s//line %s:%d\n\t\treturn %s\n\t})}",
 				rt, clsVar, rt, pLine, sb.gc.file.Filename, a.Pos.Line, expr))
 		case a.Name == "testID":
@@ -481,7 +497,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 		case a.Name == "tooltip":
 			recordMod("tooltip", a.Pos.Line)
 			if a.Kind == AttrExpr {
-				expr := rewriteDollarVars(a.Value, sb.loops)
+				expr := sb.rewriteMountExpr(a.Value)
 				modsFields = append(modsFields, fmt.Sprintf("Tooltip: %s.Fn(func() string {\n%s//line %s:%d\n\t\treturn %s\n\t})",
 					rt, pLine, sb.gc.file.Filename, a.Pos.Line, expr))
 			} else {
@@ -489,7 +505,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 			}
 		case a.Name == "hidden":
 			if a.Kind == AttrExpr {
-				expr := rewriteDollarVars(a.Value, sb.loops)
+				expr := sb.rewriteMountExpr(a.Value)
 				modsFields = append(modsFields, fmt.Sprintf("Hidden: %s.Fn(func() bool {\n%s//line %s:%d\n\t\treturn %s\n\t})",
 					rt, pLine, sb.gc.file.Filename, a.Pos.Line, expr))
 			} else {
@@ -497,7 +513,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 			}
 		case a.Name == "expand" || a.Name == "flex" || a.Name == "clip" || a.Name == "minWidth" || a.Name == "minHeight":
 			recordMod(a.Name, a.Pos.Line)
-			layAccum.addAttr(a, sb.loops)
+			layAccum.addAttr(a, sb.mountLets, sb.loops)
 		case a.Kind == AttrTransition:
 			te, err := sb.gc.compileTransitionAttr(a)
 			if err != nil {
@@ -506,7 +522,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 			modsFields = append(modsFields, "Transition: "+te)
 
 		case a.Kind == AttrRawProp:
-			expr := rewriteDollarVars(strings.TrimSpace(a.Value), sb.loops)
+			expr := sb.rewriteMountExpr(strings.TrimSpace(a.Value))
 			fields = append(fields, fmt.Sprintf("\n//line %s:%d\n\t\t%s: %s", sb.gc.file.Filename, a.Pos.Line, a.Name, expr))
 
 		case a.Kind == AttrModel:
@@ -516,7 +532,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 						sb.gc.file.Filename, a.Pos.Line, el.Tag, a.Name)
 				}
 			}
-			fields = append(fields, fmt.Sprintf("\n//line %s:%d\n\t\t%s: %s", sb.gc.file.Filename, a.Pos.Line, a.Name, sb.gc.wrapModelArg(a.Value)))
+			fields = append(fields, fmt.Sprintf("\n//line %s:%d\n\t\t%s: %s", sb.gc.file.Filename, a.Pos.Line, a.Name, sb.gc.wrapModelArg(sb.rewriteMountExpr(a.Value))))
 
 		case a.Kind == AttrEvent:
 			evField, err := sb.emitCustomComponentEventField(el, a, peerSig, hasPeerSig, preamble)
@@ -540,7 +556,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 					isDirect = true
 				}
 			}
-			expr := rewriteDollarVars(trimmed, sb.loops)
+			expr := sb.rewriteMountExpr(trimmed)
 			if isDirect {
 				fields = append(fields, fmt.Sprintf("\n//line %s:%d\n\t\t%s: %s", sb.gc.file.Filename, a.Pos.Line, a.Name, expr))
 			} else if hasParam && pDecl.Kind == ParamIn {
@@ -552,13 +568,13 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 				sb.gc.livePropCounter++
 				lpVar := fmt.Sprintf("_lp%d", sb.gc.livePropCounter)
 				fmt.Fprintf(&sb.buf, "//line %s:%d\n\t%s := %s.NewLiveProp(m, %s)\n", sb.gc.file.Filename, a.Pos.Line, lpVar, rt, expr)
-				sb.liveProps = append(sb.liveProps, livePropSync{sigVar: lpVar, expr: trimmed, line: a.Pos.Line})
+				sb.liveProps = append(sb.liveProps, livePropSync{sigVar: lpVar, expr: sb.rewriteWatchExpr(trimmed), line: a.Pos.Line})
 				fields = append(fields, fmt.Sprintf("%s: %s.S(%s)", a.Name, rt, lpVar))
 			} else {
 				sb.gc.livePropCounter++
 				lpVar := fmt.Sprintf("_lp%d", sb.gc.livePropCounter)
 				fmt.Fprintf(&sb.buf, "//line %s:%d\n\t%s := %s.NewLiveProp(m, %s)\n", sb.gc.file.Filename, a.Pos.Line, lpVar, rt, expr)
-				sb.liveProps = append(sb.liveProps, livePropSync{sigVar: lpVar, expr: trimmed, line: a.Pos.Line})
+				sb.liveProps = append(sb.liveProps, livePropSync{sigVar: lpVar, expr: sb.rewriteWatchExpr(trimmed), line: a.Pos.Line})
 				fields = append(fields, fmt.Sprintf("%s: %s.S(%s)", a.Name, rt, lpVar))
 			}
 
@@ -596,7 +612,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 					sb.gc.file.Filename, el.Pos.Line, el.Tag)
 			}
 		}
-		chView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, false, sb.subDecls)
+		chView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, sb.childLetScope(""), false, sb.subDecls)
 		if err != nil {
 			return err
 		}
@@ -619,7 +635,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 				if !ok {
 					argType = substituteTypeParams(pDecl.SlotArgType, peerSig.TypeParamNames, el.TypeArgs)
 				}
-				nsView, err := sb.gc.emitSubBlockView(ns.Content, sb.loops, false, sb.subDecls)
+				nsView, err := sb.gc.emitSubBlockView(ns.Content, sb.loops, sb.childLetScope(ns.LetVar), false, sb.subDecls)
 				if err != nil {
 					return err
 				}
@@ -631,7 +647,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 			return fmt.Errorf("%s:%d: scoped slot `<:%s let:%s>` on external component <%s> requires explicit typed func prop `raw:%s={func(%s Type) %s.View { ... }}`",
 				sb.gc.file.Filename, ns.Line, ns.Name, ns.LetVar, el.Tag, ns.Name, ns.LetVar, rt)
 		}
-		nsView, err := sb.gc.emitSubBlockView(ns.Content, sb.loops, false, sb.subDecls)
+		nsView, err := sb.gc.emitSubBlockView(ns.Content, sb.loops, sb.childLetScope(""), false, sb.subDecls)
 		if err != nil {
 			return err
 		}
@@ -666,7 +682,7 @@ func (sb *subBlockBuilder) emitCustomComponentEventField(
 	preamble string,
 ) (string, error) {
 	trimmed := strings.TrimSpace(a.Value)
-	expr := rewriteDollarVars(trimmed, sb.loops)
+	expr := sb.rewriteMountExpr(trimmed)
 	hasDollarEvent := containsDollarEvent(trimmed)
 
 	// Explicit Go function literal `func(...) { ... }` — never double-wrap in `func() { ... }`.

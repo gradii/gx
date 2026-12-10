@@ -35,10 +35,9 @@ var _gxTView_TInput = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", 
 
 var (
 	_gxLayout_TInput_0      = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}
-	_gxClasses_TInput_0     = []*style.Class{_gxStyle_TInput_field}
-	_gxCondClasses_TInput_0 = []*style.Class{_gxStyle_TInput_invalid}
-	_gxClasses_TInput_1     = []*style.Class{_gxStyle_TInput_clearBtn}
-	_gxClasses_TInput_2     = []*style.Class{_gxStyle_TInput_errText}
+	_gxClassCombos_TInput_0 = [2][]*style.Class{{_gxStyle_TInput_field}, {_gxStyle_TInput_field, _gxStyle_TInput_invalid}}
+	_gxClasses_TInput_0     = []*style.Class{_gxStyle_TInput_clearBtn}
+	_gxClasses_TInput_1     = []*style.Class{_gxStyle_TInput_errText}
 )
 
 type _tInputSubBlock1 struct {
@@ -113,7 +112,7 @@ func (u TInput) Mount(m *runtime.Assembler) {
 			return u.Clearable.Get() && u.Value.Get() != "" && !u.Disabled.Get()
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-			_n0 := m.ElemLeaf(schema.Button, _gxClasses_TInput_1, style.LayoutSpec{})
+			_n0 := m.ElemLeaf(schema.Button, _gxClasses_TInput_0, style.LayoutSpec{})
 //line input.gx:45
 			m.BindControlRef(trackFocus(m, falseIn()), _n0)
 			runtime.SetStatic(m, _n0, schema.PropText, "×")
@@ -131,7 +130,7 @@ func (u TInput) Mount(m *runtime.Assembler) {
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_sb := &_tInputSubBlock1{}
-			_sb.n0 = m.ElemLeaf(schema.Label, _gxClasses_TInput_2, style.LayoutSpec{})
+			_sb.n0 = m.ElemLeaf(schema.Label, _gxClasses_TInput_1, style.LayoutSpec{})
 			_host := m.Host()
 			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line input.gx:49
@@ -154,7 +153,7 @@ func (u TInput) Mount(m *runtime.Assembler) {
 		}
 		if !_b.init || _cMask0 != _b.prevClass0 {
 			_b.prevClass0 = _cMask0
-			runtime.SyncClasses(_host, _b.n0, schema.LineEdit.BaseTheme, _gxClasses_TInput_0, _gxCondClasses_TInput_0, uint64(_cMask0), _gxLayout_TInput_0, _b.init)
+			runtime.SyncClassCombo(_host, _b.n0, schema.LineEdit.BaseTheme, _gxClassCombos_TInput_0[_cMask0], _gxLayout_TInput_0, _b.init)
 		}
 //line input.gx:37
 		_v0 := u.Placeholder.Get()

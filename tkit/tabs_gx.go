@@ -77,6 +77,7 @@ var _gxStyle_TTab_active = style.NewClass("TTab.active",
 var _gxTView_TTab = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TTab", File: "tabs.gx", Line: 24}
 
 var (
+	_gxClassCombos_TTab_0 = [2][]*style.Class{{_gxStyle_TTab_tab}, {_gxStyle_TTab_tab, _gxStyle_TTab_active}}
 	_gxClasses_TTab_0     = []*style.Class{_gxStyle_TTab_tab}
 	_gxCondClasses_TTab_0 = []*style.Class{_gxStyle_TTab_active}
 )
@@ -126,7 +127,7 @@ func (u TTab) Mount(m *runtime.Assembler) {
 		}
 		if !_b.init || _cMask0 != _b.prevClass0 {
 			_b.prevClass0 = _cMask0
-			runtime.SyncRootClasses(_host, _b.n0, schema.Button.BaseTheme, _gxClasses_TTab_0, _gxCondClasses_TTab_0, _cMask0, style.LayoutSpec{}, u.Mods, _b.init)
+			runtime.SyncRootClassCombo(_host, _b.n0, schema.Button.BaseTheme, _gxClassCombos_TTab_0[_cMask0&0x1], _gxClasses_TTab_0, _gxCondClasses_TTab_0, _cMask0, style.LayoutSpec{}, u.Mods, _b.init)
 		}
 //line tabs.gx:48
 		_v0 := u.Label.Get()

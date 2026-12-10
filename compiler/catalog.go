@@ -55,6 +55,10 @@ type ComponentSig struct {
 	TypeParamNames    []string
 	Params            map[string]ParamDecl
 	TypeImports       map[string]string
+	MethodReturns     map[string]string // single-return method types on component or companion state struct
+	FieldTypes        map[string]string // field types on companion state struct
+	PkgFuncReturns    map[string]string // package-level single-return helper function types
+	KnownPkgSymbols   map[string]bool   // package-level var/const/func/type identifiers in peer .go files
 	RootKind          ComponentRootKind
 	HasEmbeddedFields bool
 	rootDelegateTag   string
@@ -475,11 +479,22 @@ func parseTypeArgIdentList(typeArgs string) []string {
 	return out
 }
 
+func filterVisualRootNodes(nodes []Node) []Node {
+	var out []Node
+	for _, n := range nodes {
+		if _, isLet := n.(*LetNode); !isLet {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 func classifyRootNodes(nodes []Node, cat *Catalog) (ComponentRootKind, string) {
-	if len(nodes) == 0 || len(nodes) > 1 {
+	visual := filterVisualRootNodes(nodes)
+	if len(visual) == 0 || len(visual) > 1 {
 		return RootMultiFragment, ""
 	}
-	switch root := nodes[0].(type) {
+	switch root := visual[0].(type) {
 	case *ElementNode:
 		if root.Tag == "slot" || root.Tag == "Portal" {
 			return RootMultiFragment, ""

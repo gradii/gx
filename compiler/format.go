@@ -204,6 +204,13 @@ func formatNode(b *bytes.Buffer, n Node, indent string) {
 			formatNode(b, ch, indent+"\t")
 		}
 		fmt.Fprintf(b, "%s}\n", indent)
+
+	case *LetNode:
+		if v.TypeExpr != "" {
+			fmt.Fprintf(b, "%s@let %s %s = %s\n", indent, v.Name, v.TypeExpr, v.Expr)
+		} else {
+			fmt.Fprintf(b, "%s@let %s = %s\n", indent, v.Name, v.Expr)
+		}
 	}
 }
 

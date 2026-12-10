@@ -12,16 +12,19 @@ type condBitExpr struct {
 }
 
 type classWatchSync struct {
-	nodeField     string
-	prevField     string
-	maskType      string
-	baseThemeExpr string
-	baseClsExpr   string
-	condClsExpr   string
-	layoutExpr    string
-	isRoot        bool
-	conds         []condBitExpr
+	nodeField      string
+	prevField      string
+	maskType       string
+	baseThemeExpr  string
+	baseClsExpr    string
+	condClsExpr    string
+	comboTableExpr string
+	layoutExpr     string
+	isRoot         bool
+	conds          []condBitExpr
 }
+
+const maxHoistedCondClasses = 4
 
 type hoistedPoolEntry struct {
 	varName string
@@ -54,6 +57,38 @@ func (gc *genCtx) hoistCondClassSlice(classVars []string) string {
 	}
 	varName := fmt.Sprintf("_gxCondClasses_%s_%d", gc.comp.Name, len(gc.condPoolIndex))
 	gc.condPoolIndex[expr] = varName
+	gc.hoistedPools = append(gc.hoistedPools, hoistedPoolEntry{varName: varName, expr: expr})
+	return varName
+}
+
+func (gc *genCtx) hoistClassComboTable(baseVars, condVars []string) string {
+	k := len(condVars)
+	if k == 0 || k > maxHoistedCondClasses {
+		return ""
+	}
+	gc.needsStyle = true
+	total := 1 << k
+	entries := make([]string, total)
+	for mask := 0; mask < total; mask++ {
+		var items []string
+		items = append(items, baseVars...)
+		for i, cv := range condVars {
+			if (mask & (1 << i)) != 0 {
+				items = append(items, cv)
+			}
+		}
+		if len(items) == 0 {
+			entries[mask] = "nil"
+		} else {
+			entries[mask] = "{" + strings.Join(items, ", ") + "}"
+		}
+	}
+	expr := fmt.Sprintf("[%d][]*style.Class{%s}", total, strings.Join(entries, ", "))
+	if existing, ok := gc.comboPoolIndex[expr]; ok {
+		return existing
+	}
+	varName := fmt.Sprintf("_gxClassCombos_%s_%d", gc.comp.Name, len(gc.comboPoolIndex))
+	gc.comboPoolIndex[expr] = varName
 	gc.hoistedPools = append(gc.hoistedPools, hoistedPoolEntry{varName: varName, expr: expr})
 	return varName
 }
@@ -93,7 +128,7 @@ func newLayoutAccum() layoutAccum {
 	return layoutAccum{allHoistable: true}
 }
 
-func (la *layoutAccum) addAttr(a AttrDecl, loops []forLoopCtx) bool {
+func (la *layoutAccum) addAttr(a AttrDecl, mountLets map[string]string, loops []forLoopCtx) bool {
 	switch a.Name {
 	case "expand", "flex", "clip", "minWidth", "minHeight":
 	default:
@@ -102,7 +137,7 @@ func (la *layoutAccum) addAttr(a AttrDecl, loops []forLoopCtx) bool {
 	val := a.Value
 	if a.Kind == AttrExpr {
 		la.allHoistable = false
-		val = rewriteDollarVars(val, loops)
+		val = rewriteDollarVars(rewriteLetIdents(val, mountLets), loops)
 	}
 	switch a.Name {
 	case "expand":

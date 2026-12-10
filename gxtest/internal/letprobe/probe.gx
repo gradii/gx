@@ -1,0 +1,109 @@
+package letprobe
+
+import (
+	"fmt"
+	"strconv"
+	"time"
+)
+
+component (b *MiniBadge) MiniBadge(
+	in Label: string,
+) {
+	<Label text={b.Label.Get()} testID="let-mini-badge" />
+}
+
+component (u *StatsFourBindings) StatsFourBindings() state {
+	<style>
+		.card { padding: 6; }
+		.alert { bg: $accent.primary; }
+	</style>
+
+	@let stats = u.Calc()
+	<VBox class="card" class:alert={stats.Alert} testID="let4-box">
+		<Label text={stats.Title} tooltip={stats.Tooltip} testID="let4-title" />
+		<Label text={stats.Footer} testID="let4-footer" />
+	</VBox>
+}
+
+component (u *CrossScopePanel) CrossScopePanel() state {
+	@let stats = u.Calc()
+	<VBox>
+		<Label text={stats.Title} testID="cross-title" />
+		<MiniBadge Label={stats.Badge} />
+		<Button text="Export" @Click={u.RecordExport(stats.Version)} testID="cross-export-btn" />
+		@if stats.ShowExtra {
+			@let extra = stats.Footer + "!"
+			<Label text={extra} testID="cross-extra" />
+		}
+		@for (code of stats.Codes; track $index) {
+			@let indexedCode = code
+			<Label text={indexedCode} />
+		}
+	</VBox>
+}
+
+component (u *LexicalScopeAndTypedPanel) LexicalScopeAndTypedPanel(
+	in Width: float32 = 80,
+	in Timeout: time.Duration = 0,
+	in Shift: uint = 3,
+	in ShowInner: bool = true,
+) {
+	@let tag = "root"
+	@let half = 0.5 * u.Width.Get()
+	@let doubled = 2 * u.Timeout.Get()
+	@let fallbackDur = 2 * time.Second
+	@let explicitDur time.Duration = 3 * time.Second
+	@let bitMask = uint64(1) << u.Shift.Get()
+	<VBox>
+		<HBox>
+			@let tag = tag + "-left"
+			@let aux int = 7
+			<Label text={tag + "#" + strconv.Itoa(aux)} testID="scope-left" />
+		</HBox>
+		<HBox>
+			@let tag = "right"
+			@let aux = "ok"
+			<Label text={tag + "#" + aux} testID="scope-right" />
+			@if u.ShowInner.Get() {
+				<Label text={fmt.Sprintf("%s/%s/%.0f/%v/%v/%v/%d", tag, aux, half, doubled, fallbackDur, explicitDur, bitMask)} testID="scope-typed-inner" />
+			}
+		</HBox>
+		<Label text={tag} testID="scope-reset-after" />
+	</VBox>
+}
+
+component (u *FiveCondFallbackCard) FiveCondFallbackCard(
+	in Mask: int = 0,
+) {
+	<style>
+		.base { padding: 2; }
+		.c1 { padding: 1; }
+		.c2 { padding: 2; }
+		.c3 { padding: 3; }
+		.c4 { padding: 4; }
+		.c5 { padding: 5; }
+	</style>
+
+	<VBox>
+		<Label
+			text="rowA"
+			testID="five-cond-a"
+			class="base"
+			class:c1={(u.Mask.Get() & 1) != 0}
+			class:c2={(u.Mask.Get() & 2) != 0}
+			class:c3={(u.Mask.Get() & 4) != 0}
+			class:c4={(u.Mask.Get() & 8) != 0}
+			class:c5={(u.Mask.Get() & 16) != 0}
+		/>
+		<Label
+			text="rowB"
+			testID="five-cond-b"
+			class="base"
+			class:c1={(u.Mask.Get() & 16) != 0}
+			class:c2={(u.Mask.Get() & 8) != 0}
+			class:c3={(u.Mask.Get() & 4) != 0}
+			class:c4={(u.Mask.Get() & 2) != 0}
+			class:c5={(u.Mask.Get() & 1) != 0}
+		/>
+	</VBox>
+}

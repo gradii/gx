@@ -31,8 +31,7 @@ var _gxTView_TMenu = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", N
 
 var (
 	_gxClasses_TMenu_0     = []*style.Class{_gxStyle_TMenu_menu}
-	_gxClasses_TMenu_1     = []*style.Class{_gxStyle_TMenu_item}
-	_gxCondClasses_TMenu_0 = []*style.Class{_gxStyle_TMenu_itemActive}
+	_gxClassCombos_TMenu_0 = [2][]*style.Class{{_gxStyle_TMenu_item}, {_gxStyle_TMenu_item, _gxStyle_TMenu_itemActive}}
 )
 
 type _tMenuSubBlock1 struct {
@@ -178,7 +177,7 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 									}
 									if !_sb.init || _cMask0 != _sb.prevClass0 {
 										_sb.prevClass0 = _cMask0
-										runtime.SyncClasses(_host, _sb.n0, schema.Button.BaseTheme, _gxClasses_TMenu_1, _gxCondClasses_TMenu_0, uint64(_cMask0), style.LayoutSpec{}, _sb.init)
+										runtime.SyncClassCombo(_host, _sb.n0, schema.Button.BaseTheme, _gxClassCombos_TMenu_0[_cMask0], style.LayoutSpec{}, _sb.init)
 									}
 //line menu.gx:43
 									_v0 := ent.Item.Label

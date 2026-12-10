@@ -202,3 +202,14 @@ type KeyNode struct {
 
 func (*KeyNode) isGXNode()       {}
 func (n *KeyNode) NodeLine() int { return n.Pos.Line }
+
+// LetNode represents `@let name [Type] = expr` template-local derived variable declarations.
+type LetNode struct {
+	Name     string
+	TypeExpr string
+	Expr     string
+	Pos      Pos
+}
+
+func (*LetNode) isGXNode()       {}
+func (n *LetNode) NodeLine() int { return n.Pos.Line }

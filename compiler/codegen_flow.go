@@ -14,17 +14,17 @@ func (sb *subBlockBuilder) emitIf(n *IfNode) error {
 	pLine := preambleLine(preamble)
 	var clauses []string
 	for _, br := range n.Branches {
-		vCode, err := sb.gc.emitSubBlockView(br.Body, sb.loops, true, sb.subDecls)
+		vCode, err := sb.gc.emitSubBlockView(br.Body, sb.loops, sb.childLetScope(""), true, sb.subDecls)
 		if err != nil {
 			return err
 		}
-		cond := rewriteDollarVars(br.Cond, sb.loops)
+		cond := sb.rewriteMountExpr(br.Cond)
 		clauses = append(clauses, fmt.Sprintf("{\n\t\tCond: %s.Fn(func() bool {\n%s//line %s:%d\n\t\t\treturn %s\n\t\t}),\n\t\tRender: %s,\n\t}",
 			rt, pLine, sb.gc.file.Filename, br.Pos.Line, cond, vCode))
 	}
 	elseCode := "nil"
 	if len(n.ElseBody) > 0 {
-		ev, err := sb.gc.emitSubBlockView(n.ElseBody, sb.loops, true, sb.subDecls)
+		ev, err := sb.gc.emitSubBlockView(n.ElseBody, sb.loops, sb.childLetScope(""), true, sb.subDecls)
 		if err != nil {
 			return err
 		}
@@ -40,20 +40,20 @@ func (sb *subBlockBuilder) emitSwitch(n *SwitchNode) error {
 	sb.gc.needsAnim = true
 	preamble := sb.gc.emitInlineLoopCaptures(sb.loops)
 	pLine := preambleLine(preamble)
-	swExpr := rewriteDollarVars(n.Expr, sb.loops)
+	swExpr := sb.rewriteMountExpr(n.Expr)
 	var clauses []string
 	for _, cs := range n.Cases {
-		vCode, err := sb.gc.emitSubBlockView(cs.Body, sb.loops, true, sb.subDecls)
+		vCode, err := sb.gc.emitSubBlockView(cs.Body, sb.loops, sb.childLetScope(""), true, sb.subDecls)
 		if err != nil {
 			return err
 		}
-		caseExpr := rewriteDollarVars(cs.Expr, sb.loops)
+		caseExpr := sb.rewriteMountExpr(cs.Expr)
 		clauses = append(clauses, fmt.Sprintf("{\n\t\tCond: %s.Fn(func() bool {\n%s//line %s:%d\n\t\t\treturn (%s) == (%s)\n\t\t}),\n\t\tRender: %s,\n\t}",
 			rt, pLine, sb.gc.file.Filename, cs.Pos.Line, swExpr, caseExpr, vCode))
 	}
 	defCode := "nil"
 	if len(n.DefaultBody) > 0 {
-		dv, err := sb.gc.emitSubBlockView(n.DefaultBody, sb.loops, true, sb.subDecls)
+		dv, err := sb.gc.emitSubBlockView(n.DefaultBody, sb.loops, sb.childLetScope(""), true, sb.subDecls)
 		if err != nil {
 			return err
 		}
@@ -68,8 +68,8 @@ func (sb *subBlockBuilder) emitKey(n *KeyNode) error {
 	rt := sb.gc.rtPkg
 	sb.gc.needsAnim = true
 	preamble := sb.gc.emitInlineLoopCaptures(sb.loops)
-	keyExpr := rewriteDollarVars(n.KeyExpr, sb.loops)
-	bodyView, err := sb.gc.emitSubBlockView(n.Body, sb.loops, true, sb.subDecls)
+	keyExpr := sb.rewriteMountExpr(n.KeyExpr)
+	bodyView, err := sb.gc.emitSubBlockView(n.Body, sb.loops, sb.childLetScope(""), true, sb.subDecls)
 	if err != nil {
 		return err
 	}
@@ -91,7 +91,7 @@ func (sb *subBlockBuilder) emitFor(n *ForNode) error {
 
 	emptyFn := "nil"
 	if len(n.EmptyBody) > 0 {
-		emptyBody, err := sb.gc.emitSubBlockBody(n.EmptyBody, sb.loops, true, sb.subDecls)
+		emptyBody, err := sb.gc.emitSubBlockBody(n.EmptyBody, sb.loops, sb.childLetScope(""), true, sb.subDecls)
 		if err != nil {
 			return err
 		}
@@ -104,15 +104,17 @@ func (sb *subBlockBuilder) emitFor(n *ForNode) error {
 		witnessVar: itemsVar + "[0]",
 		itemVar:    n.ItemVar,
 	})
-	rowBody, err := sb.gc.emitSubBlockBody(n.Body, nextLoops, true, sb.subDecls)
+	rowLetScope := sb.childLetScope(n.ItemVar)
+	rowBody, err := sb.gc.emitSubBlockBody(n.Body, nextLoops, rowLetScope, true, sb.subDecls)
 	if err != nil {
 		return err
 	}
 
 	outerPreamble := sb.gc.emitInlineLoopCaptures(sb.loops)
-	itemsExpr := rewriteDollarVars(n.ItemsExpr, sb.loops)
-	firstTrackExpr := rewriteTrackDollarVars(n.TrackExpr, "0", "len("+itemsVar+")")
-	loopTrackExpr := rewriteTrackDollarVars(n.TrackExpr, "_i", "len("+itemsVar+")")
+	itemsExpr := sb.rewriteMountExpr(n.ItemsExpr)
+	trackRewritten := rewriteLetIdents(n.TrackExpr, rowLetScope.repls)
+	firstTrackExpr := rewriteTrackDollarVars(trackRewritten, "0", "len("+itemsVar+")")
+	loopTrackExpr := rewriteTrackDollarVars(trackRewritten, "_i", "len("+itemsVar+")")
 
 	fmt.Fprintf(&sb.buf, "\t{\n\t\tvar %s %s.ForScope\n", forVar, rt)
 	fmt.Fprintf(&sb.buf, "\t\t%s.Init(m, %v, %s, anim.Transition{})\n", forVar, trackIdx, emptyFn)
@@ -310,6 +312,10 @@ func usesDollarLoopVars(nodes []Node) bool {
 			}
 		case *KeyNode:
 			if containsDollarLoopVar(tn.KeyExpr) || usesDollarLoopVars(tn.Body) {
+				return true
+			}
+		case *LetNode:
+			if containsDollarLoopVar(tn.Expr) {
 				return true
 			}
 		case *ForNode:

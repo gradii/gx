@@ -389,9 +389,8 @@ func (h *Host) SetClasses(id runtime.NodeID, base runtime.BaseThemeKind, classes
 	if n := h.nodes[id]; n != nil {
 		h.PropWriteCount++
 		n.BaseTheme = base
-		cp := make([]*style.Class, len(classes))
-		copy(cp, classes)
-		n.Classes = cp
+		clear(n.Classes)
+		n.Classes = append(n.Classes[:0], classes...)
 	}
 }
 

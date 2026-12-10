@@ -139,7 +139,153 @@ func scanGoPeerComponents(dir string, peers map[string]ComponentSig) error {
 			}
 		}
 	}
+
+	// Enrich known .gx components in peers with companion state fields, receiver method
+	// return types, and package-level helper return types for @let type inference.
+	stateOwner := make(map[string]string, len(peers))
+	for compName := range peers {
+		stateOwner[lowerFirst(compName)+"State"] = compName
+	}
+	pkgFuncs := make(map[string]string)
+	pkgFuncImps := make(map[string]string)
+	pkgSymbols := make(map[string]bool)
+
+	for _, pf := range files {
+		for _, decl := range pf.astFile.Decls {
+			switch d := decl.(type) {
+			case *ast.GenDecl:
+				if d.Tok == token.VAR || d.Tok == token.CONST {
+					for _, spec := range d.Specs {
+						if vs, ok := spec.(*ast.ValueSpec); ok {
+							for _, n := range vs.Names {
+								pkgSymbols[n.Name] = true
+							}
+						}
+					}
+					continue
+				}
+				if d.Tok != token.TYPE {
+					continue
+				}
+				for _, spec := range d.Specs {
+					ts, ok := spec.(*ast.TypeSpec)
+					if !ok {
+						continue
+					}
+					pkgSymbols[ts.Name.Name] = true
+					st, ok := ts.Type.(*ast.StructType)
+					if !ok || st.Fields == nil {
+						continue
+					}
+					ownerName, isState := stateOwner[ts.Name.Name]
+					if !isState {
+						continue
+					}
+					sig := peers[ownerName]
+					if sig.FieldTypes == nil {
+						sig.FieldTypes = make(map[string]string)
+					}
+					if sig.TypeImports == nil {
+						sig.TypeImports = make(map[string]string)
+					}
+					for k, v := range pf.typeImports {
+						if _, exists := sig.TypeImports[k]; !exists {
+							sig.TypeImports[k] = v
+						}
+					}
+					for _, f := range st.Fields.List {
+						ft := formatGoTypeAST(fset, f.Type)
+						for _, n := range f.Names {
+							sig.FieldTypes[n.Name] = ft
+						}
+					}
+					peers[ownerName] = sig
+				}
+
+			case *ast.FuncDecl:
+				if d.Recv == nil || len(d.Recv.List) == 0 {
+					pkgSymbols[d.Name.Name] = true
+				}
+				retType, ok := singleReturnTypeAST(fset, d.Type)
+				if !ok {
+					continue
+				}
+				if d.Recv == nil || len(d.Recv.List) == 0 {
+					pkgFuncs[d.Name.Name] = retType
+					for k, v := range pf.typeImports {
+						if _, exists := pkgFuncImps[k]; !exists {
+							pkgFuncImps[k] = v
+						}
+					}
+					continue
+				}
+				recvBase := extractReceiverBaseName(d.Recv.List[0].Type)
+				ownerName := recvBase
+				if mapped, isState := stateOwner[recvBase]; isState {
+					ownerName = mapped
+				}
+				sig, exists := peers[ownerName]
+				if !exists {
+					continue
+				}
+				if sig.MethodReturns == nil {
+					sig.MethodReturns = make(map[string]string)
+				}
+				if sig.TypeImports == nil {
+					sig.TypeImports = make(map[string]string)
+				}
+				for k, v := range pf.typeImports {
+					if _, has := sig.TypeImports[k]; !has {
+						sig.TypeImports[k] = v
+					}
+				}
+				sig.MethodReturns[d.Name.Name] = retType
+				peers[ownerName] = sig
+			}
+		}
+	}
+
+	if len(pkgFuncs) > 0 || len(pkgSymbols) > 0 {
+		for compName, sig := range peers {
+			if len(pkgSymbols) > 0 {
+				if sig.KnownPkgSymbols == nil {
+					sig.KnownPkgSymbols = make(map[string]bool, len(pkgSymbols))
+				}
+				for sym := range pkgSymbols {
+					sig.KnownPkgSymbols[sym] = true
+				}
+			}
+			if len(pkgFuncs) > 0 {
+				if sig.PkgFuncReturns == nil {
+					sig.PkgFuncReturns = make(map[string]string, len(pkgFuncs))
+				}
+				for fn, rt := range pkgFuncs {
+					sig.PkgFuncReturns[fn] = rt
+				}
+				if sig.TypeImports == nil {
+					sig.TypeImports = make(map[string]string)
+				}
+				for k, v := range pkgFuncImps {
+					if _, has := sig.TypeImports[k]; !has {
+						sig.TypeImports[k] = v
+					}
+				}
+			}
+			peers[compName] = sig
+		}
+	}
 	return nil
+}
+
+func singleReturnTypeAST(fset *token.FileSet, ft *ast.FuncType) (string, bool) {
+	if ft == nil || ft.Results == nil || len(ft.Results.List) != 1 {
+		return "", false
+	}
+	res := ft.Results.List[0]
+	if len(res.Names) > 1 {
+		return "", false
+	}
+	return formatGoTypeAST(fset, res.Type), true
 }
 
 func isMountAssemblerSig(ft *ast.FuncType, rtAlias string) bool {
@@ -373,11 +519,11 @@ type modVerRef struct {
 }
 
 type goModInfo struct {
-	dir          string
-	modulePath   string
-	replaces     map[string]string    // module prefix -> absolute local directory
-	modReplaces  map[string]modVerRef // module prefix -> replaced (module, version) in GOMODCACHE
-	requires     map[string]string    // module prefix -> version (e.g. "v0.3.1")
+	dir         string
+	modulePath  string
+	replaces    map[string]string    // module prefix -> absolute local directory
+	modReplaces map[string]modVerRef // module prefix -> replaced (module, version) in GOMODCACHE
+	requires    map[string]string    // module prefix -> version (e.g. "v0.3.1")
 }
 
 type goWorkInfo struct {

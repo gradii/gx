@@ -186,6 +186,7 @@ type genCtx struct {
 	slotParams      map[string]ParamDecl
 	classPoolIndex  map[string]string
 	condPoolIndex   map[string]string
+	comboPoolIndex  map[string]string
 	layoutPoolIndex map[string]string
 	hoistedPools    []hoistedPoolEntry
 	needsSchema     bool
@@ -196,6 +197,7 @@ type genCtx struct {
 	blockCounter    int
 	forCounter      int
 	livePropCounter int
+	letCounter      int
 	extraDecls      bytes.Buffer
 }
 
@@ -271,9 +273,22 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 		peers[k] = v
 	}
 	for _, c := range file.Components {
+		prev := peers[c.Name]
 		sig := InspectComponentSig(c, opts.Catalog)
 		sig.TypeImports = defaultGXTypeImports(file.Imports)
+		for k, v := range prev.TypeImports {
+			if _, exists := sig.TypeImports[k]; !exists {
+				sig.TypeImports[k] = v
+			}
+		}
+		sig.MethodReturns = prev.MethodReturns
+		sig.FieldTypes = prev.FieldTypes
+		sig.PkgFuncReturns = prev.PkgFuncReturns
+		sig.KnownPkgSymbols = prev.KnownPkgSymbols
 		peers[c.Name] = sig
+	}
+	if opts.BaseDir != "" && len(opts.PeerComponents) == 0 {
+		_ = scanGoPeerComponents(opts.BaseDir, peers)
 	}
 	resolveImportedPeers(opts.BaseDir, file.Imports, opts.Catalog, peers)
 	resolveTransitiveRootKinds(peers)
@@ -298,6 +313,7 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 			slotParams:      make(map[string]ParamDecl),
 			classPoolIndex:  make(map[string]string),
 			condPoolIndex:   make(map[string]string),
+			comboPoolIndex:  make(map[string]string),
 			layoutPoolIndex: make(map[string]string),
 		}
 		for _, p := range comp.Params {
@@ -454,8 +470,9 @@ func (gc *genCtx) emitComponent() (string, error) {
 	blockInstType := fmt.Sprintf("_%sRootBlock%s", lowerFirst(c.Name), c.TypeArgs)
 
 	var singleRootElem *ElementNode
-	if len(c.Body) == 1 {
-		if rootEl, ok := c.Body[0].(*ElementNode); ok && rootEl.Tag != "slot" && rootEl.Tag != "Portal" {
+	visualRoots := filterVisualRootNodes(c.Body)
+	if len(visualRoots) == 1 {
+		if rootEl, ok := visualRoots[0].(*ElementNode); ok && rootEl.Tag != "slot" && rootEl.Tag != "Portal" {
 			if _, isNative := gc.cat.LookupWidget(rootEl.Tag); isNative {
 				singleRootElem = rootEl
 			}
@@ -463,7 +480,7 @@ func (gc *genCtx) emitComponent() (string, error) {
 	}
 
 	var subDecls bytes.Buffer
-	mountBody, nodeCount, classSyncs, bindings, liveProps, err := gc.compileBlockBody("_b", c.Body, nil, singleRootElem, &subDecls)
+	mountBody, nodeCount, classSyncs, bindings, liveProps, watchLets, err := gc.compileBlockBody("_b", c.Body, nil, inheritedLetScope{}, singleRootElem, &subDecls)
 	if err != nil {
 		return "", err
 	}
@@ -522,8 +539,8 @@ func (gc *genCtx) emitComponent() (string, error) {
 	}
 
 	b.WriteString(mountBody)
-	if len(classSyncs) > 0 || len(bindings) > 0 || len(liveProps) > 0 {
-		b.WriteString(gc.emitWatchBlock("&_b.BlockHead", "_b", classSyncs, bindings, liveProps, nil))
+	if len(classSyncs) > 0 || len(bindings) > 0 || len(liveProps) > 0 || hasActiveWatchLets(watchLets) {
+		b.WriteString(gc.emitWatchBlock("&_b.BlockHead", "_b", classSyncs, bindings, liveProps, watchLets, nil))
 	}
 	b.WriteString("\tm.LeaveAOT()\n}\n")
 	return b.String(), nil
@@ -548,6 +565,12 @@ type subBlockBuilder struct {
 	classSyncs     []classWatchSync
 	bindings       []flatWatchBinding
 	liveProps      []livePropSync
+	watchLets      []watchLetDecl
+	letPlans       map[*LetNode]*blockLetPlan
+	mountLets      map[string]string
+	watchLetsScope map[string]string
+	letTypes       map[string]string
+	scopedSlotVar  string
 	loops          []forLoopCtx
 	buf            bytes.Buffer
 }
@@ -556,32 +579,40 @@ func (gc *genCtx) compileBlockBody(
 	blockVar string,
 	nodes []Node,
 	loops []forLoopCtx,
+	letScope inheritedLetScope,
 	singleRootElem *ElementNode,
 	subDecls *bytes.Buffer,
-) (code string, nodeCount int, classSyncs []classWatchSync, bindings []flatWatchBinding, liveProps []livePropSync, err error) {
+) (code string, nodeCount int, classSyncs []classWatchSync, bindings []flatWatchBinding, liveProps []livePropSync, watchLets []watchLetDecl, err error) {
 	sb := &subBlockBuilder{
 		gc:             gc,
 		blockVar:       blockVar,
 		singleRootElem: singleRootElem,
 		subDecls:       subDecls,
 		loops:          loops,
+		mountLets:      cloneStringMap(letScope.repls),
+		watchLetsScope: cloneStringMap(letScope.repls),
+		letTypes:       cloneStringMap(letScope.types),
+		scopedSlotVar:  letScope.scopedSlotVar,
+	}
+	if err := sb.planViewLets(nodes); err != nil {
+		return "", 0, nil, nil, nil, nil, err
 	}
 	for _, n := range nodes {
 		if err := sb.emitNode(n); err != nil {
-			return "", 0, nil, nil, nil, err
+			return "", 0, nil, nil, nil, nil, err
 		}
 	}
-	return sb.buf.String(), sb.nodeCount, sb.classSyncs, sb.bindings, sb.liveProps, nil
+	return sb.buf.String(), sb.nodeCount, sb.classSyncs, sb.bindings, sb.liveProps, sb.watchLets, nil
 }
 
-func (gc *genCtx) emitSubBlockBody(nodes []Node, loops []forLoopCtx, directiveOwnsBlock bool, subDecls *bytes.Buffer) (string, error) {
+func (gc *genCtx) emitSubBlockBody(nodes []Node, loops []forLoopCtx, letScope inheritedLetScope, directiveOwnsBlock bool, subDecls *bytes.Buffer) (string, error) {
 	rt := gc.rtPkg
 	placeholderVar := "_sb"
-	code, nCnt, csyncs, binds, lps, err := gc.compileBlockBody(placeholderVar, nodes, loops, nil, subDecls)
+	code, nCnt, csyncs, binds, lps, wlets, err := gc.compileBlockBody(placeholderVar, nodes, loops, letScope, nil, subDecls)
 	if err != nil {
 		return "", err
 	}
-	hasWatch := len(csyncs) > 0 || len(binds) > 0 || len(lps) > 0
+	hasWatch := len(csyncs) > 0 || len(binds) > 0 || len(lps) > 0 || hasActiveWatchLets(wlets)
 	needsStateStruct := nCnt > 0 || len(csyncs) > 0 || len(binds) > 0
 
 	var out bytes.Buffer
@@ -616,7 +647,7 @@ func (gc *genCtx) emitSubBlockBody(nodes []Node, loops []forLoopCtx, directiveOw
 		out.WriteString(gc.emitLoopPreamble(loops))
 		out.WriteString(code)
 		if hasWatch {
-			out.WriteString(gc.emitWatchBlock("m.CurrentBlock()", "_sb", csyncs, binds, lps, loops))
+			out.WriteString(gc.emitWatchBlock("m.CurrentBlock()", "_sb", csyncs, binds, lps, wlets, loops))
 		}
 		return out.String(), nil
 	}
@@ -647,15 +678,15 @@ func (gc *genCtx) emitSubBlockBody(nodes []Node, loops []forLoopCtx, directiveOw
 	out.WriteString(gc.emitLoopPreamble(loops))
 	out.WriteString(code)
 	if hasWatch {
-		out.WriteString(gc.emitWatchBlock("&_sb.BlockHead", "_sb", csyncs, binds, lps, loops))
+		out.WriteString(gc.emitWatchBlock("&_sb.BlockHead", "_sb", csyncs, binds, lps, wlets, loops))
 	}
 	out.WriteString("\tm.LeaveAOT()\n")
 	return out.String(), nil
 }
 
-func (gc *genCtx) emitSubBlockView(nodes []Node, loops []forLoopCtx, directiveOwnsBlock bool, subDecls *bytes.Buffer) (string, error) {
+func (gc *genCtx) emitSubBlockView(nodes []Node, loops []forLoopCtx, letScope inheritedLetScope, directiveOwnsBlock bool, subDecls *bytes.Buffer) (string, error) {
 	rt := gc.rtPkg
-	body, err := gc.emitSubBlockBody(nodes, loops, directiveOwnsBlock, subDecls)
+	body, err := gc.emitSubBlockBody(nodes, loops, letScope, directiveOwnsBlock, subDecls)
 	if err != nil {
 		return "", err
 	}
@@ -672,6 +703,7 @@ func (gc *genCtx) emitWatchBlock(
 	classSyncs []classWatchSync,
 	bindings []flatWatchBinding,
 	liveProps []livePropSync,
+	watchLets []watchLetDecl,
 	loops []forLoopCtx,
 ) string {
 	rt := gc.rtPkg
@@ -681,6 +713,28 @@ func (gc *genCtx) emitWatchBlock(
 	}
 	fmt.Fprintf(&b, "\tm.WatchBlock(%s, false, func() {\n", headExpr)
 	b.WriteString(gc.emitLoopPreamble(loops))
+	var liveLetSyncs []watchLetDecl
+	for _, wl := range watchLets {
+		switch wl.kind {
+		case watchLetStackLocal:
+			fmt.Fprintf(&b, "//line %s:%d\n", gc.file.Filename, wl.line)
+			if wl.typeExpr != "" {
+				fmt.Fprintf(&b, "\t\tvar %s %s = %s\n\t\t_ = %s\n", wl.goVar, wl.typeExpr, wl.expr, wl.goVar)
+			} else {
+				fmt.Fprintf(&b, "\t\t%s := %s\n\t\t_ = %s\n", wl.goVar, wl.expr, wl.goVar)
+			}
+		case watchLetFromComputed:
+			fmt.Fprintf(&b, "\t\t%s := %s.Get()\n\t\t_ = %s\n", wl.goVar, wl.sigVar, wl.goVar)
+		case watchLetLiveSync:
+			fmt.Fprintf(&b, "//line %s:%d\n", gc.file.Filename, wl.line)
+			if wl.typeExpr != "" {
+				fmt.Fprintf(&b, "\t\tvar %s %s = %s\n\t\t_ = %s\n", wl.goVar, wl.typeExpr, wl.expr, wl.goVar)
+			} else {
+				fmt.Fprintf(&b, "\t\t%s := %s\n\t\t_ = %s\n", wl.goVar, wl.expr, wl.goVar)
+			}
+			liveLetSyncs = append(liveLetSyncs, wl)
+		}
+	}
 	for ci, cs := range classSyncs {
 		if cs.isRoot {
 			fmt.Fprintf(&b, "\t\t_cMask%d := %s.ExtCondMask(%s.Mods)\n", ci, rt, gc.comp.Receiver)
@@ -688,15 +742,23 @@ func (gc *genCtx) emitWatchBlock(
 			fmt.Fprintf(&b, "\t\tvar _cMask%d %s\n", ci, cs.maskType)
 		}
 		for bi, cb := range cs.conds {
-			expr := rewriteDollarVars(cb.expr, loops)
 			fmt.Fprintf(&b, "//line %s:%d\n", gc.file.Filename, cb.line)
-			fmt.Fprintf(&b, "\t\tif %s {\n\t\t\t_cMask%d |= 1 << %d\n\t\t}\n", expr, ci, bi)
+			fmt.Fprintf(&b, "\t\tif %s {\n\t\t\t_cMask%d |= 1 << %d\n\t\t}\n", cb.expr, ci, bi)
 		}
 		fmt.Fprintf(&b, "\t\tif !%s.init || _cMask%d != %s {\n", blockVar, ci, cs.prevField)
 		fmt.Fprintf(&b, "\t\t\t%s = _cMask%d\n", cs.prevField, ci)
 		if cs.isRoot {
-			fmt.Fprintf(&b, "\t\t\t%s.SyncRootClasses(_host, %s, %s, %s, %s, _cMask%d, %s, %s.Mods, %s.init)\n",
-				rt, cs.nodeField, cs.baseThemeExpr, cs.baseClsExpr, cs.condClsExpr, ci, cs.layoutExpr, gc.comp.Receiver, blockVar)
+			if cs.comboTableExpr != "" {
+				lowMask := (1 << len(cs.conds)) - 1
+				fmt.Fprintf(&b, "\t\t\t%s.SyncRootClassCombo(_host, %s, %s, %s[_cMask%d&0x%x], %s, %s, _cMask%d, %s, %s.Mods, %s.init)\n",
+					rt, cs.nodeField, cs.baseThemeExpr, cs.comboTableExpr, ci, lowMask, cs.baseClsExpr, cs.condClsExpr, ci, cs.layoutExpr, gc.comp.Receiver, blockVar)
+			} else {
+				fmt.Fprintf(&b, "\t\t\t%s.SyncRootClasses(_host, %s, %s, %s, %s, _cMask%d, %s, %s.Mods, %s.init)\n",
+					rt, cs.nodeField, cs.baseThemeExpr, cs.baseClsExpr, cs.condClsExpr, ci, cs.layoutExpr, gc.comp.Receiver, blockVar)
+			}
+		} else if cs.comboTableExpr != "" {
+			fmt.Fprintf(&b, "\t\t\t%s.SyncClassCombo(_host, %s, %s, %s[_cMask%d], %s, %s.init)\n",
+				rt, cs.nodeField, cs.baseThemeExpr, cs.comboTableExpr, ci, cs.layoutExpr, blockVar)
 		} else {
 			maskArg := fmt.Sprintf("uint64(_cMask%d)", ci)
 			if cs.maskType == "uint64" {
@@ -708,14 +770,12 @@ func (gc *genCtx) emitWatchBlock(
 		b.WriteString("\t\t}\n")
 	}
 	for i, bd := range bindings {
-		expr := rewriteDollarVars(bd.expr, loops)
 		fmt.Fprintf(&b, "//line %s:%d\n", gc.file.Filename, bd.line)
-		fmt.Fprintf(&b, "\t\t_v%d := %s\n", i, expr)
+		fmt.Fprintf(&b, "\t\t_v%d := %s\n", i, bd.expr)
 	}
 	for i, lp := range liveProps {
-		expr := rewriteDollarVars(lp.expr, loops)
 		fmt.Fprintf(&b, "//line %s:%d\n", gc.file.Filename, lp.line)
-		fmt.Fprintf(&b, "\t\t_lpv%d := %s\n", i, expr)
+		fmt.Fprintf(&b, "\t\t_lpv%d := %s\n", i, lp.expr)
 	}
 	for i, bd := range bindings {
 		var neq string
@@ -742,8 +802,11 @@ func (gc *genCtx) emitWatchBlock(
 	if len(classSyncs) > 0 || len(bindings) > 0 {
 		fmt.Fprintf(&b, "\t\t%s.init = true\n", blockVar)
 	}
-	if len(liveProps) > 0 {
+	if len(liveProps) > 0 || len(liveLetSyncs) > 0 {
 		b.WriteString("\t\tm.Runtime().UntrackDo(func() {\n")
+		for _, lls := range liveLetSyncs {
+			fmt.Fprintf(&b, "\t\t\t%s.Set(%s)\n", lls.sigVar, lls.goVar)
+		}
 		for i, lp := range liveProps {
 			fmt.Fprintf(&b, "\t\t\t%s.Set(_lpv%d)\n", lp.sigVar, i)
 		}

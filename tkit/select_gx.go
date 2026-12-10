@@ -40,8 +40,7 @@ var _gxTView_TSelect = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp",
 var (
 	_gxClasses_TSelect_0     = []*style.Class{_gxStyle_TSelect_trigger}
 	_gxClasses_TSelect_1     = []*style.Class{_gxStyle_TSelect_menu}
-	_gxClasses_TSelect_2     = []*style.Class{_gxStyle_TSelect_opt}
-	_gxCondClasses_TSelect_0 = []*style.Class{_gxStyle_TSelect_optSelected}
+	_gxClassCombos_TSelect_0 = [2][]*style.Class{{_gxStyle_TSelect_opt}, {_gxStyle_TSelect_opt, _gxStyle_TSelect_optSelected}}
 )
 
 type _tSelectSubBlock1 struct {
@@ -199,7 +198,7 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 								}
 								if !_sb.init || _cMask0 != _sb.prevClass0 {
 									_sb.prevClass0 = _cMask0
-									runtime.SyncClasses(_host, _sb.n0, schema.Button.BaseTheme, _gxClasses_TSelect_2, _gxCondClasses_TSelect_0, uint64(_cMask0), style.LayoutSpec{}, _sb.init)
+									runtime.SyncClassCombo(_host, _sb.n0, schema.Button.BaseTheme, _gxClassCombos_TSelect_0[_cMask0], style.LayoutSpec{}, _sb.init)
 								}
 //line select.gx:55
 								_v0 := opt.Label

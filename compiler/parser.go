@@ -2,6 +2,9 @@ package compiler
 
 import (
 	"fmt"
+	"go/ast"
+	goparser "go/parser"
+	"go/token"
 	"strconv"
 	"strings"
 )
@@ -902,6 +905,8 @@ func (p *parser) parseControlFlow() (Node, error) {
 		return p.parseSwitch(pos)
 	case p.matchKeyword("@key"):
 		return p.parseKey(pos)
+	case p.matchKeyword("@let"):
+		return p.parseLet(pos)
 	default:
 		return nil, fmt.Errorf("%s:%d: unknown directive near %q", p.filename, pos.Line, p.peekSnippet())
 	}
@@ -1172,6 +1177,255 @@ func (p *parser) parseKey(pos Pos) (*KeyNode, error) {
 		return nil, err
 	}
 	return &KeyNode{KeyExpr: expr, Body: body, Pos: pos}, nil
+}
+
+func isValidLetIdent(s string) bool {
+	if s == "" || s == "_" {
+		return false
+	}
+	switch s {
+	case "break", "case", "chan", "const", "continue", "default", "defer",
+		"else", "fallthrough", "for", "func", "go", "goto", "if", "import",
+		"interface", "map", "package", "range", "return", "select", "struct",
+		"switch", "type", "var":
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if i == 0 && ch >= '0' && ch <= '9' {
+			return false
+		}
+		if !isIdentChar(ch) {
+			return false
+		}
+	}
+	return true
+}
+
+func isGoLineContinuationByte(ch byte) bool {
+	switch ch {
+	case ',', '.', '+', '-', '*', '/', '%', '&', '|', '^', '=', '!', '<', '>', ':':
+		return true
+	default:
+		return false
+	}
+}
+
+func isValidGoLetTypeExpr(typeSrc string) (string, bool) {
+	if typeSrc == "" {
+		return "", false
+	}
+	fset := token.NewFileSet()
+	af, err := goparser.ParseFile(fset, "", "package p\nvar _ "+typeSrc+"\n", 0)
+	if err != nil || len(af.Decls) != 1 {
+		return "", false
+	}
+	gd, ok := af.Decls[0].(*ast.GenDecl)
+	if !ok || len(gd.Specs) != 1 {
+		return "", false
+	}
+	vs, ok := gd.Specs[0].(*ast.ValueSpec)
+	if !ok || vs.Type == nil || len(vs.Values) != 0 {
+		return "", false
+	}
+	return formatGoTypeAST(fset, vs.Type), true
+}
+
+func (p *parser) skipHorizontalWSAndInlineComments() {
+	for p.idx < len(p.src) {
+		ch := p.src[p.idx]
+		if ch == ' ' || ch == '\t' || ch == '\r' {
+			p.advance(1)
+			continue
+		}
+		if p.idx+1 < len(p.src) && ch == '/' && p.src[p.idx+1] == '*' {
+			end := strings.Index(p.src[p.idx+2:], "*/")
+			if end >= 0 && !strings.Contains(p.src[p.idx+2:p.idx+2+end], "\n") {
+				p.advance(end + 4)
+				continue
+			}
+		}
+		break
+	}
+}
+
+func (p *parser) parseLet(pos Pos) (*LetNode, error) {
+	p.skipWSAndComments()
+	name := p.readSimpleIdent()
+	if !isValidLetIdent(name) {
+		return nil, fmt.Errorf("%s:%d: invalid @let variable name %q", p.filename, pos.Line, name)
+	}
+	p.skipHorizontalWSAndInlineComments()
+	if p.hasPrefix(":=") {
+		return nil, fmt.Errorf("%s:%d: expected '=' in @let %s declaration (use '@let %s = expr', not ':=')",
+			p.filename, p.line, name, name)
+	}
+	var typeExpr string
+	if p.idx >= len(p.src) || p.src[p.idx] == '\n' || p.src[p.idx] == ';' || p.hasPrefix("==") {
+		return nil, fmt.Errorf("%s:%d: expected '=' after @let %s", p.filename, pos.Line, name)
+	}
+	if p.src[p.idx] != '=' {
+		hasColon := false
+		if p.src[p.idx] == ':' {
+			hasColon = true
+			p.advance(1)
+			p.skipHorizontalWSAndInlineComments()
+		}
+		typeStart := p.idx
+		dParen, dBrack, dBrace := 0, 0, 0
+		foundEq := false
+		for p.idx < len(p.src) {
+			ch := p.src[p.idx]
+			if ch == '"' || ch == '\'' || ch == '`' {
+				p.skipGoLiteral()
+				continue
+			}
+			if dParen == 0 && dBrack == 0 && dBrace == 0 {
+				if p.hasPrefix(":=") {
+					return nil, fmt.Errorf("%s:%d: expected '=' in @let %s declaration (use '@let %s = expr', not ':=')",
+						p.filename, pos.Line, name, name)
+				}
+				if ch == '=' {
+					if p.hasPrefix("==") {
+						return nil, fmt.Errorf("%s:%d: expected '=' after @let %s", p.filename, pos.Line, name)
+					}
+					foundEq = true
+					break
+				}
+				if ch == '\n' || ch == ';' || (ch == '<' && !p.hasPrefix("<-")) {
+					return nil, fmt.Errorf("%s:%d: expected '=' after @let %s", p.filename, pos.Line, name)
+				}
+			}
+			switch ch {
+			case '(':
+				dParen++
+			case ')':
+				if dParen > 0 {
+					dParen--
+				}
+			case '[':
+				dBrack++
+			case ']':
+				if dBrack > 0 {
+					dBrack--
+				}
+			case '{':
+				dBrace++
+			case '}':
+				if dBrace == 0 {
+					return nil, fmt.Errorf("%s:%d: expected '=' after @let %s", p.filename, pos.Line, name)
+				}
+				dBrace--
+			}
+			p.advance(1)
+		}
+		if !foundEq {
+			return nil, fmt.Errorf("%s:%d: expected '=' after @let %s", p.filename, pos.Line, name)
+		}
+		rawType := strings.TrimSpace(p.src[typeStart:p.idx])
+		if rawType == "" && hasColon {
+			return nil, fmt.Errorf("%s:%d: empty type annotation after ':' in @let %s", p.filename, pos.Line, name)
+		}
+		normType, ok := isValidGoLetTypeExpr(rawType)
+		if !ok {
+			return nil, fmt.Errorf("%s:%d: invalid type annotation %q in @let %s", p.filename, pos.Line, rawType, name)
+		}
+		typeExpr = normType
+	}
+	p.advance(1) // consume '='
+
+	expr, err := p.readLetExpr(pos.Line, name)
+	if err != nil {
+		return nil, err
+	}
+	if expr == "" {
+		return nil, fmt.Errorf("%s:%d: empty initializer expression in @let %s", p.filename, pos.Line, name)
+	}
+	return &LetNode{Name: name, TypeExpr: typeExpr, Expr: expr, Pos: pos}, nil
+}
+
+func (p *parser) readLetExpr(declLine int, varName string) (string, error) {
+	// Skip leading horizontal spaces/tabs (and comments); allow multiline RHS after '='.
+	p.skipWSAndComments()
+	start := p.idx
+	dParen, dBrack, dBrace := 0, 0, 0
+	var lastSig byte
+	var prevSig byte
+
+	for p.idx < len(p.src) {
+		ch := p.src[p.idx]
+		if ch == '"' || ch == '\'' || ch == '`' {
+			endQuote := ch
+			p.skipGoLiteral()
+			prevSig = lastSig
+			lastSig = endQuote
+			continue
+		}
+		if p.idx+1 < len(p.src) && ch == '/' && p.src[p.idx+1] == '/' {
+			for p.idx < len(p.src) && p.src[p.idx] != '\n' {
+				p.advance(1)
+			}
+			continue
+		}
+		if p.idx+1 < len(p.src) && ch == '/' && p.src[p.idx+1] == '*' {
+			p.advance(2)
+			for p.idx+1 < len(p.src) && !(p.src[p.idx] == '*' && p.src[p.idx+1] == '/') {
+				p.advance(1)
+			}
+			p.advance(2)
+			continue
+		}
+
+		if dParen == 0 && dBrack == 0 && dBrace == 0 {
+			if ch == ';' {
+				expr := strings.TrimSpace(p.src[start:p.idx])
+				p.advance(1) // consume optional ';'
+				return expr, nil
+			}
+			if ch == '}' {
+				// Closing '}' of an enclosing single-line control-flow block (do NOT consume).
+				return strings.TrimSpace(p.src[start:p.idx]), nil
+			}
+			if ch == '\n' {
+				isIncDec := (lastSig == '+' && prevSig == '+') || (lastSig == '-' && prevSig == '-')
+				if lastSig != 0 && (isIncDec || !isGoLineContinuationByte(lastSig)) {
+					expr := strings.TrimSpace(p.src[start:p.idx])
+					p.advance(1)
+					return expr, nil
+				}
+			}
+		}
+
+		switch ch {
+		case '(':
+			dParen++
+		case ')':
+			if dParen > 0 {
+				dParen--
+			}
+		case '[':
+			dBrack++
+		case ']':
+			if dBrack > 0 {
+				dBrack--
+			}
+		case '{':
+			dBrace++
+		case '}':
+			if dBrace > 0 {
+				dBrace--
+			}
+		}
+		if ch != ' ' && ch != '\t' && ch != '\r' && ch != '\n' {
+			prevSig = lastSig
+			lastSig = ch
+		}
+		p.advance(1)
+	}
+	if dParen != 0 || dBrack != 0 || dBrace != 0 {
+		return "", fmt.Errorf("%s:%d: unclosed delimiter in @let %s expression", p.filename, declLine, varName)
+	}
+	return strings.TrimSpace(p.src[start:p.idx]), nil
 }
 
 func (p *parser) skipGoLiteral() {

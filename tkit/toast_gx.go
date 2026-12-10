@@ -25,8 +25,7 @@ var _gxStyle_TToastViewport_success = style.NewClass("TToastViewport.success",
 var _gxTView_TToastViewport = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TToastViewport", File: "toast.gx", Line: 3}
 
 var (
-	_gxClasses_TToastViewport_0     = []*style.Class{_gxStyle_TToastViewport_toast}
-	_gxCondClasses_TToastViewport_0 = []*style.Class{_gxStyle_TToastViewport_danger, _gxStyle_TToastViewport_success}
+	_gxClassCombos_TToastViewport_0 = [4][]*style.Class{{_gxStyle_TToastViewport_toast}, {_gxStyle_TToastViewport_toast, _gxStyle_TToastViewport_danger}, {_gxStyle_TToastViewport_toast, _gxStyle_TToastViewport_success}, {_gxStyle_TToastViewport_toast, _gxStyle_TToastViewport_danger, _gxStyle_TToastViewport_success}}
 	_gxLayout_TToastViewport_0      = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}
 )
 
@@ -116,7 +115,7 @@ func (u TToastViewport) Mount(m *runtime.Assembler) {
 						}
 						if !_sb.init || _cMask0 != _sb.prevClass0 {
 							_sb.prevClass0 = _cMask0
-							runtime.SyncClasses(_host, _sb.n0, schema.Panel.BaseTheme, _gxClasses_TToastViewport_0, _gxCondClasses_TToastViewport_0, uint64(_cMask0), style.LayoutSpec{}, _sb.init)
+							runtime.SyncClassCombo(_host, _sb.n0, schema.Panel.BaseTheme, _gxClassCombos_TToastViewport_0[_cMask0], style.LayoutSpec{}, _sb.init)
 						}
 //line toast.gx:21
 						_v0 := item.Message
