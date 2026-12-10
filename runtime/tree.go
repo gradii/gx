@@ -35,6 +35,7 @@ type Tree struct {
 	host           Host
 	env            *Env
 	root           *BlockHead
+	onError        func(err any, stack []byte)
 	portalTargets  map[string]NodeID
 	defaultOverlay NodeID
 	buckets        [][]*BlockHead
@@ -74,6 +75,12 @@ func WithPortalLayer(layer string, hostParent NodeID) MountOption {
 // WithMaxFlushIterations overrides DefaultMaxFlushIterations for NG0103 cycle detection.
 func WithMaxFlushIterations(limit int) MountOption {
 	return func(t *Tree) { t.maxFlushIters = limit }
+}
+
+// WithErrorHandler registers a root error handler invoked when an @Event callback
+// panics outside any enclosing ErrorBoundary (modeled on Angular ErrorHandler).
+func WithErrorHandler(fn func(err any, stack []byte)) MountOption {
+	return func(t *Tree) { t.onError = fn }
 }
 
 func (t *Tree) Runtime() *signals.Runtime { return t.rt }
@@ -241,18 +248,75 @@ func (t *Tree) Flush() {
 }
 
 func (t *Tree) runWatchSafe(b *BlockHead) {
-	if b.errBoundary == nil || b.errBoundary.mounting {
+	eb := b.errBoundary
+	if (eb == nil || eb.mounting) && t.onError == nil {
 		b.watch.Run()
 		b.updateCount++
 		return
 	}
 	defer func() {
 		if rec := recover(); rec != nil {
-			b.errBoundary.trip(rec, debug.Stack())
+			stack := debug.Stack()
+			if eb != nil && !eb.mounting {
+				eb.trip(rec, stack)
+			} else if t.onError != nil {
+				t.rt.UntrackDo(func() {
+					t.onError(rec, stack)
+				})
+			} else {
+				panic(rec)
+			}
 		}
 	}()
 	b.watch.Run()
 	b.updateCount++
+}
+
+func (t *Tree) runEventSafe(owner *BlockHead, fn func()) {
+	if owner != nil && (owner.flags&flagDestroyed) != 0 {
+		return
+	}
+	var eb *errorBoundaryState
+	if owner != nil {
+		eb = owner.errBoundary
+	}
+	if eb == nil && t.onError == nil {
+		t.rt.Batch(func() {
+			t.rt.UntrackDo(fn)
+		})
+		return
+	}
+	var (
+		tripped  bool
+		panicVal any
+		stack    []byte
+	)
+	t.rt.Batch(func() {
+		t.rt.UntrackDo(func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					tripped = true
+					panicVal = rec
+					stack = debug.Stack()
+				}
+			}()
+			fn()
+		})
+	})
+	if !tripped {
+		return
+	}
+	if eb != nil && !eb.tripped {
+		eb.trip(panicVal, stack)
+		t.Flush()
+	} else if t.onError != nil {
+		t.rt.Batch(func() {
+			t.rt.UntrackDo(func() {
+				t.onError(panicVal, stack)
+			})
+		})
+		t.Flush()
+	}
 }
 
 // RootRef represents a mounted top-level application or component tree.

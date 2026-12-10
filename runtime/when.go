@@ -84,7 +84,7 @@ func (m *Assembler) MountConditional(clauses []CondClause, elseView View, defaul
 		m.tree.rt.UntrackDo(func() {
 			switchBranch(matchIdx, target, trans)
 		})
-	}, true)
+	}, false)
 }
 
 type narrowedGetter[T any] struct {
@@ -191,7 +191,7 @@ func MountWhenVal[T any](
 				bSlot.setSubtreeVisible(m.tree.host, false)
 			}
 		})
-	}, true)
+	}, false)
 }
 
 // MountSwitch mounts the branch matching key.Get() (@switch).
@@ -249,5 +249,5 @@ func MountSwitch[K comparable](
 				bSlot.setSubtreeVisible(m.tree.host, false)
 			}
 		})
-	}, true)
+	}, false)
 }

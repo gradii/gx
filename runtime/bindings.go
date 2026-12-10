@@ -51,21 +51,33 @@ func BindModel[T any](m *Assembler, id NodeID, mp ModelPropDesc[T], model Model[
 		pendingIME T
 		hasPending bool
 		host       = m.tree.host
-		srt        = m.tree.rt
 	)
 
+	owner := m.curBlock
+	tree := m.tree
+
 	host.BindEvent(id, mp.ChangeEvent.ID, func(userVal T) {
+		if owner != nil && (owner.flags&flagDestroyed) != 0 {
+			return
+		}
 		hasPending = false
 		if init && mp.Prop.Equal(userVal, applied) {
 			return
 		}
 		applied = userVal
 		init = true
-		model.Set(srt, userVal)
+		if model.Out != nil {
+			tree.runEventSafe(owner, func() {
+				model.Out(userVal)
+			})
+		}
 	})
 
 	if mp.GuardIME && FocusBlurEventID != 0 {
 		host.BindEvent(id, FocusBlurEventID, func(focused bool) {
+			if owner != nil && (owner.flags&flagDestroyed) != 0 {
+				return
+			}
 			if !focused && hasPending && !host.HasIMEComposition(id) {
 				val := pendingIME
 				hasPending = false
@@ -111,16 +123,16 @@ func BindModel[T any](m *Assembler, id NodeID, mp ModelPropDesc[T], model Model[
 	}
 }
 
-// On binds a typed event handler executed inside Batch + UntrackDo.
+// On binds a typed event handler executed inside Batch + UntrackDo (ignoring events
+// on destroyed blocks and routing panics to any enclosing ErrorBoundary or Tree WithErrorHandler).
 func On[E any](m *Assembler, id NodeID, ev EventDesc[E], fn func(E)) {
 	if fn == nil {
 		return
 	}
-	srt := m.tree.rt
-	m.tree.host.BindEvent(id, ev.ID, func(payload E) {
-		srt.Batch(func() {
-			srt.UntrackDo(func() { fn(payload) })
-		})
+	tree := m.tree
+	owner := m.curBlock
+	tree.host.BindEvent(id, ev.ID, func(payload E) {
+		tree.runEventSafe(owner, func() { fn(payload) })
 	})
 }
 
@@ -129,10 +141,9 @@ func OnAction(m *Assembler, id NodeID, ev EventDesc[struct{}], fn func()) {
 	if fn == nil {
 		return
 	}
-	srt := m.tree.rt
-	m.tree.host.BindEvent(id, ev.ID, func() {
-		srt.Batch(func() {
-			srt.UntrackDo(fn)
-		})
+	tree := m.tree
+	owner := m.curBlock
+	tree.host.BindEvent(id, ev.ID, func() {
+		tree.runEventSafe(owner, fn)
 	})
 }

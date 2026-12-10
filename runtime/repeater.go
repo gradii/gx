@@ -333,7 +333,7 @@ func MountRepeater[T any, K comparable](m *Assembler, cfg RepeaterConfig[T, K]) 
 			rows = nextRows
 			rebuildKeyIndex()
 		})
-	}, true)
+	}, false)
 }
 
 func slotIndexBefore(parent *Slot, anchor *Slot) int {

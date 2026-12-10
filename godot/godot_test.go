@@ -810,8 +810,10 @@ func TestGodotZeroCGoFeedbackLoopsTweenAndGenerationalControlOf(t *testing.T) {
 			MinSize(120, 120).
 			ModelScrollX(runtime.Bind[int](scrollXSig)),
 		ui.Tree().BindTreeSpec(runtime.S[schema.TreeSpec](treeSig)).OnTreeSelect(func(string) { bumpEcho() }),
-		ui.Button("Near Bottom").Ref(&triggerRef),
-		ui.Panel(ui.Label("Popup Body")).Ref(&popupRef).MinSize(180, 120),
+		ui.Control(
+			ui.Button("Near Bottom").Ref(&triggerRef),
+			ui.Panel(ui.Label("Popup Body")).Ref(&popupRef).MinSize(180, 120),
+		),
 		ui.When(runtime.S[bool](showDialog),
 			ui.Portal("modal",
 				ui.Panel(ui.Label("Animated Modal")).TestID("gd-tween-modal"),
@@ -862,8 +864,8 @@ func TestGodotZeroCGoFeedbackLoopsTweenAndGenerationalControlOf(t *testing.T) {
 	trigCtrl, _ := godot.ControlOf(app.Host(), trigH)
 	popCtrl, _ := godot.ControlOf(app.Host(), popH)
 	vp := app.Host().ViewportRect()
-	trigCtrl.SetGlobalPosition(Vector2.XY{X: 40, Y: Float.X(vp.Size.Y) - Float.X(24)})
 	trigCtrl.SetSize(Vector2.XY{X: 100, Y: 20})
+	trigCtrl.SetGlobalPosition(Vector2.XY{X: 40, Y: Float.X(vp.Size.Y) - Float.X(24)})
 	placeRes := godot.PositionPopup(popCtrl, trigCtrl, headless.BottomStart, 6, 8)
 	if !placeRes.Flipped || placeRes.Placement != headless.TopStart {
 		t.Fatalf("expected bottom-edge popup to auto-flip to TopStart, got %+v", placeRes)

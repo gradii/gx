@@ -98,6 +98,14 @@ var (
 // EqComparable is the standard equality comparator for any comparable Go type.
 func EqComparable[T comparable](a, b T) bool { return a == b }
 
+// EqFloat compares IEEE-754 float32/float64 values (including defined float types)
+// treating NaN == NaN (and +0.0 == -0.0) as equal so 0.0/0.0 UI ratios never trigger
+// infinite dirty re-applies (aligned with Angular bindingUpdated / defaultEquals).
+func EqFloat[T ~float32 | ~float64](a, b T) bool { return a == b || (a != a && b != b) }
+
+// EqFloat64 is the monomorphized float64 comparator used by RegisterFloatProp and AOT bindings.
+func EqFloat64(a, b float64) bool { return a == b || (a != a && b != b) }
+
 // RegisterWidget allocates a unique open WidgetDesc.
 func RegisterWidget(name string, baseTheme BaseThemeKind) WidgetDesc {
 	id := WidgetID(nextWidgetID.Add(1))
@@ -132,7 +140,7 @@ func RegisterFloatProp(name string) PropDesc[float64] {
 	return PropDesc[float64]{
 		ID:    pid,
 		Name:  name,
-		Equal: EqComparable[float64],
+		Equal: EqFloat64,
 		Apply: func(h Host, id NodeID, val float64) { h.SetFloat(id, pid, val) },
 	}
 }

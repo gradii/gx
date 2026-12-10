@@ -178,8 +178,11 @@ func (m *Assembler) ApplyExternalMods(head *BlockHead, dyn *DynamicBlock, ext Mo
 			ctrl.init(CompMeta{Kind: "CompHidden", Name: head.meta.Name}, m.tree, parentBlock, nil, anim.TransitionSpec{})
 			head.scope.OnDestroy(ctrl.scope.Destroy)
 			ctrl.attachWatch(func() {
-				head.setSelfHidden(ext.Hidden.Get())
-			}, true)
+				h := ext.Hidden.Get()
+				m.tree.rt.UntrackDo(func() {
+					head.setSelfHidden(h)
+				})
+			}, false)
 		}
 	}
 
@@ -237,9 +240,11 @@ func (m *Assembler) MountHiddenChildren(containerID NodeID, hidden In[bool], chi
 			hBlock.scope.OnDestroy(ctrl.scope.Destroy)
 			ctrl.attachWatch(func() {
 				h := hidden.Get()
-				hBlock.setSelfHidden(h)
-				m.tree.host.SetVisible(containerID, !h)
-			}, true)
+				m.tree.rt.UntrackDo(func() {
+					hBlock.setSelfHidden(h)
+					m.tree.host.SetVisible(containerID, !h)
+				})
+			}, false)
 		}
 	}
 	if child != nil {

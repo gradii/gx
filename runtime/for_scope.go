@@ -72,7 +72,7 @@ func (s *ForScope) Init(m *Assembler, trackIndex bool, emptyFn func(*Assembler),
 }
 
 func (s *ForScope) Watch(fn func()) {
-	s.dirHead.attachWatch(fn, true)
+	s.dirHead.attachWatch(fn, false)
 }
 
 func (s *ForScope) destroyEmpty() {

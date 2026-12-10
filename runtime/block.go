@@ -197,9 +197,19 @@ func (b *BlockHead) applyEffectiveHidden(nextEff bool, toggleOwnSlot bool) {
 				b.tree.runWatchSafe(b)
 			}
 		}
-		for ch := b.firstChild; ch != nil; ch = ch.nextSibling {
-			chSelf := (ch.flags & flagSelfHidden) != 0
-			ch.applyEffectiveHidden(nextEff || chSelf, false)
+		if b.firstChild != nil {
+			var stackKids [16]*BlockHead
+			kids := stackKids[:0]
+			for ch := b.firstChild; ch != nil; ch = ch.nextSibling {
+				kids = append(kids, ch)
+			}
+			for _, ch := range kids {
+				if (ch.flags & flagDestroyed) != 0 {
+					continue
+				}
+				chSelf := (ch.flags & flagSelfHidden) != 0
+				ch.applyEffectiveHidden(nextEff || chSelf, false)
+			}
 		}
 		if b.slot != nil {
 			if toggleOwnSlot {

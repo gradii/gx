@@ -274,7 +274,7 @@ func (g GalleryView) Mount(m *runtime.Assembler) {
 //line gallery.gx:56
 					(tkit.TProgress{Value: runtime.S(_lp4)}).Mount(m)
 					_host := m.Host()
-					m.WatchBlock(&_sb3.BlockHead, true, func() {
+					m.WatchBlock(&_sb3.BlockHead, false, func() {
 //line gallery.gx:53
 						_v0 := fmt.Sprintf("Master Volume: %.0f%%", g.volume.Get())
 //line gallery.gx:45
@@ -374,7 +374,7 @@ func (g GalleryView) Mount(m *runtime.Assembler) {
 						_fin()
 					})}).Mount(m)
 					m.ElemEnd()
-					m.WatchBlock(&_sb4.BlockHead, true, func() {
+					m.WatchBlock(&_sb4.BlockHead, false, func() {
 //line gallery.gx:60
 						_lpv0 := g.backendOptions
 //line gallery.gx:62
@@ -484,7 +484,7 @@ func (g GalleryView) Mount(m *runtime.Assembler) {
 						(tkit.TTree{Spec: runtime.S(_lp7),
 //line gallery.gx:112
 							Select: g.onTreeSelect}).Mount(m)
-						m.WatchBlock(&_sb17.BlockHead, true, func() {
+						m.WatchBlock(&_sb17.BlockHead, false, func() {
 //line gallery.gx:112
 							_lpv0 := g.treeSpec.Get()
 							m.Runtime().UntrackDo(func() {
@@ -519,7 +519,7 @@ func (g GalleryView) Mount(m *runtime.Assembler) {
 					m.ElemEnd()
 //line gallery.gx:123
 					(tkit.TRichText{Markup: runtime.V("[size=9999][b]Clamped Headline[/b][/size] — safe [color=#22c55e]green[/color] & stripped [img]res://secret.png[/img]"), Mods: runtime.Mods{TestID: "gallery-untrusted-richtext"}}).Mount(m)
-					m.WatchBlock(&_sb19.BlockHead, true, func() {
+					m.WatchBlock(&_sb19.BlockHead, false, func() {
 //line gallery.gx:120
 						_lpv0 := g.trustedDoc
 						m.Runtime().UntrackDo(func() {
@@ -567,7 +567,7 @@ func (g GalleryView) Mount(m *runtime.Assembler) {
 			(tkit.TSelect{Options: runtime.S(_lp9),
 //line gallery.gx:136
 				Value: runtime.ToModel(g.selectedBackend), Searchable: runtime.V(true), Mods: runtime.Mods{TestID: "modal-nested-select"}}).Mount(m)
-			m.WatchBlock(&_sb22.BlockHead, true, func() {
+			m.WatchBlock(&_sb22.BlockHead, false, func() {
 //line gallery.gx:136
 				_lpv0 := g.backendOptions
 				m.Runtime().UntrackDo(func() {
@@ -591,7 +591,7 @@ func (g GalleryView) Mount(m *runtime.Assembler) {
 	m.ElemEnd()
 	m.ApplyExternalMods(&_b.BlockHead, nil, g.Mods)
 	_host := m.Host()
-	m.WatchBlock(&_b.BlockHead, true, func() {
+	m.WatchBlock(&_b.BlockHead, false, func() {
 //line gallery.gx:26
 		_v0 := g.themeLabel()
 //line gallery.gx:27

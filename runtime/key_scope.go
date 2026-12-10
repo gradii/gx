@@ -62,7 +62,7 @@ func MountKeyed[K comparable](
 				bSlot.setSubtreeVisible(m.tree.host, false)
 			}
 		})
-	}, true)
+	}, false)
 }
 
 // KeyScope backs AOT-compiled .gx `@key expr { ... }` blocks without requiring
@@ -86,7 +86,7 @@ func (k *KeyScope) Init(m *Assembler, trans anim.Transition) {
 }
 
 func (k *KeyScope) Watch(fn func()) {
-	k.dirHead.attachWatch(fn, true)
+	k.dirHead.attachWatch(fn, false)
 }
 
 // SyncKey compares key against the previous key of comparable type K and fresh-mounts

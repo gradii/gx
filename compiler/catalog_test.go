@@ -130,3 +130,45 @@ component (u *RadarHUD) RadarHUD(
 		}
 	}
 }
+
+func TestFloatPropEmitsEqFloatAndLivePropsKeepReadOnlyWatchBlock(t *testing.T) {
+	cat := DefaultCatalog()
+	cat.RegisterWidgetProp("opacity32", PropSpec{
+		SchemaExpr: "schema.PropValue",
+		GoType:     "float32",
+	})
+
+	src := `package hud
+
+import "runtime"
+
+component (b *Badge) Badge(in Label: string) {
+	<Label text={b.Label.Get()} />
+}
+
+component (u *TankMeter) TankMeter(in Done: float64, in Total: float64, in Alpha: float32) {
+	<VBox>
+		<ProgressBar value={u.Done.Get() / u.Total.Get()} opacity32={u.Alpha.Get()} tooltip={runtime.GOOS} />
+		<Badge label={runtime.GOARCH} />
+	</VBox>
+}
+`
+	res, err := CompileFileWithOptions("tank_meter.gx", []byte(src), CompileOptions{Catalog: cat})
+	if err != nil {
+		t.Fatalf("CompileFileWithOptions failed: %v", err)
+	}
+	mustParseValidGo(t, "tank_meter_gx.go", res.GoCode)
+	code := string(res.GoCode)
+	if !strings.Contains(code, "!_gxrt.EqFloat64(_v0, _b.prev0)") {
+		t.Fatalf("expected float64 binding to emit !_gxrt.EqFloat64(_v0, _b.prev0), got:\n%s", code)
+	}
+	if !strings.Contains(code, "!_gxrt.EqFloat(_v1, _b.prev1)") {
+		t.Fatalf("expected float32 binding to emit !_gxrt.EqFloat(_v1, _b.prev1), got:\n%s", code)
+	}
+	if strings.Contains(code, "WatchBlock(&_b.BlockHead, true") {
+		t.Fatalf("template WatchBlock with child LiveProps must still emit allowWrites=false (NG0600), got:\n%s", code)
+	}
+	if !strings.Contains(code, "m.WatchBlock(&_b.BlockHead, false, func()") {
+		t.Fatalf("expected WatchBlock(..., false, ...), got:\n%s", code)
+	}
+}

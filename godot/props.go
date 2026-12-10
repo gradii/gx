@@ -1,6 +1,7 @@
 package godot
 
 import (
+	"math"
 	"sync"
 	"sync/atomic"
 
@@ -486,6 +487,9 @@ func (h *Host) SetInt(id runtime.NodeID, prop runtime.PropID, v int) {
 }
 
 func (h *Host) SetFloat(id runtime.NodeID, prop runtime.PropID, v float64) {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		v = 0
+	}
 	s := h.resolveSlot(id)
 	if s == nil {
 		return

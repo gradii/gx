@@ -569,8 +569,7 @@ func (gc *genCtx) emitWatchBlock(blockVar string, bindings []flatWatchBinding, l
 	if len(bindings) > 0 {
 		b.WriteString("\t_host := m.Host()\n")
 	}
-	allowWrites := len(liveProps) > 0
-	fmt.Fprintf(&b, "\tm.WatchBlock(&%s.BlockHead, %v, func() {\n", blockVar, allowWrites)
+	fmt.Fprintf(&b, "\tm.WatchBlock(&%s.BlockHead, false, func() {\n", blockVar)
 	b.WriteString(gc.emitLoopPreamble(loops))
 	for i, bd := range bindings {
 		expr := rewriteDollarVars(bd.expr, loops)
@@ -585,7 +584,11 @@ func (gc *genCtx) emitWatchBlock(blockVar string, bindings []flatWatchBinding, l
 	for i, bd := range bindings {
 		var neq string
 		if bd.spec.NotEqFmt != "" {
-			neq = fmt.Sprintf(bd.spec.NotEqFmt, fmt.Sprintf("_v%d", i), fmt.Sprintf("%s.prev%d", blockVar, i))
+			neq = fmt.Sprintf(gc.qualifyRuntimeExpr(bd.spec.NotEqFmt), fmt.Sprintf("_v%d", i), fmt.Sprintf("%s.prev%d", blockVar, i))
+		} else if bd.goType == "float64" {
+			neq = fmt.Sprintf("!%s.EqFloat64(_v%d, %s.prev%d)", gc.rtPkg, i, blockVar, i)
+		} else if bd.goType == "float32" {
+			neq = fmt.Sprintf("!%s.EqFloat(_v%d, %s.prev%d)", gc.rtPkg, i, blockVar, i)
 		} else {
 			neq = fmt.Sprintf("_v%d != %s.prev%d", i, blockVar, i)
 		}
