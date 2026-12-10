@@ -209,6 +209,7 @@ func TestGoWorkAndGoModCachePeerResolutionAndStrictMountRequirement(t *testing.T
 	wsDir := t.TempDir()
 	modCacheDir := filepath.Join(t.TempDir(), "modcache")
 	t.Setenv("GOMODCACHE", modCacheDir)
+	t.Setenv("GOWORK", "")
 
 	// 1. Third-party module in $GOMODCACHE with uppercase path escaping (!third!party/!chart!kit@v0.3.1)
 	escapedChartDir := filepath.Join(modCacheDir, "github.com", "!third!party", "!chart!kit@v0.3.1", "spark")
