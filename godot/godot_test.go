@@ -1521,3 +1521,63 @@ func TestGodotZonelessBoundaryCasesDetachedMountCanvasLayerMultiHUDAndAsyncWakeu
 		}
 	}
 }
+
+func TestGodotReparentKeepLocalTransformSameParentAndBookmarkIndex(t *testing.T) {
+	tree := requireSceneTree(t)
+	stage := mountStage(t, tree)
+	var (
+		boxRef    runtime.Ref[runtime.ControlHandle]
+		targetRef runtime.Ref[runtime.ControlHandle]
+		anchor    *runtime.PortalAnchor
+	)
+	app := godot.MountApp(stage, ui.VBox(
+		ui.HBox(
+			ui.Label("A"),
+			ui.Panel(ui.Label("Video")).Ref(&boxRef),
+			ui.Label("B"),
+		).Ref(&targetRef),
+		ui.HBox(
+			ui.Label("Before"),
+			runtime.ViewFunc(func(m *runtime.Assembler) {
+				anchor = m.NewInlinePortalAnchor(nil)
+			}),
+			ui.Label("After"),
+		),
+	), godot.MountOptions{})
+	defer app.Destroy()
+
+	panelHandle := boxRef.Must()
+	panelID := panelHandle.NodeID()
+	panelCtrl, ok := godot.ControlOf(app.Host(), panelHandle)
+	if !ok {
+		t.Fatal("expected Control.Instance for panelHandle")
+	}
+	// Simulate a non-zero offset position before borrowing so keep_global_transform=false reset is verified.
+	panelCtrl.SetPosition(Vector2.XY{X: 320, Y: 240})
+
+	borrowed, err := anchor.BorrowNode(panelID)
+	if err != nil {
+		t.Fatalf("BorrowNode in Godot failed: %v", err)
+	}
+	if pos := panelCtrl.Position(); pos.X != 0 || pos.Y != 0 {
+		t.Fatalf("expected Reparent(..., false) to reset local Control position to (0,0), got (%v,%v)", pos.X, pos.Y)
+	}
+	panelObjID := Object.Instance(panelCtrl.AsObject()).ID()
+	outParent := panelCtrl.AsNode().GetParent()
+	if outParent.GetChildCount() != 3 || Object.Instance(outParent.GetChild(1).AsObject()).ID() != panelObjID {
+		t.Fatalf("expected borrowed Control at exact middle child index 1 in Godot outlet HBox")
+	}
+
+	// Restore and verify same-parent Reparent move (moving index 1 -> index 0 inside the same Godot HBox).
+	srcHandle := targetRef.Must()
+	srcHBoxID := srcHandle.NodeID()
+	borrowed.Restore()
+	srcParent, _ := godot.ControlOf(app.Host(), srcHandle)
+	if srcParent.AsNode().GetChildCount() != 3 || Object.Instance(srcParent.AsNode().GetChild(1).AsObject()).ID() != panelObjID {
+		t.Fatalf("expected restored Control back at exact middle child index 1 in source Godot HBox")
+	}
+	app.Host().Reparent(panelID, srcHBoxID, runtime.SubSlotDefault, 0)
+	if Object.Instance(srcParent.AsNode().GetChild(0).AsObject()).ID() != panelObjID {
+		t.Fatalf("expected same-parent Reparent to move Control to index 0")
+	}
+}

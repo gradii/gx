@@ -5,8 +5,6 @@ package runtime
 import (
 	"fmt"
 	"strings"
-
-	"github.com/gradii/gx/anim"
 )
 
 // Full-defense debug/race replacement for di.go (ngDevMode = true):
@@ -14,55 +12,21 @@ import (
 // - Opens temporary flagCanInject (and forbids reverse Provide) on ownerBlock during lazy service factories;
 // - Records full A -> B -> A circular factory dependency chains + requesting component hierarchy paths.
 
-type Destroyer interface {
-	Destroy()
+func assertValidFactory(tokenName string, isNil bool) {
+	if isNil {
+		panic(fmt.Sprintf("gx/runtime: Token(%q).BindFactory called with nil factory", tokenName))
+	}
 }
 
-type Injector struct {
-	block *BlockHead
-}
-
-func (inj Injector) IsValid() bool {
-	return inj.block != nil && (inj.block.flags&flagDestroyed) == 0
+func assertValidParentInjector(parent Injector) {
+	if parent.block != nil && !parent.IsValid() {
+		panic("gx/runtime: NewInjector called with destroyed parent Injector")
+	}
 }
 
 func (c *Ctx) Injector() Injector {
 	assertInjectContext(c, "Ctx.Injector", "")
 	return Injector{block: c.block}
-}
-
-type Token[T any] struct {
-	name       string
-	hasDefault bool
-	defaultFn  func() T
-}
-
-func NewToken[T any](debugName string) *Token[T] {
-	return &Token[T]{name: debugName}
-}
-
-func NewTokenWithDefault[T any](debugName string, defaultFn func() T) *Token[T] {
-	return &Token[T]{
-		name:       debugName,
-		hasDefault: defaultFn != nil,
-		defaultFn:  defaultFn,
-	}
-}
-
-func (t *Token[T]) Name() string { return t.name }
-
-type providerState uint8
-
-const (
-	provUninitialized providerState = iota
-	provInstantiating
-	provReady
-)
-
-type providerEntry struct {
-	state   providerState
-	val     any
-	factory func(c *Ctx) any
 }
 
 func (e *providerEntry) resolve(ownerCtx *Ctx, reqPath, tokenName string) any {
@@ -124,76 +88,8 @@ func (e *providerEntry) resolve(ownerCtx *Ctx, reqPath, tokenName string) any {
 		v := e.factory(ownerCtx)
 		e.val = v
 		e.state = provReady
-		if d, ok := v.(Destroyer); ok && ownerBlock != nil && ownerBlock.scope != nil {
-			ownerBlock.scope.OnDestroy(d.Destroy)
-		}
+		registerProviderDestroyer(ownerBlock, v)
 		return v
-	}
-}
-
-type diFrame struct {
-	entries map[any]*providerEntry
-}
-
-func (f *diFrame) setVal(key any, val any) {
-	if f.entries == nil {
-		f.entries = make(map[any]*providerEntry, 2)
-	}
-	f.entries[key] = &providerEntry{state: provReady, val: val}
-}
-
-func (f *diFrame) setFactory(key any, fn func(c *Ctx) any) {
-	if f.entries == nil {
-		f.entries = make(map[any]*providerEntry, 2)
-	}
-	f.entries[key] = &providerEntry{state: provUninitialized, factory: fn}
-}
-
-type Binding struct {
-	key     any
-	val     any
-	factory func(c *Ctx) any
-}
-
-func (t *Token[T]) Bind(val T) Binding {
-	return Binding{key: t, val: val}
-}
-
-func (t *Token[T]) BindFactory(factory func(c *Ctx) T) Binding {
-	if factory == nil {
-		panic(fmt.Sprintf("gx/runtime: Token(%q).BindFactory called with nil factory", t.name))
-	}
-	return Binding{
-		key: t,
-		factory: func(c *Ctx) any {
-			return factory(c)
-		},
-	}
-}
-
-type Env struct {
-	bindings []Binding
-}
-
-func NewEnv(bindings ...Binding) *Env {
-	cp := make([]Binding, len(bindings))
-	copy(cp, bindings)
-	return &Env{bindings: cp}
-}
-
-func (e *Env) populate(frame *diFrame) {
-	if e == nil {
-		return
-	}
-	for _, b := range e.bindings {
-		if b.key == nil {
-			continue
-		}
-		if b.factory != nil {
-			frame.setFactory(b.key, b.factory)
-		} else {
-			frame.setVal(b.key, b.val)
-		}
 	}
 }
 
@@ -235,7 +131,7 @@ func (t *Token[T]) ProvideFactory(c *Ctx, factory func(c *Ctx) T) {
 
 func (t *Token[T]) lookupFrom(start *BlockHead, reqPath string, selfOnly bool) (T, bool) {
 	var zero T
-	for cur := start; cur != nil; cur = cur.parent {
+	for cur := start; cur != nil; cur = nextDIParent(cur) {
 		if cur.providers != nil {
 			if entry, ok := cur.providers.entries[t]; ok {
 				raw := entry.resolve(&Ctx{block: cur}, reqPath, t.name)
@@ -251,14 +147,7 @@ func (t *Token[T]) lookupFrom(start *BlockHead, reqPath string, selfOnly bool) (
 }
 
 func (t *Token[T]) resolveRootDefault(origin *BlockHead, reqPath string) T {
-	rootBlock := origin
-	if origin != nil && origin.tree != nil && origin.tree.root != nil {
-		rootBlock = origin.tree.root
-	} else {
-		for rootBlock != nil && rootBlock.parent != nil {
-			rootBlock = rootBlock.parent
-		}
-	}
+	rootBlock := resolveRootDIBlock(origin)
 	if rootBlock == nil {
 		return t.defaultFn()
 	}
@@ -310,11 +199,12 @@ func (t *Token[T]) InjectOr(c *Ctx, fallback T) T {
 
 func (t *Token[T]) TryInjectSkipSelf(c *Ctx) (T, bool) {
 	assertInjectContext(c, "TryInjectSkipSelf", t.name)
-	if c.block.parent == nil {
+	parent := nextDIParent(c.block)
+	if parent == nil {
 		var zero T
 		return zero, false
 	}
-	return t.lookupFrom(c.block.parent, c.Path(), false)
+	return t.lookupFrom(parent, c.Path(), false)
 }
 
 func (t *Token[T]) TryInjectSelf(c *Ctx) (T, bool) {
@@ -339,40 +229,4 @@ func (t *Token[T]) TryResolve(inj Injector) (T, bool) {
 		return zero, false
 	}
 	return t.resolveWithFallback(inj.block, inj.block.Path())
-}
-
-type provideScopeView struct {
-	bindings []Binding
-	child    View
-}
-
-func (p provideScopeView) Mount(m *Assembler) {
-	if p.child == nil {
-		return
-	}
-	head := &BlockHead{}
-	slot := m.curSlot.newChildSlot()
-	head.init(&TViewProvideScope, m.tree, m.curBlock, slot, anim.TransitionSpec{})
-	frame := head.ensureProviders()
-	for _, b := range p.bindings {
-		if b.key == nil {
-			continue
-		}
-		if b.factory != nil {
-			frame.setFactory(b.key, b.factory)
-		} else {
-			frame.setVal(b.key, b.val)
-		}
-	}
-	prevBlock, prevSlot := m.curBlock, m.curSlot
-	m.curBlock, m.curSlot = head, slot
-	p.child.Mount(m)
-	if (head.flags & flagEffHidden) != 0 {
-		slot.setSubtreeVisible(m.tree.host, false)
-	}
-	m.curBlock, m.curSlot = prevBlock, prevSlot
-}
-
-func ProvideScope(bindings []Binding, child View) View {
-	return provideScopeView{bindings: bindings, child: child}
 }

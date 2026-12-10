@@ -71,6 +71,8 @@ var (
 	TViewBind          = TView{Type: TViewEmbedded, Kind: "Bind"}
 	TViewModel         = TView{Type: TViewEmbedded, Kind: "Model"}
 	TViewProvideScope  = TView{Type: TViewEmbedded, Kind: "Provide", Name: "Scope"}
+	TViewInjector      = TView{Type: TViewEmbedded, Kind: "Injector", Name: "Injector"}
+	TViewPortalOutlet  = TView{Type: TViewEmbedded, Kind: "PortalOutlet"}
 )
 
 type subtreeFrame struct {

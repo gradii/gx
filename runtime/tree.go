@@ -80,6 +80,16 @@ func WithWakeup(fn func()) MountOption {
 
 func (t *Tree) Runtime() *signals.Runtime { return t.rt }
 func (t *Tree) Host() Host                { return t.host }
+func (t *Tree) Injector() Injector        { return Injector{block: t.root} }
+
+// ResolvePortalLayer returns the physical host container NodeID registered for layer
+// (falling back to WithOverlayRoot, or 0 if neither is configured).
+func (t *Tree) ResolvePortalLayer(layer string) NodeID {
+	if t == nil {
+		return 0
+	}
+	return t.resolvePortalTarget(layer, 0)
+}
 
 // HasPendingWork reports whether dirty UI Watch blocks or phased AfterRender hooks
 // await execution on the next Flush().
@@ -320,6 +330,9 @@ type RootRef struct {
 
 func (r *RootRef) Tree() *Tree               { return r.tree }
 func (r *RootRef) Runtime() *signals.Runtime { return r.tree.rt }
+func (r *RootRef) Injector() Injector        { return Injector{block: r.root} }
+func (r *RootRef) Origin() Origin            { return Origin{block: r.root} }
+func (r *RootRef) PortalOrigin() Origin      { return Origin{block: r.root} }
 func (r *RootRef) Flush()                    { r.tree.Flush() }
 func (r *RootRef) SetHidden(h bool)          { r.root.setSelfHidden(h) }
 func (r *RootRef) IsHidden() bool            { return r.root.IsHidden() }

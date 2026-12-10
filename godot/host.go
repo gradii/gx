@@ -258,7 +258,22 @@ func (h *Host) Reparent(child, newParent runtime.NodeID, subSlot runtime.SubSlot
 	if cs == nil || np == nil || cs.node == Node.Nil || np.node == Node.Nil {
 		return
 	}
-	cs.node.Reparent(np.node)
+	curParent := cs.node.GetParent()
+	if curParent != Node.Nil && Object.Instance(curParent.AsObject()).ID() == Object.Instance(np.node.AsObject()).ID() {
+		count := np.node.GetChildCount()
+		if toIndex >= 0 && toIndex < count {
+			np.node.MoveChild(cs.node, toIndex)
+		}
+		return
+	}
+	if curParent == Node.Nil {
+		np.node.AddChild(cs.node)
+	} else {
+		cs.node.MoreArgs().Reparent(np.node, false)
+	}
+	if cs.ctrl != Control.Nil {
+		cs.ctrl.SetPosition(Vector2.XY{})
+	}
 	count := np.node.GetChildCount()
 	if toIndex >= 0 && toIndex < count-1 {
 		np.node.MoveChild(cs.node, toIndex)

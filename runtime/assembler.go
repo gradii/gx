@@ -85,6 +85,10 @@ func (m *Assembler) Injector() Injector {
 	return Injector{block: m.curBlock}
 }
 
+// Origin returns the logical parent Origin scoped to the currently assembling BlockHead.
+func (m *Assembler) Origin() Origin       { return Origin{block: m.curBlock} }
+func (m *Assembler) PortalOrigin() Origin { return Origin{block: m.curBlock} }
+
 // OnDestroy attaches a cleanup callback directly to the currently assembling BlockHead.
 func (m *Assembler) OnDestroy(fn func()) {
 	if fn != nil && m.curBlock != nil && m.curBlock.scope != nil {

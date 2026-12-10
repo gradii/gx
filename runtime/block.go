@@ -21,6 +21,7 @@ const (
 	flagSingleRootChecked
 	flagExtModsApplied
 	flagHiddenApplied
+	flagStandaloneInjector
 )
 
 type blockHooks struct {
@@ -158,9 +159,16 @@ func (b *BlockHead) fireOnMount() {
 func (b *BlockHead) Path() string {
 	var buf [16]string
 	parts := buf[:0]
-	for cur := b; cur != nil; cur = cur.parent {
+	for cur := b; cur != nil; {
 		if label := cur.formatBlockLabel(false); label != "" {
 			parts = append(parts, label)
+		}
+		if cur.parent != nil {
+			cur = cur.parent
+		} else if cur.providers != nil && cur.providers.hasOverride {
+			cur = cur.providers.parentOverride
+		} else {
+			break
 		}
 	}
 	for l, r := 0, len(parts)-1; l < r; l, r = l+1, r-1 {

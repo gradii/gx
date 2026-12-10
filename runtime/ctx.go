@@ -12,6 +12,8 @@ func (c *Ctx) Host() Host                 { return c.block.tree.host }
 func (c *Ctx) Scope() *signals.DestroyRef { return c.block.scope }
 func (c *Ctx) Path() string               { return c.block.Path() }
 func (c *Ctx) Block() *BlockHead          { return c.block }
+func (c *Ctx) Origin() Origin             { return Origin{block: c.block} }
+func (c *Ctx) PortalOrigin() Origin       { return Origin{block: c.block} }
 
 // OnMount registers a one-shot callback invoked synchronously right after the
 // component's template and static refs finish mounting (equivalent to Angular ngAfterViewInit).

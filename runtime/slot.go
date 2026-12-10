@@ -16,6 +16,7 @@ type Slot struct {
 	leaving      bool
 	retired      bool
 	isPortalRoot bool
+	borrowed     bool
 	cancelLeave  func()
 }
 
@@ -195,6 +196,7 @@ func (s *Slot) retireVirtualSubtree(host Host) {
 func (s *Slot) removeSubtreeImmediate(host Host) {
 	s.leaving = false
 	s.retired = false
+	s.borrowed = false
 	if s.cancelLeave != nil {
 		cancel := s.cancelLeave
 		s.cancelLeave = nil
@@ -305,4 +307,19 @@ func (s *Slot) leaveSubtree(tree *Tree, leaveSpec anim.TransitionSpec) {
 			cancels = append(cancels, cancel)
 		}
 	}
+}
+
+func (s *Slot) findMountedLeafSlot(id NodeID) *Slot {
+	if s == nil || s.leaving || s.retired {
+		return nil
+	}
+	if s.node == id && !s.borrowed {
+		return s
+	}
+	for _, c := range s.children {
+		if found := c.findMountedLeafSlot(id); found != nil {
+			return found
+		}
+	}
+	return nil
 }
