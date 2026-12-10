@@ -26,7 +26,23 @@ func newRootSlot(hostParent NodeID, subSlot SubSlotID) *Slot {
 	}
 }
 
+func (s *Slot) promoteOwnNode() {
+	if s.node == 0 {
+		return
+	}
+	first := &Slot{
+		parent:     s,
+		hostParent: s.hostParent,
+		subSlot:    s.subSlot,
+		node:       s.node,
+		realCount:  1,
+	}
+	s.node = 0
+	s.children = append(s.children, first)
+}
+
 func (s *Slot) newChildSlot() *Slot {
+	s.promoteOwnNode()
 	child := &Slot{
 		parent:     s,
 		hostParent: s.hostParent,
@@ -37,6 +53,7 @@ func (s *Slot) newChildSlot() *Slot {
 }
 
 func (s *Slot) insertChildSlotAt(idx int) *Slot {
+	s.promoteOwnNode()
 	if idx < 0 {
 		idx = 0
 	}
@@ -88,6 +105,18 @@ func (s *Slot) attachNode(host Host, id NodeID) {
 	idx := s.startIndex()
 	host.AddChild(s.hostParent, id, s.subSlot, idx)
 	s.addRealCount(1)
+}
+
+// attachLeafNode attaches a childless widget directly onto s when s is an empty
+// non-portal child slot (allocating 0 extra *Slot and 0 []*Slot slices). If a
+// sibling is later appended to s, promoteOwnNode lazily promotes s.node into s.children[0].
+func (s *Slot) attachLeafNode(host Host, id NodeID) {
+	if s.parent != nil && !s.isPortalRoot && !s.leaving && !s.retired && s.node == 0 && len(s.children) == 0 {
+		s.attachNode(host, id)
+		return
+	}
+	leaf := s.newChildSlot()
+	leaf.attachNode(host, id)
 }
 
 func (s *Slot) collectTopRealNodes(out []NodeID) []NodeID {

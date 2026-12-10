@@ -20,29 +20,23 @@ var _gxStyle_TCard_title = style.NewClass("TCard.title",
 	style.Bold(),
 	style.FontColorToken(style.TokenTextPrimary))
 
+var _gxTView_TCard = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TCard", File: "card.gx", Line: 3}
+
+var (
+	_gxClasses_TCard_0 = []*style.Class{_gxStyle_TCard_card}
+	_gxLayout_TCard_0  = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}
+	_gxLayout_TCard_1  = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}
+	_gxClasses_TCard_1 = []*style.Class{_gxStyle_TCard_title}
+)
+
 type _tCardSubBlock1 struct {
-	runtime.BlockHead
-	n0 runtime.NodeID
-}
-
-type _tCardSubBlock2 struct {
-	runtime.BlockHead
 	n0    runtime.NodeID
-	init  bool
 	prev0 string
-}
-
-type _tCardSubBlock3 struct {
-	runtime.BlockHead
-	n0 runtime.NodeID
-	n1 runtime.NodeID
+	init  bool
 }
 
 type _tCardRootBlock struct {
 	runtime.BlockHead
-	n0 runtime.NodeID
-	n1 runtime.NodeID
-	n2 runtime.NodeID
 }
 
 type TCard struct {
@@ -62,79 +56,59 @@ func (u TCard) Mount(m *runtime.Assembler) {
 //line card.gx:4
 	u.Title = u.Title.WithDefault("")
 	_b := &_tCardRootBlock{}
-	_, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TCard", File: "card.gx", Line: 3}, nil)
-	_b.n0 = m.ElemBegin(schema.Panel)
-	m.ApplyStyleAndMods(_b.n0, schema.Panel.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TCard_card}, nil, runtime.Mods{}, nil)
-	_b.n1 = m.ElemBegin(schema.VBox)
-	runtime.SetStatic(m, _b.n1, schema.PropGap, 10)
-	m.ApplyStyleAndMods(_b.n1, schema.VBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TCard, u.Mods, nil)
+	m.ElemBeginRoot(&_b.BlockHead, schema.Panel, _gxClasses_TCard_0, style.LayoutSpec{}, u.Mods, false)
+	_n0 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TCard_0)
+	runtime.SetStatic(m, _n0, schema.PropGap, 10)
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-
 //line card.gx:16
 			return u.Header != nil
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-			_sb1 := &_tCardSubBlock1{}
-			_, _fin := m.InitAOTBlock(&_sb1.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-			_sb1.n0 = m.ElemBegin(schema.HBox)
-			runtime.SetStatic(m, _sb1.n0, schema.PropGap, 8)
-			m.ApplyStyleAndMods(_sb1.n0, schema.HBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
+			_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TCard_1)
+			runtime.SetStatic(m, _n0, schema.PropGap, 8)
 			m.Project(u.Header)
 			m.ElemEnd()
-			_fin()
 		}),
 	}, {
 		Cond: runtime.Fn(func() bool {
-
 //line card.gx:20
 			return u.Title.Get() != ""
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-			_sb2 := &_tCardSubBlock2{}
-			_, _fin := m.InitAOTBlock(&_sb2.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-			_sb2.n0 = m.ElemBegin(schema.Label)
-			m.ApplyStyleAndMods(_sb2.n0, schema.Label.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), []*style.Class{_gxStyle_TCard_title}, nil, runtime.Mods{}, nil)
-			m.ElemEnd()
+			_sb := &_tCardSubBlock1{}
+			_sb.n0 = m.ElemLeaf(schema.Label, _gxClasses_TCard_1, _gxLayout_TCard_1)
 			_host := m.Host()
-			m.WatchBlock(&_sb2.BlockHead, false, func() {
+			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line card.gx:21
 				_v0 := u.Title.Get()
-				if !_sb2.init || _v0 != _sb2.prev0 {
-					_sb2.prev0 = _v0
-					_host.SetString(_sb2.n0, schema.PropText.ID, _v0)
+				if !_sb.init || _v0 != _sb.prev0 {
+					_sb.prev0 = _v0
+					_host.SetString(_sb.n0, schema.PropText.ID, _v0)
 				}
-				_sb2.init = true
+				_sb.init = true
 			})
-			_fin()
 		}),
 	}}, nil, anim.Transition{})
-	_b.n2 = m.ElemBegin(schema.VBox)
-	runtime.SetStatic(m, _b.n2, schema.PropGap, 8)
-	m.ApplyStyleAndMods(_b.n2, schema.VBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
+	_n1 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TCard_0)
+	runtime.SetStatic(m, _n1, schema.PropGap, 8)
 	m.Project(u.Children)
 	m.ElemEnd()
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-
 //line card.gx:26
 			return u.Footer != nil
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-			_sb3 := &_tCardSubBlock3{}
-			_, _fin := m.InitAOTBlock(&_sb3.BlockHead, runtime.CompMeta{Kind: "Branch"}, nil)
-			_sb3.n0 = m.ElemBegin(schema.HSeparator)
-			m.ElemEnd()
-			_sb3.n1 = m.ElemBegin(schema.HBox)
-			runtime.SetStatic(m, _sb3.n1, schema.PropGap, 8)
-			m.ApplyStyleAndMods(_sb3.n1, schema.HBox.BaseTheme, (style.LayoutSpec{}).Merge(style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}), nil, nil, runtime.Mods{}, nil)
+			m.ElemLeaf(schema.HSeparator, nil, style.LayoutSpec{})
+			_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TCard_1)
+			runtime.SetStatic(m, _n0, schema.PropGap, 8)
 			m.Project(u.Footer)
 			m.ElemEnd()
-			_fin()
 		}),
 	}}, nil, anim.Transition{})
 	m.ElemEnd()
 	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
-	_finish()
+	m.LeaveAOT()
 }

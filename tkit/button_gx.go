@@ -36,15 +36,23 @@ var _gxStyle_TButton_ghost = style.NewClass("TButton.ghost",
 	style.BorderToken(0, style.TokenBorderSubtle),
 	style.OnHover(style.StateBgToken(style.TokenSurfaceHover)))
 
+var _gxTView_TButton = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TButton", File: "button.gx", Line: 3}
+
+var (
+	_gxClasses_TButton_0     = []*style.Class{_gxStyle_TButton_base}
+	_gxCondClasses_TButton_0 = []*style.Class{_gxStyle_TButton_primary, _gxStyle_TButton_danger, _gxStyle_TButton_ghost}
+)
+
 type _tButtonRootBlock struct {
 	runtime.BlockHead
-	n0    runtime.NodeID
-	init  bool
-	prev0 string
-	prev1 string
-	prev2 bool
-	prev3 string
-	prev4 bool
+	n0         runtime.NodeID
+	prev0      string
+	prev1      string
+	prev2      bool
+	prev3      string
+	prev4      bool
+	init       bool
+	prevClass0 uint32
 }
 
 type TButton struct {
@@ -75,37 +83,37 @@ func (u TButton) Mount(m *runtime.Assembler) {
 //line button.gx:8
 	u.Tooltip = u.Tooltip.WithDefault("")
 	_b := &_tButtonRootBlock{}
-	_, _finish := m.InitAOTBlock(&_b.BlockHead, runtime.CompMeta{Kind: "Comp", Name: "TButton", File: "button.gx", Line: 3}, nil)
-	_b.n0 = m.ElemBegin(schema.Button)
+	m.EnterAOT(&_b.BlockHead, &_gxTView_TButton, u.Mods, nil)
+	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.Button, nil, style.LayoutSpec{}, u.Mods, true)
 //line button.gx:40
 	m.BindControlRef(trackFocus(m, u.Disabled), _b.n0)
 	runtime.OnAction(m, _b.n0, schema.EvClick, func() {
-
 //line button.gx:50
 		u.Click.Emit(nil)
 	})
 	runtime.OnAction(m, _b.n0, schema.EvRightClick, func() {
-
 //line button.gx:51
 		u.RightClick.Emit(nil)
 	})
-	m.ApplyStyleAndMods(_b.n0, schema.Button.BaseTheme, style.LayoutSpec{}, []*style.Class{_gxStyle_TButton_base}, []runtime.CondClass{runtime.CondClass{Class: _gxStyle_TButton_primary, When: runtime.Fn(func() bool {
-
-//line button.gx:42
-		return u.Variant.Get() == VariantPrimary
-	})}, runtime.CondClass{Class: _gxStyle_TButton_danger, When: runtime.Fn(func() bool {
-
-//line button.gx:43
-		return u.Variant.Get() == VariantDanger
-	})}, runtime.CondClass{Class: _gxStyle_TButton_ghost, When: runtime.Fn(func() bool {
-
-//line button.gx:44
-		return u.Variant.Get() == VariantGhost
-	})}}, runtime.Mods{}, nil)
-	m.ElemEnd()
-	m.ApplyExternalMods(&_b.BlockHead, nil, u.Mods)
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
+		_cMask0 := runtime.ExtCondMask(u.Mods)
+//line button.gx:42
+		if u.Variant.Get() == VariantPrimary {
+			_cMask0 |= 1 << 0
+		}
+//line button.gx:43
+		if u.Variant.Get() == VariantDanger {
+			_cMask0 |= 1 << 1
+		}
+//line button.gx:44
+		if u.Variant.Get() == VariantGhost {
+			_cMask0 |= 1 << 2
+		}
+		if !_b.init || _cMask0 != _b.prevClass0 {
+			_b.prevClass0 = _cMask0
+			runtime.SyncRootClasses(_host, _b.n0, schema.Button.BaseTheme, _gxClasses_TButton_0, _gxCondClasses_TButton_0, _cMask0, style.LayoutSpec{}, u.Mods, _b.init)
+		}
 //line button.gx:45
 		_v0 := u.Label.Get()
 //line button.gx:46
@@ -138,5 +146,5 @@ func (u TButton) Mount(m *runtime.Assembler) {
 		}
 		_b.init = true
 	})
-	_finish()
+	m.LeaveAOT()
 }

@@ -11,19 +11,20 @@ func (sb *subBlockBuilder) emitIf(n *IfNode) error {
 	rt := sb.gc.rtPkg
 	sb.gc.needsAnim = true
 	preamble := sb.gc.emitInlineLoopCaptures(sb.loops)
+	pLine := preambleLine(preamble)
 	var clauses []string
 	for _, br := range n.Branches {
-		vCode, err := sb.gc.emitSubBlockView(br.Body, sb.loops)
+		vCode, err := sb.gc.emitSubBlockView(br.Body, sb.loops, true, sb.subDecls)
 		if err != nil {
 			return err
 		}
 		cond := rewriteDollarVars(br.Cond, sb.loops)
-		clauses = append(clauses, fmt.Sprintf("{\n\t\tCond: %s.Fn(func() bool {\n\t\t\t%s\n//line %s:%d\n\t\t\treturn %s\n\t\t}),\n\t\tRender: %s,\n\t}",
-			rt, preamble, sb.gc.file.Filename, br.Pos.Line, cond, vCode))
+		clauses = append(clauses, fmt.Sprintf("{\n\t\tCond: %s.Fn(func() bool {\n%s//line %s:%d\n\t\t\treturn %s\n\t\t}),\n\t\tRender: %s,\n\t}",
+			rt, pLine, sb.gc.file.Filename, br.Pos.Line, cond, vCode))
 	}
 	elseCode := "nil"
 	if len(n.ElseBody) > 0 {
-		ev, err := sb.gc.emitSubBlockView(n.ElseBody, sb.loops)
+		ev, err := sb.gc.emitSubBlockView(n.ElseBody, sb.loops, true, sb.subDecls)
 		if err != nil {
 			return err
 		}
@@ -38,20 +39,21 @@ func (sb *subBlockBuilder) emitSwitch(n *SwitchNode) error {
 	rt := sb.gc.rtPkg
 	sb.gc.needsAnim = true
 	preamble := sb.gc.emitInlineLoopCaptures(sb.loops)
+	pLine := preambleLine(preamble)
 	swExpr := rewriteDollarVars(n.Expr, sb.loops)
 	var clauses []string
 	for _, cs := range n.Cases {
-		vCode, err := sb.gc.emitSubBlockView(cs.Body, sb.loops)
+		vCode, err := sb.gc.emitSubBlockView(cs.Body, sb.loops, true, sb.subDecls)
 		if err != nil {
 			return err
 		}
 		caseExpr := rewriteDollarVars(cs.Expr, sb.loops)
-		clauses = append(clauses, fmt.Sprintf("{\n\t\tCond: %s.Fn(func() bool {\n\t\t\t%s\n//line %s:%d\n\t\t\treturn (%s) == (%s)\n\t\t}),\n\t\tRender: %s,\n\t}",
-			rt, preamble, sb.gc.file.Filename, cs.Pos.Line, swExpr, caseExpr, vCode))
+		clauses = append(clauses, fmt.Sprintf("{\n\t\tCond: %s.Fn(func() bool {\n%s//line %s:%d\n\t\t\treturn (%s) == (%s)\n\t\t}),\n\t\tRender: %s,\n\t}",
+			rt, pLine, sb.gc.file.Filename, cs.Pos.Line, swExpr, caseExpr, vCode))
 	}
 	defCode := "nil"
 	if len(n.DefaultBody) > 0 {
-		dv, err := sb.gc.emitSubBlockView(n.DefaultBody, sb.loops)
+		dv, err := sb.gc.emitSubBlockView(n.DefaultBody, sb.loops, true, sb.subDecls)
 		if err != nil {
 			return err
 		}
@@ -67,11 +69,11 @@ func (sb *subBlockBuilder) emitKey(n *KeyNode) error {
 	sb.gc.needsAnim = true
 	preamble := sb.gc.emitInlineLoopCaptures(sb.loops)
 	keyExpr := rewriteDollarVars(n.KeyExpr, sb.loops)
-	bodyView, err := sb.gc.emitSubBlockView(n.Body, sb.loops)
+	bodyView, err := sb.gc.emitSubBlockView(n.Body, sb.loops, true, sb.subDecls)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(&sb.buf, "\t{\n\t\tvar _ks %s.KeyScope\n\t\t_ks.Init(m, anim.Transition{})\n\t\t_ks.Watch(func() {\n\t\t\t%s\n", rt, preamble)
+	fmt.Fprintf(&sb.buf, "\t{\n\t\tvar _ks %s.KeyScope\n\t\t_ks.Init(m, anim.Transition{})\n\t\t_ks.Watch(func() {\n%s", rt, preambleLine(preamble))
 	fmt.Fprintf(&sb.buf, "//line %s:%d\n\t\t\t_k := %s\n", sb.gc.file.Filename, n.Pos.Line, keyExpr)
 	fmt.Fprintf(&sb.buf, "\t\t\t%s.SyncKey(&_ks, _k, func() %s.View { return %s })\n\t\t})\n\t}\n", rt, rt, bodyView)
 	return nil
@@ -89,11 +91,11 @@ func (sb *subBlockBuilder) emitFor(n *ForNode) error {
 
 	emptyFn := "nil"
 	if len(n.EmptyBody) > 0 {
-		ev, err := sb.gc.emitSubBlockView(n.EmptyBody, sb.loops)
+		emptyBody, err := sb.gc.emitSubBlockBody(n.EmptyBody, sb.loops, true, sb.subDecls)
 		if err != nil {
 			return err
 		}
-		emptyFn = fmt.Sprintf("func(m *%s.Assembler) { (%s).Mount(m) }", rt, ev)
+		emptyFn = fmt.Sprintf("func(m *%s.Assembler) {\n%s\t\t}", rt, emptyBody)
 	}
 
 	nextLoops := append([]forLoopCtx(nil), sb.loops...)
@@ -102,7 +104,7 @@ func (sb *subBlockBuilder) emitFor(n *ForNode) error {
 		witnessVar: itemsVar + "[0]",
 		itemVar:    n.ItemVar,
 	})
-	rowView, err := sb.gc.emitSubBlockView(n.Body, nextLoops)
+	rowBody, err := sb.gc.emitSubBlockBody(n.Body, nextLoops, true, sb.subDecls)
 	if err != nil {
 		return err
 	}
@@ -114,7 +116,7 @@ func (sb *subBlockBuilder) emitFor(n *ForNode) error {
 
 	fmt.Fprintf(&sb.buf, "\t{\n\t\tvar %s %s.ForScope\n", forVar, rt)
 	fmt.Fprintf(&sb.buf, "\t\t%s.Init(m, %v, %s, anim.Transition{})\n", forVar, trackIdx, emptyFn)
-	fmt.Fprintf(&sb.buf, "\t\t%s.Watch(func() {\n\t\t\t%s\n", forVar, outerPreamble)
+	fmt.Fprintf(&sb.buf, "\t\t%s.Watch(func() {\n%s", forVar, preambleLine(outerPreamble))
 	fmt.Fprintf(&sb.buf, "//line %s:%d\n\t\t\t%s := %s\n", sb.gc.file.Filename, n.Pos.Line, itemsVar, itemsExpr)
 	fmt.Fprintf(&sb.buf, "\t\t\tif len(%s) == 0 {\n\t\t\t\t%s.ClearToEmpty()\n\t\t\t\treturn\n\t\t\t}\n", itemsVar, forVar)
 	fmt.Fprintf(&sb.buf, "\t\t\t%s := %s[0]\n\t\t\t_ = %s\n", n.ItemVar, itemsVar, n.ItemVar)
@@ -122,8 +124,8 @@ func (sb *subBlockBuilder) emitFor(n *ForNode) error {
 	fmt.Fprintf(&sb.buf, "\t\t\t_keys := %s.AcquireKeyBuf(&%s, _firstKey, len(%s))\n", rt, forVar, itemsVar)
 	fmt.Fprintf(&sb.buf, "\t\t\tfor _i := range %s {\n\t\t\t\t%s := %s[_i]\n\t\t\t\t_ = %s\n\t\t\t\t_keys[_i] = %s\n\t\t\t}\n",
 		itemsVar, n.ItemVar, itemsVar, n.ItemVar, loopTrackExpr)
-	fmt.Fprintf(&sb.buf, "\t\t\t%s.SyncFor(&%s, %s, _keys, func(m *%s.Assembler, %s *%s.ForRow) {\n\t\t\t\t(%s).Mount(m)\n\t\t\t})\n",
-		rt, forVar, itemsVar, rt, rowVar, rt, rowView)
+	fmt.Fprintf(&sb.buf, "\t\t\t%s.SyncFor(&%s, %s, _keys, func(m *%s.Assembler, %s *%s.ForRow) {\n%s\t\t\t})\n",
+		rt, forVar, itemsVar, rt, rowVar, rt, rowBody)
 	sb.buf.WriteString("\t\t})\n\t}\n")
 	return nil
 }
@@ -153,6 +155,13 @@ func (gc *genCtx) emitLoopPreamble(loops []forLoopCtx) string {
 		fmt.Fprintf(&b, "\t\t%s := %s.RowVal(%s, %s)\n\t\t_ = %s\n", lp.itemVar, gc.rtPkg, lp.rowVar, lp.witnessVar, lp.itemVar)
 	}
 	return b.String()
+}
+
+func preambleLine(preamble string) string {
+	if preamble == "" {
+		return ""
+	}
+	return "\t\t" + preamble + "\n"
 }
 
 func (gc *genCtx) emitInlineLoopCaptures(loops []forLoopCtx) string {
@@ -462,17 +471,6 @@ func (gc *genCtx) compileTransitionAttr(a AttrDecl) (string, error) {
 		gc.needsAnim = true
 	}
 	return fmt.Sprintf(preset.EmitFmt, durExpr), nil
-}
-
-func compileExpandSpec(val string) string {
-	switch val {
-	case "h", "horizontal":
-		return "style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}"
-	case "v", "vertical":
-		return "style.LayoutSpec{Mask: style.LayoutHasSizeFlagsV, SizeFlagsV: style.SizeExpandFill}"
-	default:
-		return "style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}"
-	}
 }
 
 func formatStaticLiteral(a AttrDecl, goType string) string {

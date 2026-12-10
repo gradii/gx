@@ -43,7 +43,7 @@ func (sb *subBlockBuilder) emitElement(el *ElementNode) error {
 				transExpr = te
 			}
 		}
-		childView, err := sb.gc.emitSubBlockView(el.Children, sb.loops)
+		childView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, true, sb.subDecls)
 		if err != nil {
 			return err
 		}
@@ -52,7 +52,7 @@ func (sb *subBlockBuilder) emitElement(el *ElementNode) error {
 	}
 
 	if wSpec, isNative := sb.gc.cat.LookupWidget(el.Tag); isNative {
-		return sb.emitNativeElement(el, wSpec)
+		return sb.emitNativeElement(el, wSpec, sb.singleRootElem == el)
 	}
 	return sb.emitCustomComponent(el)
 }
@@ -92,7 +92,7 @@ func (sb *subBlockBuilder) emitSlotOutlet(el *ElementNode) error {
 			fmt.Fprintf(&sb.buf, "\t\tm.Project(%s.%s(%s))\n\t}\n", recv, slotName, argExpr)
 			return nil
 		}
-		fbView, err := sb.gc.emitSubBlockView(el.Children, sb.loops)
+		fbView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, false, sb.subDecls)
 		if err != nil {
 			return err
 		}
@@ -107,7 +107,7 @@ func (sb *subBlockBuilder) emitSlotOutlet(el *ElementNode) error {
 		fmt.Fprintf(&sb.buf, "\tm.Project(%s.%s)\n", recv, slotName)
 		return nil
 	}
-	fbView, err := sb.gc.emitSubBlockView(el.Children, sb.loops)
+	fbView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, false, sb.subDecls)
 	if err != nil {
 		return err
 	}
@@ -115,18 +115,181 @@ func (sb *subBlockBuilder) emitSlotOutlet(el *ElementNode) error {
 	return nil
 }
 
-func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec) error {
+func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, isSingleRoot bool) error {
 	rt := sb.gc.rtPkg
+	recv := sb.gc.comp.Receiver
 	if strings.HasPrefix(wSpec.SchemaExpr, "schema.") {
 		sb.gc.needsSchema = true
 	}
 	sb.gc.recordPkgImport(wSpec.NeedsPkg)
 
-	nodeIdx := sb.nodeCount
-	sb.nodeCount++
-	nField := fmt.Sprintf("%s.n%d", sb.blockVar, nodeIdx)
+	isContainer := len(el.Children) > 0 || len(el.NamedSlots) > 0
+	pLine := preambleLine(sb.gc.emitInlineLoopCaptures(sb.loops))
 
-	fmt.Fprintf(&sb.buf, "\t%s = m.ElemBegin(%s)\n", nField, wSpec.SchemaExpr)
+	var (
+		baseClassVars     []string
+		condClassVars     []string
+		condBits          []condBitExpr
+		layAccum          = newLayoutAccum()
+		testIDLit         string
+		transExprs        []string
+		containerHiddenIn string
+		leafStaticHidden  string
+		leafDynHiddenAttr *AttrDecl
+		needsField        bool
+		needsLocal        = len(wSpec.DefaultProps) > 0
+	)
+
+	// Pass 1: classify classes, folded layout, visibility, and whether NodeID is needed
+	// in WatchBlock (struct field), only during Mount (stack local), or discarded.
+	for i := range el.Attrs {
+		a := &el.Attrs[i]
+		switch a.Kind {
+		case AttrRef, AttrModel, AttrEvent:
+			needsLocal = true
+		case AttrTransition:
+			te, err := sb.gc.compileTransitionAttr(*a)
+			if err != nil {
+				return err
+			}
+			transExprs = append(transExprs, te)
+			needsLocal = true
+		case AttrClassCond:
+			clsVar, ok := sb.gc.styleVars[a.Name]
+			if !ok {
+				return fmt.Errorf("%s:%d: undefined <style> class %q in class:%s", sb.gc.file.Filename, a.Pos.Line, a.Name, a.Name)
+			}
+			condClassVars = append(condClassVars, clsVar)
+			condBits = append(condBits, condBitExpr{expr: a.Value, line: a.Pos.Line})
+			needsField = true
+		case AttrRawProp:
+			return fmt.Errorf("%s:%d: raw:%s is only valid on Go component struct fields, not native widget <%s>",
+				sb.gc.file.Filename, a.Pos.Line, a.Name, el.Tag)
+		default:
+			if layAccum.addAttr(*a, sb.loops) {
+				continue
+			}
+			switch a.Name {
+			case "class":
+				for _, cn := range strings.Fields(a.Value) {
+					clsVar, ok := sb.gc.styleVars[cn]
+					if !ok {
+						return fmt.Errorf("%s:%d: undefined <style> class %q", sb.gc.file.Filename, a.Pos.Line, cn)
+					}
+					baseClassVars = append(baseClassVars, clsVar)
+				}
+			case "testID":
+				testIDLit = a.Value
+				needsLocal = true
+			case "hidden":
+				if isContainer {
+					if a.Kind == AttrExpr {
+						expr := rewriteDollarVars(a.Value, sb.loops)
+						containerHiddenIn = fmt.Sprintf("%s.Fn(func() bool {\n%s//line %s:%d\n\t\treturn %s\n\t})",
+							rt, pLine, sb.gc.file.Filename, a.Pos.Line, expr)
+					} else {
+						containerHiddenIn = fmt.Sprintf("%s.V(%s)", rt, a.Value)
+					}
+					needsLocal = true
+				} else if a.Kind == AttrExpr {
+					leafDynHiddenAttr = a
+					needsField = true
+				} else {
+					leafStaticHidden = a.Value
+					needsLocal = true
+				}
+			default:
+				pSpec, ok := sb.gc.cat.LookupWidgetProp(a.Name)
+				if !ok {
+					return fmt.Errorf("%s:%d: unknown attribute %q on native <%s>", sb.gc.file.Filename, a.Pos.Line, a.Name, el.Tag)
+				}
+				if strings.HasPrefix(pSpec.SchemaExpr, "schema.") {
+					sb.gc.needsSchema = true
+				}
+				sb.gc.recordPkgImport(pSpec.NeedsPkg)
+				if a.Kind == AttrExpr {
+					needsField = true
+				} else {
+					needsLocal = true
+				}
+			}
+		}
+	}
+
+	if isSingleRoot && len(condBits) > 16 {
+		return fmt.Errorf("%s:%d: root widget <%s> exceeds 16 dynamic class:* conditions (%d)", sb.gc.file.Filename, el.Pos.Line, el.Tag, len(condBits))
+	}
+	if !isSingleRoot && len(condBits) > 64 {
+		return fmt.Errorf("%s:%d: widget <%s> exceeds 64 dynamic class:* conditions (%d)", sb.gc.file.Filename, el.Pos.Line, el.Tag, len(condBits))
+	}
+
+	hasDynClass := len(condBits) > 0
+	baseClsExpr := sb.gc.hoistClassSlice(baseClassVars)
+	condClsExpr := sb.gc.hoistCondClassSlice(condClassVars)
+	forceStyleInCall := isSingleRoot || !isContainer || hasDynClass || baseClsExpr != "nil"
+	layExpr, hasLayout := sb.gc.finishLayoutExpr(layAccum, forceStyleInCall || !layAccum.isEmpty())
+
+	var nRef string
+	var assignPrefix string
+	if needsField {
+		idx := sb.nodeCount
+		sb.nodeCount++
+		nRef = fmt.Sprintf("%s.n%d", sb.blockVar, idx)
+		assignPrefix = nRef + " = "
+	} else if needsLocal {
+		idx := sb.localNodeCount
+		sb.localNodeCount++
+		nRef = fmt.Sprintf("_n%d", idx)
+		assignPrefix = nRef + " := "
+	}
+
+	// Pass 2: emit single-pass element creation (fusing static classes, layout, and root Mods).
+	switch {
+	case isSingleRoot && !isContainer:
+		initCls, initLay := baseClsExpr, layExpr
+		if hasDynClass {
+			initCls, initLay = "nil", "style.LayoutSpec{}"
+		}
+		fmt.Fprintf(&sb.buf, "\t%sm.ElemLeafRoot(&%s.BlockHead, %s, %s, %s, %s.Mods, %v)\n",
+			assignPrefix, sb.blockVar, wSpec.SchemaExpr, initCls, initLay, recv, hasDynClass)
+	case isSingleRoot && isContainer:
+		initCls, initLay := baseClsExpr, layExpr
+		if hasDynClass {
+			initCls, initLay = "nil", "style.LayoutSpec{}"
+		}
+		fmt.Fprintf(&sb.buf, "\t%sm.ElemBeginRoot(&%s.BlockHead, %s, %s, %s, %s.Mods, %v)\n",
+			assignPrefix, sb.blockVar, wSpec.SchemaExpr, initCls, initLay, recv, hasDynClass)
+	case !isContainer:
+		initCls, initLay := baseClsExpr, layExpr
+		if hasDynClass {
+			initCls, initLay = "nil", "style.LayoutSpec{}"
+		}
+		fmt.Fprintf(&sb.buf, "\t%sm.ElemLeaf(%s, %s, %s)\n",
+			assignPrefix, wSpec.SchemaExpr, initCls, initLay)
+	default:
+		if hasDynClass || (baseClsExpr == "nil" && !hasLayout) {
+			fmt.Fprintf(&sb.buf, "\t%sm.ElemBegin(%s)\n", assignPrefix, wSpec.SchemaExpr)
+		} else {
+			fmt.Fprintf(&sb.buf, "\t%sm.ElemBeginStyled(%s, %s, %s)\n",
+				assignPrefix, wSpec.SchemaExpr, baseClsExpr, layExpr)
+		}
+	}
+
+	if hasDynClass {
+		ci := len(sb.classSyncs)
+		sb.classSyncs = append(sb.classSyncs, classWatchSync{
+			nodeField:     nRef,
+			prevField:     fmt.Sprintf("%s.prevClass%d", sb.blockVar, ci),
+			maskType:      pickCondMaskType(len(condBits), isSingleRoot),
+			baseThemeExpr: wSpec.SchemaExpr + ".BaseTheme",
+			baseClsExpr:   baseClsExpr,
+			condClsExpr:   condClsExpr,
+			layoutExpr:    layExpr,
+			isRoot:        isSingleRoot,
+			conds:         condBits,
+		})
+	}
+
 	if len(wSpec.DefaultProps) > 0 {
 		keys := make([]string, 0, len(wSpec.DefaultProps))
 		for k := range wSpec.DefaultProps {
@@ -137,41 +300,45 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec) 
 			if strings.HasPrefix(propExpr, "schema.") {
 				sb.gc.needsSchema = true
 			}
-			fmt.Fprintf(&sb.buf, "\t%s.SetStatic(m, %s, %s, %s)\n", rt, nField, propExpr, wSpec.DefaultProps[propExpr])
+			fmt.Fprintf(&sb.buf, "\t%s.SetStatic(m, %s, %s, %s)\n", rt, nRef, propExpr, wSpec.DefaultProps[propExpr])
 		}
 	}
 
-	var (
-		baseClasses  []string
-		condClasses  []string
-		layoutParts  []string
-		modsFields   []string
-		hiddenInExpr string
-	)
-	hasChildContent := len(el.Children) > 0 || len(el.NamedSlots) > 0
-	preamble := sb.gc.emitInlineLoopCaptures(sb.loops)
+	if testIDLit != "" {
+		if isSingleRoot {
+			fmt.Fprintf(&sb.buf, "\tm.SetDefaultTestID(%s, %q, %s.Mods)\n", nRef, testIDLit, recv)
+		} else {
+			fmt.Fprintf(&sb.buf, "\tm.Host().SetTestID(%s, %q)\n", nRef, testIDLit)
+		}
+	}
+	for _, te := range transExprs {
+		if isSingleRoot {
+			fmt.Fprintf(&sb.buf, "\tif %s.Mods.Transition.Enter.IsZero() {\n\t\tm.StartEnterTransition(%s, (%s).Enter)\n\t}\n", recv, nRef, te)
+		} else {
+			fmt.Fprintf(&sb.buf, "\tm.StartEnterTransition(%s, (%s).Enter)\n", nRef, te)
+		}
+	}
+	if leafStaticHidden != "" {
+		fmt.Fprintf(&sb.buf, "\tm.Host().SetVisible(%s, !(%s))\n", nRef, leafStaticHidden)
+	}
+	if leafDynHiddenAttr != nil {
+		prevIdx := len(sb.bindings)
+		sb.bindings = append(sb.bindings, flatWatchBinding{
+			nodeField: nRef,
+			prevField: fmt.Sprintf("%s.prev%d", sb.blockVar, prevIdx),
+			goType:    "bool",
+			expr:      leafDynHiddenAttr.Value,
+			line:      leafDynHiddenAttr.Pos.Line,
+			isHidden:  true,
+		})
+	}
 
+	// Pass 3: emit refs, models, events, static widget props, and dynamic prop bindings in source order.
 	for _, a := range el.Attrs {
 		switch a.Kind {
 		case AttrRef:
 			fmt.Fprintf(&sb.buf, "//line %s:%d\n", sb.gc.file.Filename, a.Pos.Line)
-			fmt.Fprintf(&sb.buf, "\tm.BindControlRef(%s, %s)\n", a.Value, nField)
-
-		case AttrTransition:
-			te, err := sb.gc.compileTransitionAttr(a)
-			if err != nil {
-				return err
-			}
-			modsFields = append(modsFields, "Transition: "+te)
-
-		case AttrClassCond:
-			clsVar, ok := sb.gc.styleVars[a.Name]
-			if !ok {
-				return fmt.Errorf("%s:%d: undefined <style> class %q in class:%s", sb.gc.file.Filename, a.Pos.Line, a.Name, a.Name)
-			}
-			expr := rewriteDollarVars(a.Value, sb.loops)
-			condClasses = append(condClasses, fmt.Sprintf("%s.CondClass{Class: %s, When: %s.Fn(func() bool {\n\t\t%s\n//line %s:%d\n\t\treturn %s\n\t})}",
-				rt, clsVar, rt, preamble, sb.gc.file.Filename, a.Pos.Line, expr))
+			fmt.Fprintf(&sb.buf, "\tm.BindControlRef(%s, %s)\n", a.Value, nRef)
 
 		case AttrModel:
 			mpVar, ok := sb.gc.cat.LookupWidgetModel(a.Name)
@@ -183,7 +350,7 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec) 
 			}
 			sb.gc.recordPkgImport(sb.gc.cat.LookupModelImport(a.Name))
 			fmt.Fprintf(&sb.buf, "//line %s:%d\n", sb.gc.file.Filename, a.Pos.Line)
-			fmt.Fprintf(&sb.buf, "\t%s.BindModel(m, %s, %s, %s)\n", rt, nField, mpVar, sb.gc.wrapModelArg(a.Value))
+			fmt.Fprintf(&sb.buf, "\t%s.BindModel(m, %s, %s, %s)\n", rt, nRef, mpVar, sb.gc.wrapModelArg(a.Value))
 
 		case AttrEvent:
 			evSpec, ok := sb.gc.cat.LookupWidgetEvent(a.Name)
@@ -196,72 +363,27 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec) 
 			sb.gc.recordPkgImport(evSpec.NeedsPkg)
 			expr := rewriteDollarVars(a.Value, sb.loops)
 			if evSpec.IsAction {
-				fmt.Fprintf(&sb.buf, "\t%s.OnAction(m, %s, %s, func() {\n\t\t%s\n//line %s:%d\n\t\t%s\n\t})\n",
-					rt, nField, evSpec.SchemaExpr, preamble, sb.gc.file.Filename, a.Pos.Line, expr)
+				fmt.Fprintf(&sb.buf, "\t%s.OnAction(m, %s, %s, func() {\n%s//line %s:%d\n\t\t%s\n\t})\n",
+					rt, nRef, evSpec.SchemaExpr, pLine, sb.gc.file.Filename, a.Pos.Line, expr)
 			} else {
 				body := replaceDollarEvent(expr, "_ev")
-				fmt.Fprintf(&sb.buf, "\t%s.On(m, %s, %s, func(_ev %s) {\n\t\t_ = _ev\n\t\t%s\n//line %s:%d\n\t\t%s\n\t})\n",
-					rt, nField, evSpec.SchemaExpr, evSpec.PayloadType, preamble, sb.gc.file.Filename, a.Pos.Line, body)
+				fmt.Fprintf(&sb.buf, "\t%s.On(m, %s, %s, func(_ev %s) {\n\t\t_ = _ev\n%s//line %s:%d\n\t\t%s\n\t})\n",
+					rt, nRef, evSpec.SchemaExpr, evSpec.PayloadType, pLine, sb.gc.file.Filename, a.Pos.Line, body)
 			}
 
-		case AttrRawProp:
-			return fmt.Errorf("%s:%d: raw:%s is only valid on Go component struct fields, not native widget <%s>",
-				sb.gc.file.Filename, a.Pos.Line, a.Name, el.Tag)
+		case AttrTransition, AttrClassCond, AttrRawProp:
+			// handled in Pass 1/2
 
 		default:
 			switch a.Name {
-			case "class":
-				for _, cn := range strings.Fields(a.Value) {
-					clsVar, ok := sb.gc.styleVars[cn]
-					if !ok {
-						return fmt.Errorf("%s:%d: undefined <style> class %q", sb.gc.file.Filename, a.Pos.Line, cn)
-					}
-					baseClasses = append(baseClasses, clsVar)
-				}
-			case "testID":
-				modsFields = append(modsFields, fmt.Sprintf("TestID: %q", a.Value))
-			case "hidden":
-				var hExpr string
-				if a.Kind == AttrExpr {
-					expr := rewriteDollarVars(a.Value, sb.loops)
-					hExpr = fmt.Sprintf("%s.Fn(func() bool {\n\t\t%s\n//line %s:%d\n\t\treturn %s\n\t})",
-						rt, preamble, sb.gc.file.Filename, a.Pos.Line, expr)
-				} else {
-					hExpr = fmt.Sprintf("%s.V(%s)", rt, a.Value)
-				}
-				if hasChildContent {
-					hiddenInExpr = hExpr
-				} else {
-					modsFields = append(modsFields, "Hidden: "+hExpr)
-				}
-			case "expand":
-				sb.gc.needsStyle = true
-				layoutParts = append(layoutParts, compileExpandSpec(a.Value))
-			case "flex":
-				sb.gc.needsStyle = true
-				layoutParts = append(layoutParts, fmt.Sprintf("style.LayoutSpec{Mask: style.LayoutHasStretchRatio, StretchRatio: %s}", a.Value))
-			case "clip":
-				sb.gc.needsStyle = true
-				layoutParts = append(layoutParts, fmt.Sprintf("style.LayoutSpec{Mask: style.LayoutHasClip, ClipContents: %s}", a.Value))
-			case "minWidth":
-				sb.gc.needsStyle = true
-				layoutParts = append(layoutParts, fmt.Sprintf("style.LayoutSpec{Mask: style.LayoutHasMinWidth, MinSize: style.V2(%s, 0)}", a.Value))
-			case "minHeight":
-				sb.gc.needsStyle = true
-				layoutParts = append(layoutParts, fmt.Sprintf("style.LayoutSpec{Mask: style.LayoutHasMinHeight, MinSize: style.V2(0, %s)}", a.Value))
+			case "class", "testID", "hidden", "expand", "flex", "clip", "minWidth", "minHeight":
+				// handled in Pass 1/2
 			default:
-				pSpec, ok := sb.gc.cat.LookupWidgetProp(a.Name)
-				if !ok {
-					return fmt.Errorf("%s:%d: unknown attribute %q on native <%s>", sb.gc.file.Filename, a.Pos.Line, a.Name, el.Tag)
-				}
-				if strings.HasPrefix(pSpec.SchemaExpr, "schema.") {
-					sb.gc.needsSchema = true
-				}
-				sb.gc.recordPkgImport(pSpec.NeedsPkg)
+				pSpec, _ := sb.gc.cat.LookupWidgetProp(a.Name)
 				if a.Kind == AttrExpr {
 					prevIdx := len(sb.bindings)
 					sb.bindings = append(sb.bindings, flatWatchBinding{
-						nodeField: nField,
+						nodeField: nRef,
 						prevField: fmt.Sprintf("%s.prev%d", sb.blockVar, prevIdx),
 						goType:    pSpec.GoType,
 						expr:      a.Value,
@@ -270,61 +392,37 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec) 
 					})
 				} else {
 					lit := formatStaticLiteral(a, pSpec.GoType)
-					fmt.Fprintf(&sb.buf, "\t%s.SetStatic(m, %s, %s, %s)\n", rt, nField, pSpec.SchemaExpr, lit)
+					fmt.Fprintf(&sb.buf, "\t%s.SetStatic(m, %s, %s, %s)\n", rt, nRef, pSpec.SchemaExpr, lit)
 				}
 			}
 		}
 	}
 
-	if len(baseClasses) > 0 || len(condClasses) > 0 || len(layoutParts) > 0 || len(modsFields) > 0 {
-		sb.gc.needsStyle = true
-		layExpr := "style.LayoutSpec{}"
-		for _, lp := range layoutParts {
-			layExpr = fmt.Sprintf("(%s).Merge(%s)", layExpr, lp)
-		}
-		clsExpr := "nil"
-		if len(baseClasses) > 0 {
-			clsExpr = "[]*style.Class{" + strings.Join(baseClasses, ", ") + "}"
-		}
-		condExpr := "nil"
-		if len(condClasses) > 0 {
-			condExpr = "[]" + rt + ".CondClass{" + strings.Join(condClasses, ", ") + "}"
-		}
-		modsExpr := rt + ".Mods{}"
-		if len(modsFields) > 0 {
-			modsExpr = rt + ".Mods{" + strings.Join(modsFields, ", ") + "}"
-		}
-		fmt.Fprintf(&sb.buf, "\tm.ApplyStyleAndMods(%s, %s.BaseTheme, %s, %s, %s, %s, nil)\n",
-			nField, wSpec.SchemaExpr, layExpr, clsExpr, condExpr, modsExpr)
-	}
-
-	emitSubSlots := func() error {
-		for _, ns := range el.NamedSlots {
-			subSlotExpr, ok := wSpec.NamedSubSlot[ns.Name]
-			if !ok {
-				return fmt.Errorf("%s:%d: native widget <%s> has no named sub-slot <:%s>", sb.gc.file.Filename, ns.Line, el.Tag, ns.Name)
-			}
-			subSlotExpr = sb.gc.qualifyRuntimeExpr(subSlotExpr)
-			fmt.Fprintf(&sb.buf, "\t_prevSub := m.SubSlotBegin(%s)\n", subSlotExpr)
-			for _, ch := range ns.Content {
-				if err := sb.emitNode(ch); err != nil {
-					return err
-				}
-			}
-			sb.buf.WriteString("\tm.SubSlotEnd(_prevSub)\n")
-		}
+	if !isContainer {
 		return nil
 	}
 
-	if err := emitSubSlots(); err != nil {
-		return err
+	for _, ns := range el.NamedSlots {
+		subSlotExpr, ok := wSpec.NamedSubSlot[ns.Name]
+		if !ok {
+			return fmt.Errorf("%s:%d: native widget <%s> has no named sub-slot <:%s>", sb.gc.file.Filename, ns.Line, el.Tag, ns.Name)
+		}
+		subSlotExpr = sb.gc.qualifyRuntimeExpr(subSlotExpr)
+		fmt.Fprintf(&sb.buf, "\t_prevSub := m.SubSlotBegin(%s)\n", subSlotExpr)
+		for _, ch := range ns.Content {
+			if err := sb.emitNode(ch); err != nil {
+				return err
+			}
+		}
+		sb.buf.WriteString("\tm.SubSlotEnd(_prevSub)\n")
 	}
-	if hiddenInExpr != "" {
-		childView, err := sb.gc.emitSubBlockView(el.Children, sb.loops)
+
+	if containerHiddenIn != "" {
+		childView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, true, sb.subDecls)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(&sb.buf, "\tm.MountHiddenChildren(%s, %s, %s)\n", nField, hiddenInExpr, childView)
+		fmt.Fprintf(&sb.buf, "\tm.MountHiddenChildren(%s, %s, %s)\n", nRef, containerHiddenIn, childView)
 	} else {
 		for _, ch := range el.Children {
 			if err := sb.emitNode(ch); err != nil {
@@ -343,7 +441,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 		modsFields   []string
 		extClasses   []string
 		extConds     []string
-		layoutParts  []string
+		layAccum     = newLayoutAccum()
 		firstModName string
 		firstModLine int
 	)
@@ -355,6 +453,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 	}
 
 	preamble := sb.gc.emitInlineLoopCaptures(sb.loops)
+	pLine := preambleLine(preamble)
 	peerSig, hasPeerSig := sb.gc.peers[el.Tag]
 
 	for _, a := range el.Attrs {
@@ -375,47 +474,30 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 				return fmt.Errorf("%s:%d: undefined <style> class %q", sb.gc.file.Filename, a.Pos.Line, a.Name)
 			}
 			expr := rewriteDollarVars(a.Value, sb.loops)
-			extConds = append(extConds, fmt.Sprintf("%s.CondClass{Class: %s, When: %s.Fn(func() bool {\n\t\t%s\n//line %s:%d\n\t\treturn %s\n\t})}",
-				rt, clsVar, rt, preamble, sb.gc.file.Filename, a.Pos.Line, expr))
+			extConds = append(extConds, fmt.Sprintf("%s.CondClass{Class: %s, When: %s.Fn(func() bool {\n%s//line %s:%d\n\t\treturn %s\n\t})}",
+				rt, clsVar, rt, pLine, sb.gc.file.Filename, a.Pos.Line, expr))
 		case a.Name == "testID":
 			modsFields = append(modsFields, fmt.Sprintf("TestID: %q", a.Value))
 		case a.Name == "tooltip":
 			recordMod("tooltip", a.Pos.Line)
 			if a.Kind == AttrExpr {
 				expr := rewriteDollarVars(a.Value, sb.loops)
-				modsFields = append(modsFields, fmt.Sprintf("Tooltip: %s.Fn(func() string {\n\t\t%s\n//line %s:%d\n\t\treturn %s\n\t})",
-					rt, preamble, sb.gc.file.Filename, a.Pos.Line, expr))
+				modsFields = append(modsFields, fmt.Sprintf("Tooltip: %s.Fn(func() string {\n%s//line %s:%d\n\t\treturn %s\n\t})",
+					rt, pLine, sb.gc.file.Filename, a.Pos.Line, expr))
 			} else {
 				modsFields = append(modsFields, fmt.Sprintf("Tooltip: %s.V(%q)", rt, a.Value))
 			}
 		case a.Name == "hidden":
 			if a.Kind == AttrExpr {
 				expr := rewriteDollarVars(a.Value, sb.loops)
-				modsFields = append(modsFields, fmt.Sprintf("Hidden: %s.Fn(func() bool {\n\t\t%s\n//line %s:%d\n\t\treturn %s\n\t})",
-					rt, preamble, sb.gc.file.Filename, a.Pos.Line, expr))
+				modsFields = append(modsFields, fmt.Sprintf("Hidden: %s.Fn(func() bool {\n%s//line %s:%d\n\t\treturn %s\n\t})",
+					rt, pLine, sb.gc.file.Filename, a.Pos.Line, expr))
 			} else {
 				modsFields = append(modsFields, fmt.Sprintf("Hidden: %s.V(%s)", rt, a.Value))
 			}
-		case a.Name == "expand":
-			recordMod("expand", a.Pos.Line)
-			sb.gc.needsStyle = true
-			layoutParts = append(layoutParts, compileExpandSpec(a.Value))
-		case a.Name == "flex":
-			recordMod("flex", a.Pos.Line)
-			sb.gc.needsStyle = true
-			layoutParts = append(layoutParts, fmt.Sprintf("style.LayoutSpec{Mask: style.LayoutHasStretchRatio, StretchRatio: %s}", a.Value))
-		case a.Name == "clip":
-			recordMod("clip", a.Pos.Line)
-			sb.gc.needsStyle = true
-			layoutParts = append(layoutParts, fmt.Sprintf("style.LayoutSpec{Mask: style.LayoutHasClip, ClipContents: %s}", a.Value))
-		case a.Name == "minWidth":
-			recordMod("minWidth", a.Pos.Line)
-			sb.gc.needsStyle = true
-			layoutParts = append(layoutParts, fmt.Sprintf("style.LayoutSpec{Mask: style.LayoutHasMinWidth, MinSize: style.V2(%s, 0)}", a.Value))
-		case a.Name == "minHeight":
-			recordMod("minHeight", a.Pos.Line)
-			sb.gc.needsStyle = true
-			layoutParts = append(layoutParts, fmt.Sprintf("style.LayoutSpec{Mask: style.LayoutHasMinHeight, MinSize: style.V2(0, %s)}", a.Value))
+		case a.Name == "expand" || a.Name == "flex" || a.Name == "clip" || a.Name == "minWidth" || a.Name == "minHeight":
+			recordMod(a.Name, a.Pos.Line)
+			layAccum.addAttr(a, sb.loops)
 		case a.Kind == AttrTransition:
 			te, err := sb.gc.compileTransitionAttr(a)
 			if err != nil {
@@ -480,7 +562,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 					sb.gc.file.Filename, el.Pos.Line, el.Tag)
 			}
 		}
-		chView, err := sb.gc.emitSubBlockView(el.Children, sb.loops)
+		chView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, false, sb.subDecls)
 		if err != nil {
 			return err
 		}
@@ -500,7 +582,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 						sb.gc.file.Filename, ns.Line, ns.Name, el.Tag)
 				}
 				argType := substituteTypeParams(pDecl.SlotArgType, peerSig.TypeParamNames, el.TypeArgs)
-				nsView, err := sb.gc.emitSubBlockView(ns.Content, sb.loops)
+				nsView, err := sb.gc.emitSubBlockView(ns.Content, sb.loops, false, sb.subDecls)
 				if err != nil {
 					return err
 				}
@@ -512,7 +594,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 			return fmt.Errorf("%s:%d: scoped slot `<:%s let:%s>` on external component <%s> requires explicit typed func prop `raw:%s={func(%s Type) %s.View { ... }}`",
 				sb.gc.file.Filename, ns.Line, ns.Name, ns.LetVar, el.Tag, ns.Name, ns.LetVar, rt)
 		}
-		nsView, err := sb.gc.emitSubBlockView(ns.Content, sb.loops)
+		nsView, err := sb.gc.emitSubBlockView(ns.Content, sb.loops, false, sb.subDecls)
 		if err != nil {
 			return err
 		}
@@ -520,18 +602,14 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 	}
 
 	if len(extClasses) > 0 {
-		sb.gc.needsStyle = true
-		modsFields = append(modsFields, "Classes: []*style.Class{"+strings.Join(extClasses, ", ")+"}")
+		clsExpr := sb.gc.hoistClassSlice(extClasses)
+		modsFields = append(modsFields, "Classes: "+clsExpr)
 	}
 	if len(extConds) > 0 {
 		modsFields = append(modsFields, "CondClasses: []"+rt+".CondClass{"+strings.Join(extConds, ", ")+"}")
 	}
-	if len(layoutParts) > 0 {
-		sb.gc.needsStyle = true
-		layExpr := "style.LayoutSpec{}"
-		for _, lp := range layoutParts {
-			layExpr = fmt.Sprintf("(%s).Merge(%s)", layExpr, lp)
-		}
+	if !layAccum.isEmpty() {
+		layExpr, _ := sb.gc.finishLayoutExpr(layAccum, true)
 		modsFields = append(modsFields, "Layout: "+layExpr)
 	}
 	if len(modsFields) > 0 {
@@ -574,8 +652,8 @@ func (sb *subBlockBuilder) emitCustomComponentEventField(
 					sb.gc.file.Filename, a.Pos.Line, a.Name, el.Tag)
 			}
 			if isCallOrStmtExpr(expr) {
-				return fmt.Sprintf("\n\t\t%s: func() {\n\t\t\t%s\n//line %s:%d\n\t\t\t%s\n\t\t}",
-					a.Name, preamble, sb.gc.file.Filename, a.Pos.Line, expr), nil
+				return fmt.Sprintf("\n\t\t%s: func() {\n%s//line %s:%d\n\t\t\t%s\n\t\t}",
+					a.Name, preambleLine(preamble), sb.gc.file.Filename, a.Pos.Line, expr), nil
 			}
 			return fmt.Sprintf("\n//line %s:%d\n\t\t%s: %s", sb.gc.file.Filename, a.Pos.Line, a.Name, expr), nil
 		}
@@ -590,8 +668,8 @@ func (sb *subBlockBuilder) emitCustomComponentEventField(
 		}
 		if hasDollarEvent || isCallOrStmtExpr(expr) {
 			body := replaceDollarEvent(expr, "_ev")
-			return fmt.Sprintf("\n\t\t%s: func(_ev %s) {\n\t\t\t_ = _ev\n\t\t\t%s\n//line %s:%d\n\t\t\t%s\n\t\t}",
-				a.Name, argType, preamble, sb.gc.file.Filename, a.Pos.Line, body), nil
+			return fmt.Sprintf("\n\t\t%s: func(_ev %s) {\n\t\t\t_ = _ev\n%s//line %s:%d\n\t\t\t%s\n\t\t}",
+				a.Name, argType, preambleLine(preamble), sb.gc.file.Filename, a.Pos.Line, body), nil
 		}
 		return fmt.Sprintf("\n//line %s:%d\n\t\t%s: %s", sb.gc.file.Filename, a.Pos.Line, a.Name, expr), nil
 	}
@@ -601,8 +679,8 @@ func (sb *subBlockBuilder) emitCustomComponentEventField(
 			sb.gc.file.Filename, a.Pos.Line, el.Tag, a.Name)
 	}
 	if isCallOrStmtExpr(expr) {
-		return fmt.Sprintf("\n\t\t%s: func() {\n\t\t\t%s\n//line %s:%d\n\t\t\t%s\n\t\t}",
-			a.Name, preamble, sb.gc.file.Filename, a.Pos.Line, expr), nil
+		return fmt.Sprintf("\n\t\t%s: func() {\n%s//line %s:%d\n\t\t\t%s\n\t\t}",
+			a.Name, preambleLine(preamble), sb.gc.file.Filename, a.Pos.Line, expr), nil
 	}
 	return fmt.Sprintf("\n//line %s:%d\n\t\t%s: %s", sb.gc.file.Filename, a.Pos.Line, a.Name, expr), nil
 }

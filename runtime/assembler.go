@@ -18,16 +18,17 @@ type elemCursor struct {
 // preallocated value-slice stack (modeled on Angular LFrame enterView/leaveView
 // in packages/core/src/render3/state.ts, eliminating heap-escaping _finish closures).
 type aotFrame struct {
-	head         *BlockHead
-	compSlot     *Slot
-	extMods      Mods
-	prevBlock    *BlockHead
-	prevDyn      *DynamicBlock
-	prevSlot     *Slot
-	prevStyle    rootStyleInfo
-	prevElemBase int
-	prevRootBase int
-	hasExtMods   bool
+	head              *BlockHead
+	compSlot          *Slot
+	extMods           Mods
+	deferredRootWatch func()
+	prevBlock         *BlockHead
+	prevDyn           *DynamicBlock
+	prevSlot          *Slot
+	prevStyle         rootStyleInfo
+	prevElemBase      int
+	prevRootBase      int
+	hasExtMods        bool
 }
 
 type rootStyleInfo struct {
@@ -165,6 +166,15 @@ func (m *Assembler) LeaveAOT() {
 	m.aotStack = m.aotStack[:n-1]
 
 	head := f.head
+	if f.deferredRootWatch != nil {
+		if head.watch == nil {
+			head.attachWatch(f.deferredRootWatch, false)
+		} else {
+			sub := &BlockHead{}
+			sub.init(&TViewTooltip, m.tree, head, nil, anim.TransitionSpec{})
+			sub.attachWatch(f.deferredRootWatch, false)
+		}
+	}
 	if f.hasExtMods && (head.flags&flagExtModsApplied) == 0 {
 		m.ApplyExternalMods(head, nil, f.extMods)
 	}

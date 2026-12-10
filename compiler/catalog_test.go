@@ -116,7 +116,7 @@ component (u *RadarHUD) RadarHUD(
 		"style.FontColorToken(brand.TokenCyan)",
 		"brand.Glow(12)",
 		"brand.OnArmed(brand.StateOutline(brand.TokenGold))",
-		"m.ElemBegin(radar.Widget)",
+		"m.ElemBeginRoot(&_b.BlockHead, radar.Widget, _gxClasses_RadarHUD_0, style.LayoutSpec{}, u.Mods, false)",
 		"runtime.SetStatic(m, _b.n0, radar.PropAntialias, true)",
 		"runtime.BindModel(m, _b.n0, radar.ModelZoom, u.Zoom)",
 		"runtime.On(m, _b.n0, radar.EvPing, func(_ev radar.PingEvent)",

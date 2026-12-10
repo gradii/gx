@@ -154,6 +154,7 @@ type flatWatchBinding struct {
 	expr      string
 	line      int
 	spec      PropSpec
+	isHidden  bool
 }
 
 type livePropSync struct {
@@ -176,6 +177,10 @@ type genCtx struct {
 	rtPkg           string
 	styleVars       map[string]string
 	slotParams      map[string]ParamDecl
+	classPoolIndex  map[string]string
+	condPoolIndex   map[string]string
+	layoutPoolIndex map[string]string
+	hoistedPools    []hoistedPoolEntry
 	needsSchema     bool
 	needsStyle      bool
 	needsAnim       bool
@@ -274,13 +279,16 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 	for i := range file.Components {
 		comp := &file.Components[i]
 		gc := &genCtx{
-			file:       file,
-			comp:       comp,
-			cat:        opts.Catalog,
-			peers:      peers,
-			rtPkg:      rtPkg,
-			styleVars:  make(map[string]string),
-			slotParams: make(map[string]ParamDecl),
+			file:            file,
+			comp:            comp,
+			cat:             opts.Catalog,
+			peers:           peers,
+			rtPkg:           rtPkg,
+			styleVars:       make(map[string]string),
+			slotParams:      make(map[string]ParamDecl),
+			classPoolIndex:  make(map[string]string),
+			condPoolIndex:   make(map[string]string),
+			layoutPoolIndex: make(map[string]string),
 		}
 		for _, p := range comp.Params {
 			if p.Kind == ParamSlot {
@@ -435,7 +443,17 @@ func (gc *genCtx) emitComponent() (string, error) {
 	blockTypeName := fmt.Sprintf("_%sRootBlock%s", lowerFirst(c.Name), c.TypeParams)
 	blockInstType := fmt.Sprintf("_%sRootBlock%s", lowerFirst(c.Name), c.TypeArgs)
 
-	mountBody, nodeCount, bindings, liveProps, err := gc.compileBlockBody("_b", c.Body, nil)
+	var singleRootElem *ElementNode
+	if len(c.Body) == 1 {
+		if rootEl, ok := c.Body[0].(*ElementNode); ok && rootEl.Tag != "slot" && rootEl.Tag != "Portal" {
+			if _, isNative := gc.cat.LookupWidget(rootEl.Tag); isNative {
+				singleRootElem = rootEl
+			}
+		}
+	}
+
+	var subDecls bytes.Buffer
+	mountBody, nodeCount, classSyncs, bindings, liveProps, err := gc.compileBlockBody("_b", c.Body, nil, singleRootElem, &subDecls)
 	if err != nil {
 		return "", err
 	}
@@ -443,15 +461,21 @@ func (gc *genCtx) emitComponent() (string, error) {
 	tviewVar := "_gxTView_" + c.Name
 	fmt.Fprintf(&gc.extraDecls, "var %s = %s.TView{Type: %s.TViewComponent, Kind: \"Comp\", Name: %q, File: %q, Line: %d}\n\n",
 		tviewVar, rt, rt, c.Name, gc.file.Filename, c.Line)
+	gc.extraDecls.WriteString(gc.emitHoistedPools())
+	gc.extraDecls.Write(subDecls.Bytes())
+
 	fmt.Fprintf(&gc.extraDecls, "type %s struct {\n\t%s.BlockHead\n", blockTypeName, rt)
 	for i := 0; i < nodeCount; i++ {
 		fmt.Fprintf(&gc.extraDecls, "\tn%d %s.NodeID\n", i, rt)
 	}
-	if len(bindings) > 0 {
+	for i, bd := range bindings {
+		fmt.Fprintf(&gc.extraDecls, "\tprev%d %s\n", i, bd.goType)
+	}
+	if len(bindings) > 0 || len(classSyncs) > 0 {
 		gc.extraDecls.WriteString("\tinit bool\n")
-		for i, bd := range bindings {
-			fmt.Fprintf(&gc.extraDecls, "\tprev%d %s\n", i, bd.goType)
-		}
+	}
+	for i, cs := range classSyncs {
+		fmt.Fprintf(&gc.extraDecls, "\tprevClass%d %s\n", i, cs.maskType)
 	}
 	gc.extraDecls.WriteString("}\n\n")
 
@@ -488,8 +512,8 @@ func (gc *genCtx) emitComponent() (string, error) {
 	}
 
 	b.WriteString(mountBody)
-	if len(bindings) > 0 || len(liveProps) > 0 {
-		b.WriteString(gc.emitWatchBlock("_b", bindings, liveProps, nil))
+	if len(classSyncs) > 0 || len(bindings) > 0 || len(liveProps) > 0 {
+		b.WriteString(gc.emitWatchBlock("&_b.BlockHead", "_b", classSyncs, bindings, liveProps, nil))
 	}
 	b.WriteString("\tm.LeaveAOT()\n}\n")
 	return b.String(), nil
@@ -505,73 +529,174 @@ func hasDefaultModels(params []ParamDecl) bool {
 }
 
 type subBlockBuilder struct {
-	gc        *genCtx
-	blockVar  string
-	nodeCount int
-	bindings  []flatWatchBinding
-	liveProps []livePropSync
-	loops     []forLoopCtx
-	buf       bytes.Buffer
+	gc             *genCtx
+	blockVar       string
+	singleRootElem *ElementNode
+	subDecls       *bytes.Buffer
+	nodeCount      int
+	localNodeCount int
+	classSyncs     []classWatchSync
+	bindings       []flatWatchBinding
+	liveProps      []livePropSync
+	loops          []forLoopCtx
+	buf            bytes.Buffer
 }
 
-func (gc *genCtx) compileBlockBody(blockVar string, nodes []Node, loops []forLoopCtx) (code string, nodeCount int, bindings []flatWatchBinding, liveProps []livePropSync, err error) {
+func (gc *genCtx) compileBlockBody(
+	blockVar string,
+	nodes []Node,
+	loops []forLoopCtx,
+	singleRootElem *ElementNode,
+	subDecls *bytes.Buffer,
+) (code string, nodeCount int, classSyncs []classWatchSync, bindings []flatWatchBinding, liveProps []livePropSync, err error) {
 	sb := &subBlockBuilder{
-		gc:       gc,
-		blockVar: blockVar,
-		loops:    loops,
+		gc:             gc,
+		blockVar:       blockVar,
+		singleRootElem: singleRootElem,
+		subDecls:       subDecls,
+		loops:          loops,
 	}
 	for _, n := range nodes {
 		if err := sb.emitNode(n); err != nil {
-			return "", 0, nil, nil, err
+			return "", 0, nil, nil, nil, err
 		}
 	}
-	return sb.buf.String(), sb.nodeCount, sb.bindings, sb.liveProps, nil
+	return sb.buf.String(), sb.nodeCount, sb.classSyncs, sb.bindings, sb.liveProps, nil
 }
 
-func (gc *genCtx) emitSubBlockView(nodes []Node, loops []forLoopCtx) (string, error) {
+func (gc *genCtx) emitSubBlockBody(nodes []Node, loops []forLoopCtx, directiveOwnsBlock bool, subDecls *bytes.Buffer) (string, error) {
 	rt := gc.rtPkg
-	gc.blockCounter++
-	id := gc.blockCounter
-	bVar := fmt.Sprintf("_sb%d", id)
-	code, nCnt, binds, lps, err := gc.compileBlockBody(bVar, nodes, loops)
+	placeholderVar := "_sb"
+	code, nCnt, csyncs, binds, lps, err := gc.compileBlockBody(placeholderVar, nodes, loops, nil, subDecls)
 	if err != nil {
 		return "", err
 	}
-	bType := fmt.Sprintf("_%sSubBlock%d%s", lowerFirst(gc.comp.Name), id, gc.comp.TypeParams)
-	bInst := fmt.Sprintf("_%sSubBlock%d%s", lowerFirst(gc.comp.Name), id, gc.comp.TypeArgs)
-
-	fmt.Fprintf(&gc.extraDecls, "type %s struct {\n\t%s.BlockHead\n", bType, rt)
-	for i := 0; i < nCnt; i++ {
-		fmt.Fprintf(&gc.extraDecls, "\tn%d %s.NodeID\n", i, rt)
-	}
-	if len(binds) > 0 {
-		gc.extraDecls.WriteString("\tinit bool\n")
-		for i, bd := range binds {
-			fmt.Fprintf(&gc.extraDecls, "\tprev%d %s\n", i, bd.goType)
-		}
-	}
-	gc.extraDecls.WriteString("}\n\n")
+	hasWatch := len(csyncs) > 0 || len(binds) > 0 || len(lps) > 0
+	needsStateStruct := nCnt > 0 || len(csyncs) > 0 || len(binds) > 0
 
 	var out bytes.Buffer
-	fmt.Fprintf(&out, "%s.ViewFunc(func(m *%s.Assembler) {\n", rt, rt)
-	fmt.Fprintf(&out, "\t%s := &%s{}\n", bVar, bInst)
-	fmt.Fprintf(&out, "\tm.EnterAOTSub(&%s.BlockHead, &%s.TViewBranch)\n", bVar, rt)
+	if !hasWatch && !needsStateStruct {
+		out.WriteString(gc.emitLoopPreamble(loops))
+		out.WriteString(code)
+		return out.String(), nil
+	}
+
+	if directiveOwnsBlock {
+		if needsStateStruct {
+			gc.blockCounter++
+			id := gc.blockCounter
+			bType := fmt.Sprintf("_%sSubBlock%d%s", lowerFirst(gc.comp.Name), id, gc.comp.TypeParams)
+			bInst := fmt.Sprintf("_%sSubBlock%d%s", lowerFirst(gc.comp.Name), id, gc.comp.TypeArgs)
+			fmt.Fprintf(subDecls, "type %s struct {\n", bType)
+			for i := 0; i < nCnt; i++ {
+				fmt.Fprintf(subDecls, "\tn%d %s.NodeID\n", i, rt)
+			}
+			for i, bd := range binds {
+				fmt.Fprintf(subDecls, "\tprev%d %s\n", i, bd.goType)
+			}
+			if len(binds) > 0 || len(csyncs) > 0 {
+				subDecls.WriteString("\tinit bool\n")
+			}
+			for i, cs := range csyncs {
+				fmt.Fprintf(subDecls, "\tprevClass%d %s\n", i, cs.maskType)
+			}
+			subDecls.WriteString("}\n\n")
+			fmt.Fprintf(&out, "\t_sb := &%s{}\n", bInst)
+		}
+		out.WriteString(gc.emitLoopPreamble(loops))
+		out.WriteString(code)
+		if hasWatch {
+			out.WriteString(gc.emitWatchBlock("m.CurrentBlock()", "_sb", csyncs, binds, lps, loops))
+		}
+		return out.String(), nil
+	}
+
+	// directiveOwnsBlock == false (projected slot view): owns its own embedded BlockHead
+	// so its WatchBlock never collides with the host component's BlockHead.watch.
+	gc.blockCounter++
+	id := gc.blockCounter
+	bType := fmt.Sprintf("_%sSubBlock%d%s", lowerFirst(gc.comp.Name), id, gc.comp.TypeParams)
+	bInst := fmt.Sprintf("_%sSubBlock%d%s", lowerFirst(gc.comp.Name), id, gc.comp.TypeArgs)
+	fmt.Fprintf(subDecls, "type %s struct {\n\t%s.BlockHead\n", bType, rt)
+	for i := 0; i < nCnt; i++ {
+		fmt.Fprintf(subDecls, "\tn%d %s.NodeID\n", i, rt)
+	}
+	for i, bd := range binds {
+		fmt.Fprintf(subDecls, "\tprev%d %s\n", i, bd.goType)
+	}
+	if len(binds) > 0 || len(csyncs) > 0 {
+		subDecls.WriteString("\tinit bool\n")
+	}
+	for i, cs := range csyncs {
+		fmt.Fprintf(subDecls, "\tprevClass%d %s\n", i, cs.maskType)
+	}
+	subDecls.WriteString("}\n\n")
+
+	fmt.Fprintf(&out, "\t_sb := &%s{}\n", bInst)
+	fmt.Fprintf(&out, "\tm.EnterAOTSub(&_sb.BlockHead, &%s.TViewBranch)\n", rt)
 	out.WriteString(gc.emitLoopPreamble(loops))
 	out.WriteString(code)
-	if len(binds) > 0 || len(lps) > 0 {
-		out.WriteString(gc.emitWatchBlock(bVar, binds, lps, loops))
+	if hasWatch {
+		out.WriteString(gc.emitWatchBlock("&_sb.BlockHead", "_sb", csyncs, binds, lps, loops))
 	}
-	out.WriteString("\tm.LeaveAOT()\n})")
+	out.WriteString("\tm.LeaveAOT()\n")
 	return out.String(), nil
 }
 
-func (gc *genCtx) emitWatchBlock(blockVar string, bindings []flatWatchBinding, liveProps []livePropSync, loops []forLoopCtx) string {
+func (gc *genCtx) emitSubBlockView(nodes []Node, loops []forLoopCtx, directiveOwnsBlock bool, subDecls *bytes.Buffer) (string, error) {
+	rt := gc.rtPkg
+	body, err := gc.emitSubBlockBody(nodes, loops, directiveOwnsBlock, subDecls)
+	if err != nil {
+		return "", err
+	}
+	var out bytes.Buffer
+	fmt.Fprintf(&out, "%s.ViewFunc(func(m *%s.Assembler) {\n", rt, rt)
+	out.WriteString(body)
+	out.WriteString("})")
+	return out.String(), nil
+}
+
+func (gc *genCtx) emitWatchBlock(
+	headExpr string,
+	blockVar string,
+	classSyncs []classWatchSync,
+	bindings []flatWatchBinding,
+	liveProps []livePropSync,
+	loops []forLoopCtx,
+) string {
+	rt := gc.rtPkg
 	var b bytes.Buffer
-	if len(bindings) > 0 {
+	if len(classSyncs) > 0 || len(bindings) > 0 {
 		b.WriteString("\t_host := m.Host()\n")
 	}
-	fmt.Fprintf(&b, "\tm.WatchBlock(&%s.BlockHead, false, func() {\n", blockVar)
+	fmt.Fprintf(&b, "\tm.WatchBlock(%s, false, func() {\n", headExpr)
 	b.WriteString(gc.emitLoopPreamble(loops))
+	for ci, cs := range classSyncs {
+		if cs.isRoot {
+			fmt.Fprintf(&b, "\t\t_cMask%d := %s.ExtCondMask(%s.Mods)\n", ci, rt, gc.comp.Receiver)
+		} else {
+			fmt.Fprintf(&b, "\t\tvar _cMask%d %s\n", ci, cs.maskType)
+		}
+		for bi, cb := range cs.conds {
+			expr := rewriteDollarVars(cb.expr, loops)
+			fmt.Fprintf(&b, "//line %s:%d\n", gc.file.Filename, cb.line)
+			fmt.Fprintf(&b, "\t\tif %s {\n\t\t\t_cMask%d |= 1 << %d\n\t\t}\n", expr, ci, bi)
+		}
+		fmt.Fprintf(&b, "\t\tif !%s.init || _cMask%d != %s {\n", blockVar, ci, cs.prevField)
+		fmt.Fprintf(&b, "\t\t\t%s = _cMask%d\n", cs.prevField, ci)
+		if cs.isRoot {
+			fmt.Fprintf(&b, "\t\t\t%s.SyncRootClasses(_host, %s, %s, %s, %s, _cMask%d, %s, %s.Mods, %s.init)\n",
+				rt, cs.nodeField, cs.baseThemeExpr, cs.baseClsExpr, cs.condClsExpr, ci, cs.layoutExpr, gc.comp.Receiver, blockVar)
+		} else {
+			maskArg := fmt.Sprintf("uint64(_cMask%d)", ci)
+			if cs.maskType == "uint64" {
+				maskArg = fmt.Sprintf("_cMask%d", ci)
+			}
+			fmt.Fprintf(&b, "\t\t\t%s.SyncClasses(_host, %s, %s, %s, %s, %s, %s, %s.init)\n",
+				rt, cs.nodeField, cs.baseThemeExpr, cs.baseClsExpr, cs.condClsExpr, maskArg, cs.layoutExpr, blockVar)
+		}
+		b.WriteString("\t\t}\n")
+	}
 	for i, bd := range bindings {
 		expr := rewriteDollarVars(bd.expr, loops)
 		fmt.Fprintf(&b, "//line %s:%d\n", gc.file.Filename, bd.line)
@@ -587,22 +712,24 @@ func (gc *genCtx) emitWatchBlock(blockVar string, bindings []flatWatchBinding, l
 		if bd.spec.NotEqFmt != "" {
 			neq = fmt.Sprintf(gc.qualifyRuntimeExpr(bd.spec.NotEqFmt), fmt.Sprintf("_v%d", i), fmt.Sprintf("%s.prev%d", blockVar, i))
 		} else if bd.goType == "float64" {
-			neq = fmt.Sprintf("!%s.EqFloat64(_v%d, %s.prev%d)", gc.rtPkg, i, blockVar, i)
+			neq = fmt.Sprintf("!%s.EqFloat64(_v%d, %s.prev%d)", rt, i, blockVar, i)
 		} else if bd.goType == "float32" {
-			neq = fmt.Sprintf("!%s.EqFloat(_v%d, %s.prev%d)", gc.rtPkg, i, blockVar, i)
+			neq = fmt.Sprintf("!%s.EqFloat(_v%d, %s.prev%d)", rt, i, blockVar, i)
 		} else {
 			neq = fmt.Sprintf("_v%d != %s.prev%d", i, blockVar, i)
 		}
 		fmt.Fprintf(&b, "\t\tif !%s.init || %s {\n", blockVar, neq)
 		fmt.Fprintf(&b, "\t\t\t%s.prev%d = _v%d\n", blockVar, i, i)
-		if bd.spec.HostSetter != "" {
+		if bd.isHidden {
+			fmt.Fprintf(&b, "\t\t\t_host.SetVisible(%s, !_v%d)\n", bd.nodeField, i)
+		} else if bd.spec.HostSetter != "" {
 			fmt.Fprintf(&b, "\t\t\t_host.%s(%s, %s.ID, _v%d)\n", bd.spec.HostSetter, bd.nodeField, bd.spec.SchemaExpr, i)
 		} else {
 			fmt.Fprintf(&b, "\t\t\t%s.Apply(_host, %s, _v%d)\n", bd.spec.SchemaExpr, bd.nodeField, i)
 		}
 		b.WriteString("\t\t}\n")
 	}
-	if len(bindings) > 0 {
+	if len(classSyncs) > 0 || len(bindings) > 0 {
 		fmt.Fprintf(&b, "\t\t%s.init = true\n", blockVar)
 	}
 	if len(liveProps) > 0 {
