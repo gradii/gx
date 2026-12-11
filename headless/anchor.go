@@ -22,12 +22,13 @@ const (
 	LeftStart
 )
 
-// AnchorConfig configures floating overlay spacing and viewport clamping margins
-// without hardcoded magic offsets.
+// AnchorConfig configures floating overlay spacing, viewport clamping margins, and an
+// optional position-change observer (1:1 Angular CDK FlexibleConnectedPositionStrategy.positionChanges).
 type AnchorConfig struct {
-	Placement      Placement
-	Gap            float32
-	ViewportMargin float32
+	Placement        Placement
+	Gap              float32
+	ViewportMargin   float32
+	OnPositionChange func(PlacementResult)
 }
 
 // DefaultAnchorConfig returns standard popup spacing for preferred placement.
@@ -114,7 +115,8 @@ func ComputePlacement(
 
 	pos := placeCoords(preferred)
 	resolved := preferred
-	flipped := false
+	flippedX := false
+	flippedY := false
 
 	switch preferred {
 	case BottomStart, BottomCenter, BottomEnd:
@@ -124,7 +126,7 @@ func ComputePlacement(
 			if altPos.Y >= minY || (trigger.Pos.Y-minY) > (maxY-trigger.Bottom()) {
 				pos = altPos
 				resolved = alt
-				flipped = true
+				flippedY = true
 			}
 		}
 	case TopStart, TopCenter, TopEnd:
@@ -134,7 +136,7 @@ func ComputePlacement(
 			if altPos.Y+popupSize.Y <= maxY || (maxY-trigger.Bottom()) > (trigger.Pos.Y-minY) {
 				pos = altPos
 				resolved = alt
-				flipped = true
+				flippedY = true
 			}
 		}
 	case RightStart:
@@ -144,7 +146,7 @@ func ComputePlacement(
 			if altPos.X >= minX {
 				pos = altPos
 				resolved = alt
-				flipped = true
+				flippedX = true
 			}
 		}
 	case LeftStart:
@@ -154,7 +156,7 @@ func ComputePlacement(
 			if altPos.X+popupSize.X <= maxX {
 				pos = altPos
 				resolved = alt
-				flipped = true
+				flippedX = true
 			}
 		}
 	}
@@ -174,7 +176,7 @@ func ComputePlacement(
 	return PlacementResult{
 		Pos:       pos,
 		Placement: resolved,
-		Flipped:   flipped,
+		Flipped:   flippedX || flippedY,
 	}
 }
 
@@ -210,6 +212,9 @@ func PositionMeasurableNow(popup, trigger runtime.Measurable, cfg AnchorConfig) 
 	}
 	res := ComputePlacement(trigger.GlobalRect(), popSize, vp, cfg.Placement, cfg.Gap, cfg.ViewportMargin)
 	popup.SetGlobalPosition(res.Pos)
+	if cfg.OnPositionChange != nil {
+		cfg.OnPositionChange(res)
+	}
 	return res
 }
 
@@ -222,7 +227,25 @@ func BindPopupAnchorInTree(
 	popupRef, triggerRef *runtime.Ref[runtime.ControlHandle],
 	cfg AnchorConfig,
 ) (detach func()) {
-	baseDetach := BindPopupAnchor(popupRef, triggerRef, cfg)
+	userNotify := cfg.OnPositionChange
+	var (
+		hasLastPlacement bool
+		lastPlacement    Placement
+	)
+	notifyPlacement := func(res PlacementResult) {
+		if userNotify == nil {
+			return
+		}
+		if !hasLastPlacement || res.Placement != lastPlacement {
+			hasLastPlacement = true
+			lastPlacement = res.Placement
+			userNotify(res)
+		}
+	}
+	wrappedCfg := cfg
+	wrappedCfg.OnPositionChange = notifyPlacement
+
+	baseDetach := BindPopupAnchor(popupRef, triggerRef, wrappedCfg)
 	if m == nil {
 		return baseDetach
 	}
@@ -276,6 +299,7 @@ func BindPopupAnchorInTree(
 				lastSize = popSize
 				pop.SetGlobalPosition(res.Pos)
 			}
+			notifyPlacement(res)
 		},
 	})
 	return func() {
@@ -290,6 +314,22 @@ func BindPopupAnchorInTree(
 // automatically whenever popup resizes (e.g. searchable dropdown filtering).
 func BindPopupAnchor(popupRef, triggerRef *runtime.Ref[runtime.ControlHandle], cfg AnchorConfig) (detach func()) {
 	active := true
+	userNotify := cfg.OnPositionChange
+	var (
+		hasLastPlacement bool
+		lastPlacement    Placement
+	)
+	stepCfg := cfg
+	stepCfg.OnPositionChange = func(res PlacementResult) {
+		if userNotify == nil {
+			return
+		}
+		if !hasLastPlacement || res.Placement != lastPlacement {
+			hasLastPlacement = true
+			lastPlacement = res.Placement
+			userNotify(res)
+		}
+	}
 	reanchor := func() {
 		if !active || popupRef == nil || triggerRef == nil {
 			return
@@ -299,7 +339,7 @@ func BindPopupAnchor(popupRef, triggerRef *runtime.Ref[runtime.ControlHandle], c
 		if !ok1 || !ok2 {
 			return
 		}
-		PositionMeasurableNow(pop, trig, cfg)
+		PositionMeasurableNow(pop, trig, stepCfg)
 	}
 	reanchor()
 	if popupRef != nil && runtime.ResizedEventID != 0 {

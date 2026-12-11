@@ -4,6 +4,7 @@ import (
 	"math/rand"
 	"testing"
 
+	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/style"
 )
 
@@ -86,7 +87,78 @@ func TestComputePlacementFourEdgeAutoFlip(t *testing.T) {
 	if res.Pos.X != 1052 {
 		t.Fatalf("expected X clamped to 1052, got %v", res.Pos.X)
 	}
+
+	// Verify AnchorConfig.OnPositionChange (1:1 Angular CDK positionChanges) fires strictly
+	// when resolved Placement changes, with 0 duplicate emissions on same-side re-anchors.
+	prevResizedID := runtime.ResizedEventID
+	runtime.ResizedEventID = 1
+	defer func() { runtime.ResizedEventID = prevResizedID }()
+
+	fh := &fakeAnchorHost{vp: vp}
+	popH := &fakeMeasurable{host: fh, id: 1, minSize: popup}
+	trigH := &fakeMeasurable{host: fh, id: 2, rect: style.Rect{Pos: style.V2(1180, 660), Size: style.V2(80, 20)}}
+	var popRef, trigRef runtime.Ref[runtime.ControlHandle]
+	popRef.Set(popH)
+	trigRef.Set(trigH)
+
+	var observed []Placement
+	cfg := DefaultAnchorConfig(BottomStart)
+	cfg.OnPositionChange = func(r PlacementResult) {
+		observed = append(observed, r.Placement)
+	}
+	detach := BindPopupAnchor(&popRef, &trigRef, cfg)
+	defer detach()
+
+	if len(observed) != 1 || observed[0] != TopStart {
+		t.Fatalf("expected initial OnPositionChange=[TopStart], got %v", observed)
+	}
+
+	// Resize popup slightly while still overflowing bottom -> remains TopStart -> 0 new emissions!
+	popH.minSize = style.V2(220, 190)
+	fh.fireResize()
+	if len(observed) != 1 {
+		t.Fatalf("expected 0 duplicate OnPositionChange emissions on same placement, got %v", observed)
+	}
+
+	// Shrink popup to 20px height -> 680 + 6 + 20 = 706 <= 712 -> flips back to BottomStart -> 1 emission!
+	popH.minSize = style.V2(220, 20)
+	fh.fireResize()
+	if len(observed) != 2 || observed[1] != BottomStart {
+		t.Fatalf("expected OnPositionChange=[TopStart, BottomStart], got %v", observed)
+	}
 }
+
+type fakeAnchorHost struct {
+	runtime.Host
+	vp       style.Rect
+	onResize func()
+}
+
+func (f *fakeAnchorHost) ViewportRect() style.Rect { return f.vp }
+func (f *fakeAnchorHost) BindEvent(_ runtime.NodeID, _ runtime.EventID, fn any) {
+	if cb, ok := fn.(func()); ok {
+		f.onResize = cb
+	}
+}
+func (f *fakeAnchorHost) fireResize() {
+	if f.onResize != nil {
+		f.onResize()
+	}
+}
+
+type fakeMeasurable struct {
+	runtime.ControlHandle
+	host    runtime.Host
+	id      runtime.NodeID
+	rect    style.Rect
+	minSize style.Vec2
+}
+
+func (m *fakeMeasurable) NodeID() runtime.NodeID           { return m.id }
+func (m *fakeMeasurable) Host() runtime.Host               { return m.host }
+func (m *fakeMeasurable) GlobalRect() style.Rect           { return m.rect }
+func (m *fakeMeasurable) CombinedMinSize() style.Vec2      { return m.minSize }
+func (m *fakeMeasurable) SetGlobalPosition(pos style.Vec2) { m.rect.Pos = pos }
 
 type mockFocus struct {
 	focused bool

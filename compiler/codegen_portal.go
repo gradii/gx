@@ -13,7 +13,7 @@ func (sb *subBlockBuilder) emitPortal(el *ElementNode) error {
 		if a.Name == "layer" {
 			layer = a.Value
 		} else if a.Kind == AttrTransition {
-			te, err := sb.gc.compileTransitionAttr(a)
+			te, err := sb.compileTransitionAttr(a)
 			if err != nil {
 				return err
 			}
@@ -154,7 +154,7 @@ func (sb *subBlockBuilder) emitPortalTemplate(el *ElementNode) error {
 			}
 			injAttr = a
 		case a.Kind == AttrTransition:
-			te, err := sb.gc.compileTransitionAttr(*a)
+			te, err := sb.compileTransitionAttr(*a)
 			if err != nil {
 				return err
 			}
@@ -241,10 +241,10 @@ func (sb *subBlockBuilder) emitPortalOutlet(el *ElementNode) error {
 	pLine := preambleLine(preamble)
 
 	var (
-		refAttr    *AttrDecl
-		fields     []string
-		hasPortal  bool
-		hasEvent   bool
+		refAttr   *AttrDecl
+		fields    []string
+		hasPortal bool
+		hasEvent  bool
 	)
 
 	for i := range el.Attrs {

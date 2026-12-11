@@ -35,6 +35,10 @@ type MockNode struct {
 	ScrollY      int
 	Rect         style.Rect
 	MinSize      style.Vec2
+	Opacity      float32
+	Scale        style.Vec2
+	RotationDeg  float32
+	TweenProps   map[string]any
 	ExplicitSize bool
 	IMEActive    bool
 	IMEPreedit   string

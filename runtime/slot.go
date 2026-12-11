@@ -17,7 +17,34 @@ type Slot struct {
 	retired      bool
 	isPortalRoot bool
 	borrowed     bool
+	leaveSpec    *anim.TransitionSpec
 	cancelLeave  func()
+}
+
+func (s *Slot) setDefaultLeave(spec anim.TransitionSpec) {
+	if s == nil || spec.IsZero() || s.leaveSpec != nil {
+		return
+	}
+	cp := spec
+	s.leaveSpec = &cp
+}
+
+func (s *Slot) hasPendingLeave() bool {
+	if s == nil {
+		return false
+	}
+	if s.leaveSpec != nil && !s.leaveSpec.IsZero() {
+		return true
+	}
+	if s.node != 0 {
+		return false
+	}
+	for _, c := range s.children {
+		if c.hasPendingLeave() {
+			return true
+		}
+	}
+	return false
 }
 
 func newRootSlot(hostParent NodeID, subSlot SubSlotID) *Slot {
@@ -37,8 +64,10 @@ func (s *Slot) promoteOwnNode() {
 		subSlot:    s.subSlot,
 		node:       s.node,
 		realCount:  1,
+		leaveSpec:  s.leaveSpec,
 	}
 	s.node = 0
+	s.leaveSpec = nil
 	s.children = append(s.children, first)
 }
 
@@ -169,18 +198,24 @@ func (s *Slot) hasLeavingSubtree() bool {
 // inner <Portal @transition:...> or inner @if branch) to finish animating before
 // detaching. Never called when a physical container (s.node != 0) or the root Tree
 // is forcing immediate teardown.
-func (s *Slot) retireVirtualSubtree(host Host) {
+func (s *Slot) retireVirtualSubtree(tree *Tree) {
 	if s.leaving {
 		return
 	}
+	if s.leaveSpec != nil {
+		spec := *s.leaveSpec
+		s.leaveSpec = nil
+		s.leaveSubtree(tree, spec)
+		return
+	}
 	if s.node != 0 {
-		s.removeSubtreeImmediate(host)
+		s.removeSubtreeImmediate(tree.host)
 		return
 	}
 	// Iterate backwards because non-leaving children detach themselves from s.children.
 	for i := len(s.children) - 1; i >= 0; i-- {
 		c := s.children[i]
-		c.retireVirtualSubtree(host)
+		c.retireVirtualSubtree(tree)
 	}
 	if len(s.children) == 0 {
 		s.retired = false
@@ -197,6 +232,7 @@ func (s *Slot) removeSubtreeImmediate(host Host) {
 	s.leaving = false
 	s.retired = false
 	s.borrowed = false
+	s.leaveSpec = nil
 	if s.cancelLeave != nil {
 		cancel := s.cancelLeave
 		s.cancelLeave = nil
@@ -254,14 +290,18 @@ func (s *Slot) leaveSubtree(tree *Tree, leaveSpec anim.TransitionSpec) {
 		s.removeSubtreeImmediate(host)
 		return
 	}
+	if leaveSpec.IsZero() && s.leaveSpec != nil {
+		leaveSpec = *s.leaveSpec
+		s.leaveSpec = nil
+	}
 	if leaveSpec.IsZero() {
-		s.retireVirtualSubtree(host)
+		s.retireVirtualSubtree(tree)
 		return
 	}
 	var stackBuf [4]NodeID
 	roots := s.collectTopRealNodes(stackBuf[:0])
 	if len(roots) == 0 {
-		s.retireVirtualSubtree(host)
+		s.retireVirtualSubtree(tree)
 		return
 	}
 	s.leaving = true

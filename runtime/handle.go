@@ -3,6 +3,7 @@ package runtime
 import (
 	"fmt"
 
+	"github.com/gradii/gx/anim"
 	"github.com/gradii/gx/style"
 	"github.com/gradii/signals"
 )
@@ -36,11 +37,12 @@ type Measurable interface {
 	Host() Host
 }
 
-// ControlHandle combines Focusable, Scrollable, and Measurable for native controls.
+// ControlHandle combines Focusable, Scrollable, Measurable, and native Tween execution.
 type ControlHandle interface {
 	Focusable
 	Scrollable
 	Measurable
+	Tween(tw anim.Tween, onDone ...func()) (cancel func())
 }
 
 type hostControlHandle struct {
@@ -58,6 +60,19 @@ func (h hostControlHandle) ScrollOffset() (int, int)         { return h.host.Scr
 func (h hostControlHandle) GlobalRect() style.Rect           { return h.host.GlobalRect(h.id) }
 func (h hostControlHandle) CombinedMinSize() style.Vec2      { return h.host.CombinedMinSize(h.id) }
 func (h hostControlHandle) SetGlobalPosition(pos style.Vec2) { h.host.SetGlobalPosition(h.id, pos) }
+func (h hostControlHandle) Tween(tw anim.Tween, onDone ...func()) func() {
+	var cb func()
+	if len(onDone) > 0 {
+		cb = onDone[0]
+	}
+	if h.host == nil {
+		if cb != nil {
+			cb()
+		}
+		return func() {}
+	}
+	return h.host.StartTween(h.id, tw, cb)
+}
 
 // NewControlHandle wraps (host, id) as a typed ControlHandle.
 func NewControlHandle(host Host, id NodeID) ControlHandle {

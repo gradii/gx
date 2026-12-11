@@ -580,3 +580,111 @@ component (f *MultiRoot) MultiRoot() {
 		t.Fatalf("multi-root fragment component must not generate WithClass:\n%s", code)
 	}
 }
+
+func TestPhase2LeaveTransitionsTweenDirectivesAndDiagnostics(t *testing.T) {
+	const src = `package uikit
+
+import (
+	"time"
+
+	"github.com/gradii/gx/anim"
+)
+
+component (u *AnimDemo) AnimDemo(
+	in Show: bool = true,
+	in Mode: string = "a",
+	in Key: int = 1,
+	in Items: []string = nil,
+	in Pct: float64 = 25,
+	in SidebarW: float32 = 240,
+) {
+	<VBox>
+		<ProgressBar value={u.Pct.Get()} @tween:value="200ms spring" />
+		<Panel minWidth={u.SidebarW.Get()} @tween:minWidth="180ms cubic out" />
+		<Panel minHeight={u.SidebarW.Get()} />
+		@if u.Show.Get() {
+			@let localFade = anim.Fade(120 * 1_000_000)
+			<Panel @transition={localFade}>
+				<Label text="In" />
+			</Panel>
+		} @else {
+			<Panel @transition:scale="150ms spring">
+				<Label text="Else" />
+			</Panel>
+		}
+		@for (it of u.Items.Get(); track it) {
+			<Label text={it} @transition={anim.Fade(time.Duration(len(it)) * 1_000_000)} />
+		}
+	</VBox>
+}
+`
+	// Verify formatter idempotency on new @tween:<prop> and @transition syntax.
+	formatted1, err := Format("anim_demo.gx", []byte(src))
+	if err != nil {
+		t.Fatalf("Format pass 1 failed: %v", err)
+	}
+	formatted2, err := Format("anim_demo.gx", formatted1)
+	if err != nil {
+		t.Fatalf("Format pass 2 failed: %v", err)
+	}
+	if string(formatted1) != string(formatted2) {
+		t.Fatalf("Format not idempotent:\n--- pass1 ---\n%s\n--- pass2 ---\n%s", formatted1, formatted2)
+	}
+
+	res, err := CompileFile("anim_demo.gx", formatted1)
+	if err != nil {
+		t.Fatalf("CompileFile failed: %v", err)
+	}
+	mustParseValidGo(t, "anim_demo_gx.go", res.GoCode)
+	code := string(res.GoCode)
+
+	for _, want := range []string{
+		`_host.StartTween(_b.n0, anim.ValueTo(_v0, 200*1_000_000).Trans(anim.TransSpring), nil)`,
+		`_host.SetLayout(_b.n1, style.LayoutSpec{Mask: style.LayoutHasMinWidth, MinSize: style.Vec2{X: _v1}})`,
+		`_host.StartTween(_b.n1, anim.MinWidthTo(_v1, 180*1_000_000).Trans(anim.TransCubic).Ease(anim.EaseOut), nil)`,
+		`_host.SetLayout(_b.n2, style.LayoutSpec{Mask: style.LayoutHasMinHeight, MinSize: style.Vec2{Y: _v2}})`,
+		`m.BindTransition(_n0, (_let1.Get()))`,
+		`m.BindTransition(_n0, anim.Scale(150*1_000_000, 0.95).Trans(anim.TransSpring))`,
+		`m.BindTransition(_sb.n0, anim.Fade(time.Duration(len(it))*1_000_000))`,
+	} {
+		if !strings.Contains(code, want) {
+			t.Fatalf("generated code missing %q:\n%s", want, code)
+		}
+	}
+
+	// Verify compile-time diagnostics on invalid @tween usage.
+	badCases := []struct {
+		name string
+		gx   string
+		want string
+	}{
+		{
+			name: "non_tweenable_prop",
+			gx:   "package p\ncomponent (u *C) C(in S: string) { <Label text={u.S.Get()} @tween:text=\"100ms\" /> }\n",
+			want: `cannot be tweened via @tween:text`,
+		},
+		{
+			name: "two_way_model_conflict",
+			gx:   "package p\ncomponent (u *C) C(model V: float64) { <HSlider model:Value={u.V} @tween:value=\"100ms\" /> }\n",
+			want: `cannot combine two-way model:value with @tween:value`,
+		},
+		{
+			name: "missing_reactive_prop",
+			gx:   "package p\ncomponent (u *C) C() { <ProgressBar value=50 @tween:value=\"100ms\" /> }\n",
+			want: `@tween:value requires a reactive value={...} binding`,
+		},
+		{
+			name: "custom_component_rejected",
+			gx:   "package p\ncomponent (u *Sub) Sub(in V: float64) { <ProgressBar value={u.V.Get()} /> }\ncomponent (u *C) C(in V: float64) { <Sub V={u.V.Get()} @tween:V=\"100ms\" /> }\n",
+			want: `only valid on native host widgets`,
+		},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := CompileFile("bad.gx", []byte(tc.gx))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected error containing %q, got: %v", tc.want, err)
+			}
+		})
+	}
+}

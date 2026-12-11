@@ -12,11 +12,12 @@ type WidgetSpec struct {
 
 // PropSpec describes a typed native widget attribute in .gx templates.
 type PropSpec struct {
-	SchemaExpr string // e.g. "schema.PropText"
-	GoType     string // e.g. "string", "int", "float64", "bool", "style.RGBA", "richtext.Doc"
-	HostSetter string // e.g. "SetString", "SetInt", "" (when custom)
-	NotEqFmt   string // optional custom inequality format e.g. "!richtext.Equal(%s, %s)"
-	NeedsPkg   string // optional import tag ("style", "richtext", "schema", "anim") or full Go import path
+	SchemaExpr   string // e.g. "schema.PropText"
+	GoType       string // e.g. "string", "int", "float64", "bool", "style.RGBA", "richtext.Doc"
+	HostSetter   string // e.g. "SetString", "SetInt", "" (when custom)
+	NotEqFmt     string // optional custom inequality format e.g. "!richtext.Equal(%s, %s)"
+	TweenEmitFmt string // optional anim.Tween constructor format taking (valExpr, durExpr) for @tween:<prop>
+	NeedsPkg     string // optional import tag ("style", "richtext", "schema", "anim") or full Go import path
 }
 
 // EventSpec describes a native `@Event` attribute on host widgets.
@@ -319,15 +320,15 @@ func DefaultCatalog() *Catalog {
 	c.RegisterWidgetProp("name", PropSpec{SchemaExpr: "schema.PropCustomName", GoType: "string", HostSetter: "SetString"})
 	c.RegisterWidgetProp("variation", PropSpec{SchemaExpr: "schema.PropThemeVariation", GoType: "string", HostSetter: "SetString"})
 	c.RegisterWidgetProp("tooltip", PropSpec{SchemaExpr: "schema.PropTooltip", GoType: "string", HostSetter: "SetString"})
-	c.RegisterWidgetProp("modulate", PropSpec{SchemaExpr: "schema.PropModulate", GoType: "style.RGBA", HostSetter: "SetColor", NeedsPkg: "style"})
+	c.RegisterWidgetProp("modulate", PropSpec{SchemaExpr: "schema.PropModulate", GoType: "style.RGBA", HostSetter: "SetColor", TweenEmitFmt: "anim.ModulateTo(%s, %s)", NeedsPkg: "style"})
 	c.RegisterWidgetProp("gap", PropSpec{SchemaExpr: "schema.PropGap", GoType: "int", HostSetter: "SetInt"})
 	c.RegisterWidgetProp("align", PropSpec{SchemaExpr: "schema.PropAlign", GoType: "int", HostSetter: "SetInt"})
 	c.RegisterWidgetProp("columns", PropSpec{SchemaExpr: "schema.PropColumns", GoType: "int", HostSetter: "SetInt"})
 	c.RegisterWidgetProp("margins", PropSpec{SchemaExpr: "schema.PropMargins", GoType: "style.Insets", HostSetter: "SetInsets", NeedsPkg: "style"})
-	c.RegisterWidgetProp("splitOffset", PropSpec{SchemaExpr: "schema.PropSplitOffset", GoType: "int", HostSetter: "SetInt"})
+	c.RegisterWidgetProp("splitOffset", PropSpec{SchemaExpr: "schema.PropSplitOffset", GoType: "int", HostSetter: "SetInt", TweenEmitFmt: "anim.SplitOffsetTo(%s, %s)"})
 	c.RegisterWidgetProp("folded", PropSpec{SchemaExpr: "schema.PropFolded", GoType: "bool", HostSetter: "SetBool"})
 	c.RegisterWidgetProp("title", PropSpec{SchemaExpr: "schema.PropTitle", GoType: "string", HostSetter: "SetString"})
-	c.RegisterWidgetProp("ratio", PropSpec{SchemaExpr: "schema.PropRatio", GoType: "float64", HostSetter: "SetFloat"})
+	c.RegisterWidgetProp("ratio", PropSpec{SchemaExpr: "schema.PropRatio", GoType: "float64", HostSetter: "SetFloat", TweenEmitFmt: "anim.RatioTo(%s, %s)"})
 	c.RegisterWidgetProp("text", PropSpec{SchemaExpr: "schema.PropText", GoType: "string", HostSetter: "SetString"})
 	c.RegisterWidgetProp("label", PropSpec{SchemaExpr: "schema.PropText", GoType: "string", HostSetter: "SetString"})
 	c.RegisterWidgetProp("doc", PropSpec{SchemaExpr: "schema.PropRichDoc", GoType: "richtext.Doc", NotEqFmt: "!richtext.Equal(%s, %s)", NeedsPkg: "richtext"})
@@ -341,7 +342,7 @@ func DefaultCatalog() *Catalog {
 	c.RegisterWidgetProp("editable", PropSpec{SchemaExpr: "schema.PropEditable", GoType: "bool", HostSetter: "SetBool"})
 	c.RegisterWidgetProp("maxLength", PropSpec{SchemaExpr: "schema.PropMaxLength", GoType: "int", HostSetter: "SetInt"})
 	c.RegisterWidgetProp("secret", PropSpec{SchemaExpr: "schema.PropSecret", GoType: "bool", HostSetter: "SetBool"})
-	c.RegisterWidgetProp("color", PropSpec{SchemaExpr: "schema.PropColor", GoType: "style.RGBA", HostSetter: "SetColor", NeedsPkg: "style"})
+	c.RegisterWidgetProp("color", PropSpec{SchemaExpr: "schema.PropColor", GoType: "style.RGBA", HostSetter: "SetColor", TweenEmitFmt: "anim.ColorTo(%s, %s)", NeedsPkg: "style"})
 	c.RegisterWidgetProp("texture", PropSpec{SchemaExpr: "schema.PropTexture", GoType: "string", HostSetter: "SetString"})
 	c.RegisterWidgetProp("icon", PropSpec{SchemaExpr: "schema.PropIcon", GoType: "string", HostSetter: "SetString"})
 	c.RegisterWidgetProp("disabled", PropSpec{SchemaExpr: "schema.PropDisabled", GoType: "bool", HostSetter: "SetBool"})
@@ -351,15 +352,15 @@ func DefaultCatalog() *Catalog {
 	c.RegisterWidgetProp("expandIcon", PropSpec{SchemaExpr: "schema.PropExpandIcon", GoType: "bool", HostSetter: "SetBool"})
 	c.RegisterWidgetProp("buttonGroup", PropSpec{SchemaExpr: "schema.PropButtonGroup", GoType: "string", HostSetter: "SetString"})
 	c.RegisterWidgetProp("uri", PropSpec{SchemaExpr: "schema.PropURI", GoType: "string", HostSetter: "SetString"})
-	c.RegisterWidgetProp("value", PropSpec{SchemaExpr: "schema.PropValue", GoType: "float64", HostSetter: "SetFloat"})
+	c.RegisterWidgetProp("value", PropSpec{SchemaExpr: "schema.PropValue", GoType: "float64", HostSetter: "SetFloat", TweenEmitFmt: "anim.ValueTo(%s, %s)"})
 	c.RegisterWidgetProp("minValue", PropSpec{SchemaExpr: "schema.PropMinValue", GoType: "float64", HostSetter: "SetFloat"})
 	c.RegisterWidgetProp("maxValue", PropSpec{SchemaExpr: "schema.PropMaxValue", GoType: "float64", HostSetter: "SetFloat"})
 	c.RegisterWidgetProp("step", PropSpec{SchemaExpr: "schema.PropStep", GoType: "float64", HostSetter: "SetFloat"})
 	c.RegisterWidgetProp("showPercentage", PropSpec{SchemaExpr: "schema.PropShowPercentage", GoType: "bool", HostSetter: "SetBool"})
 	c.RegisterWidgetProp("currentTab", PropSpec{SchemaExpr: "schema.PropCurrentTab", GoType: "int", HostSetter: "SetInt"})
 	c.RegisterWidgetProp("selectedIndex", PropSpec{SchemaExpr: "schema.PropSelectedIndex", GoType: "int", HostSetter: "SetInt"})
-	c.RegisterWidgetProp("scrollX", PropSpec{SchemaExpr: "schema.PropScrollX", GoType: "int", HostSetter: "SetInt"})
-	c.RegisterWidgetProp("scrollY", PropSpec{SchemaExpr: "schema.PropScrollY", GoType: "int", HostSetter: "SetInt"})
+	c.RegisterWidgetProp("scrollX", PropSpec{SchemaExpr: "schema.PropScrollX", GoType: "int", HostSetter: "SetInt", TweenEmitFmt: "anim.ScrollXTo(%s, %s)"})
+	c.RegisterWidgetProp("scrollY", PropSpec{SchemaExpr: "schema.PropScrollY", GoType: "int", HostSetter: "SetInt", TweenEmitFmt: "anim.ScrollYTo(%s, %s)"})
 	c.RegisterWidgetProp("treeSpec", PropSpec{SchemaExpr: "schema.PropTreeSpec", GoType: "schema.TreeSpec", NotEqFmt: "!schema.EqualTreeSpec(%s, %s)", NeedsPkg: "schema"})
 
 	// Standard Two-Way Models

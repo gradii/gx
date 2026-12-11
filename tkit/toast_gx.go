@@ -90,7 +90,7 @@ func (u TToastViewport) Mount(m *runtime.Assembler) {
 					item := runtime.RowVal(_row1, _items1[0])
 					_ = item
 					_sb.n0 = m.ElemBegin(schema.Panel)
-					m.StartEnterTransition(_sb.n0, (anim.Slide(150*1_000_000, 0, 8)).Enter)
+					m.BindTransition(_sb.n0, anim.Slide(150*1_000_000, 0, 8))
 					_n0 := m.ElemBegin(schema.HBox)
 					runtime.SetStatic(m, _n0, schema.PropGap, 8)
 					_sb.n1 = m.ElemLeaf(schema.Label, nil, _gxLayout_TToastViewport_0)

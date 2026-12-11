@@ -53,6 +53,7 @@ type Host struct {
 	sceneShuttingDown bool
 	buttonGroups      []namedButtonGroup
 	byTestID          map[string]runtime.NodeID
+	tweenSeq          uint64
 }
 
 // NewHost creates a Godot 4.7 Host with generational slot pooling and a ThemeCache.
@@ -294,6 +295,7 @@ func (h *Host) RemoveAndFree(parent, child runtime.NodeID, subSlot runtime.SubSl
 		cs.cancelTween = nil
 		cancel()
 	}
+	cs.killAllTweens()
 	if cs.box != nil {
 		cs.box.alive = false
 	}
@@ -490,4 +492,37 @@ func (h *Host) StartTransition(id runtime.NodeID, dir anim.Direction, spec anim.
 	})
 	s.cancelTween = cancel
 	return cancel
+}
+
+func (h *Host) StartTween(id runtime.NodeID, tw anim.Tween, onDone func()) func() {
+	s := h.resolveSlot(id)
+	if s == nil || s.node == Node.Nil {
+		if onDone != nil {
+			onDone()
+		}
+		return func() {}
+	}
+	ch := tw.Channel()
+	if ch != "" {
+		s.preemptChannelTweens(ch)
+	}
+	h.tweenSeq++
+	seq := h.tweenSeq
+	cancel := runNodePropTween(s.node, s.ctrl, tw, func() {
+		if cur := h.resolveSlot(id); cur != nil {
+			cur.removeTweenSeq(seq)
+		}
+		if onDone != nil {
+			onDone()
+		}
+	})
+	if !tw.IsZero() && (tw.IsInfinite() || tw.TotalDuration() > 0) && s.node.IsInsideTree() {
+		s.propTweens = append(s.propTweens, slotTweenEntry{seq: seq, channel: ch, cancel: cancel})
+	}
+	return func() {
+		if cur := h.resolveSlot(id); cur != nil {
+			cur.removeTweenSeq(seq)
+		}
+		cancel()
+	}
 }

@@ -158,14 +158,60 @@ func CompileAndWrite(gxPath string, opts ...CompileOptions) (*CompileResult, err
 	return res, nil
 }
 
+type compiledTweenAttr struct {
+	tweenExprFmt string
+	initApplyFmt string
+	line         int
+}
+
+func (gc *genCtx) compileTweenAttr(a AttrDecl, tag string) (compiledTweenAttr, error) {
+	durExpr, mods, err := parseTimingModifiers(a.Value, "@tween:"+a.Name, gc.file.Filename, a.Pos.Line)
+	if err != nil {
+		return compiledTweenAttr{}, err
+	}
+	gc.needsAnim = true
+	switch a.Name {
+	case "minWidth":
+		gc.needsStyle = true
+		return compiledTweenAttr{
+			tweenExprFmt: fmt.Sprintf("anim.MinWidthTo(%%s, %s)%s", durExpr, mods),
+			initApplyFmt: "_host.SetLayout(%s, style.LayoutSpec{Mask: style.LayoutHasMinWidth, MinSize: style.Vec2{X: %s}})",
+			line:         a.Pos.Line,
+		}, nil
+	case "minHeight":
+		gc.needsStyle = true
+		return compiledTweenAttr{
+			tweenExprFmt: fmt.Sprintf("anim.MinHeightTo(%%s, %s)%s", durExpr, mods),
+			initApplyFmt: "_host.SetLayout(%s, style.LayoutSpec{Mask: style.LayoutHasMinHeight, MinSize: style.Vec2{Y: %s}})",
+			line:         a.Pos.Line,
+		}, nil
+	}
+	pSpec, ok := gc.cat.LookupWidgetProp(a.Name)
+	if !ok {
+		return compiledTweenAttr{}, fmt.Errorf("%s:%d: unknown property %q in @tween:%s on <%s>",
+			gc.file.Filename, a.Pos.Line, a.Name, a.Name, tag)
+	}
+	if pSpec.TweenEmitFmt == "" {
+		return compiledTweenAttr{}, fmt.Errorf("%s:%d: property %q on <%s> cannot be tweened via @tween:%s",
+			gc.file.Filename, a.Pos.Line, a.Name, tag, a.Name)
+	}
+	gc.recordPkgImport(pSpec.NeedsPkg)
+	return compiledTweenAttr{
+		tweenExprFmt: fmt.Sprintf(pSpec.TweenEmitFmt, "%s", durExpr) + mods,
+		line:         a.Pos.Line,
+	}, nil
+}
+
 type flatWatchBinding struct {
-	nodeField string
-	prevField string
-	goType    string
-	expr      string
-	line      int
-	spec      PropSpec
-	isHidden  bool
+	nodeField    string
+	prevField    string
+	goType       string
+	expr         string
+	line         int
+	spec         PropSpec
+	isHidden     bool
+	initApplyFmt string
+	tweenExprFmt string
 }
 
 type livePropSync struct {
@@ -849,16 +895,24 @@ func (gc *genCtx) emitWatchBlock(
 		} else {
 			neq = fmt.Sprintf("_v%d != %s.prev%d", i, blockVar, i)
 		}
-		fmt.Fprintf(&b, "\t\tif !%s.init || %s {\n", blockVar, neq)
-		fmt.Fprintf(&b, "\t\t\t%s.prev%d = _v%d\n", blockVar, i, i)
+		var staticApplyLine string
 		if bd.isHidden {
-			fmt.Fprintf(&b, "\t\t\t_host.SetVisible(%s, !_v%d)\n", bd.nodeField, i)
+			staticApplyLine = fmt.Sprintf("_host.SetVisible(%s, !_v%d)", bd.nodeField, i)
+		} else if bd.initApplyFmt != "" {
+			staticApplyLine = fmt.Sprintf(bd.initApplyFmt, bd.nodeField, fmt.Sprintf("_v%d", i))
 		} else if bd.spec.HostSetter != "" {
-			fmt.Fprintf(&b, "\t\t\t_host.%s(%s, %s.ID, _v%d)\n", bd.spec.HostSetter, bd.nodeField, bd.spec.SchemaExpr, i)
+			staticApplyLine = fmt.Sprintf("_host.%s(%s, %s.ID, _v%d)", bd.spec.HostSetter, bd.nodeField, bd.spec.SchemaExpr, i)
 		} else {
-			fmt.Fprintf(&b, "\t\t\t%s.Apply(_host, %s, _v%d)\n", bd.spec.SchemaExpr, bd.nodeField, i)
+			staticApplyLine = fmt.Sprintf("%s.Apply(_host, %s, _v%d)", bd.spec.SchemaExpr, bd.nodeField, i)
 		}
-		b.WriteString("\t\t}\n")
+		if bd.tweenExprFmt != "" {
+			twCall := fmt.Sprintf(bd.tweenExprFmt, fmt.Sprintf("_v%d", i))
+			fmt.Fprintf(&b, "\t\tif !%s.init {\n\t\t\t%s.prev%d = _v%d\n\t\t\t%s\n\t\t} else if %s {\n\t\t\t%s.prev%d = _v%d\n\t\t\t_host.StartTween(%s, %s, nil)\n\t\t}\n",
+				blockVar, blockVar, i, i, staticApplyLine, neq, blockVar, i, i, bd.nodeField, twCall)
+		} else {
+			fmt.Fprintf(&b, "\t\tif !%s.init || %s {\n\t\t\t%s.prev%d = _v%d\n\t\t\t%s\n\t\t}\n",
+				blockVar, neq, blockVar, i, i, staticApplyLine)
+		}
 	}
 	if len(classSyncs) > 0 || len(bindings) > 0 {
 		fmt.Fprintf(&b, "\t\t%s.init = true\n", blockVar)

@@ -115,7 +115,8 @@ const (
 	AttrClassCond                    // class:active={u.IsActive()}
 	AttrEvent                        // @Click={u.onSave()} or @TextChange={u.onInput($event)}
 	AttrRef                          // ref={&u.inputRef}
-	AttrTransition                   // @transition:fade=150ms
+	AttrTransition                   // @transition:fade=150ms or @transition={expr}
+	AttrTween                        // @tween:value="200ms spring"
 	AttrRawProp                      // raw:Policy={richtext.PolicyPlainOnly()} (non-In Go struct field)
 )
 

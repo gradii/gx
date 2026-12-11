@@ -261,10 +261,21 @@ func formatElement(b *bytes.Buffer, el *ElementNode, indent string) {
 func formatAttr(a AttrDecl) string {
 	switch a.Kind {
 	case AttrTransition:
-		if strings.ContainsAny(a.Value, " \t\n\r{}") {
+		if a.Name == "" {
+			return fmt.Sprintf("@transition={%s}", a.Value)
+		}
+		if strings.ContainsAny(a.Value, "\n\r{}") {
 			return fmt.Sprintf("@transition:%s={%s}", a.Name, a.Value)
 		}
+		if strings.ContainsAny(a.Value, " \t") {
+			return fmt.Sprintf("@transition:%s=%s", a.Name, strconv.Quote(a.Value))
+		}
 		return fmt.Sprintf("@transition:%s=%s", a.Name, a.Value)
+	case AttrTween:
+		if strings.ContainsAny(a.Value, " \t") {
+			return fmt.Sprintf("@tween:%s=%s", a.Name, strconv.Quote(a.Value))
+		}
+		return fmt.Sprintf("@tween:%s=%s", a.Name, a.Value)
 	case AttrEvent:
 		return fmt.Sprintf("@%s={%s}", a.Name, a.Value)
 	case AttrModel:

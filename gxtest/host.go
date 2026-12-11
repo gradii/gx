@@ -32,11 +32,15 @@ type HostOptions struct {
 }
 
 type scheduledAnim struct {
-	id        runtime.NodeID
-	dir       anim.Direction
-	dueAt     time.Duration
-	cancelled bool
-	onDone    func()
+	id         runtime.NodeID
+	dir        anim.Direction
+	isTween    bool
+	infinite   bool
+	channel    string
+	dueAt      time.Duration
+	cancelled  bool
+	applyFinal func()
+	onDone     func()
 }
 
 var (
@@ -105,6 +109,8 @@ func (h *Host) allocContainer(name string) runtime.NodeID {
 		Children: make(map[runtime.SubSlotID][]runtime.NodeID),
 		Visible:  true,
 		Rect:     h.viewport,
+		Opacity:  1,
+		Scale:    style.V2(1, 1),
 	}
 	return id
 }
@@ -192,6 +198,8 @@ func (h *Host) CreateNode(w runtime.WidgetDesc) runtime.NodeID {
 		Customs:  make(map[runtime.PropID]any),
 		Events:   make(map[runtime.EventID][]any),
 		MinSize:  minSz,
+		Opacity:  1,
+		Scale:    style.V2(1, 1),
 	}
 	return id
 }
@@ -296,6 +304,11 @@ func (h *Host) freeSubtree(id runtime.NodeID) {
 	if h.focusedID == id {
 		h.focusedID = 0
 	}
+	for _, a := range h.anims {
+		if a != nil && a.id == id {
+			a.cancelled = true
+		}
+	}
 	delete(h.nodes, id)
 	h.FreeCount++
 }
@@ -375,10 +388,10 @@ func (h *Host) SetLayout(id runtime.NodeID, spec style.LayoutSpec) {
 		h.PropWriteCount++
 		n.Layout = spec
 		if (spec.Mask & style.LayoutHasMinSize) != 0 {
-			if spec.MinSize.X > 0 {
+			if (spec.Mask & style.LayoutHasMinWidth) != 0 {
 				n.MinSize.X = spec.MinSize.X
 			}
-			if spec.MinSize.Y > 0 {
+			if (spec.Mask & style.LayoutHasMinHeight) != 0 {
 				n.MinSize.Y = spec.MinSize.Y
 			}
 		}
@@ -631,6 +644,191 @@ func (h *Host) StartTransition(id runtime.NodeID, dir anim.Direction, spec anim.
 	}
 }
 
+func (h *Host) StartTween(id runtime.NodeID, tw anim.Tween, onDone func()) func() {
+	if _, alive := h.nodes[id]; !alive || tw.IsZero() {
+		if onDone != nil {
+			onDone()
+		}
+		return func() {}
+	}
+	ch := tw.Channel()
+	if ch != "" {
+		for _, a := range h.anims {
+			if a != nil && !a.cancelled && a.isTween && a.id == id &&
+				(ch == "*" || a.channel == "*" || a.channel == ch) {
+				a.cancelled = true
+			}
+		}
+	}
+	if !tw.IsInfinite() && tw.TotalDuration() <= 0 {
+		h.applyTweenFinal(id, tw)
+		if onDone != nil {
+			onDone()
+		}
+		return func() {}
+	}
+	// Apply explicit From starting state immediately so pre-completion assertions see From values.
+	h.applyTweenFrom(id, tw)
+	sa := &scheduledAnim{
+		id:         id,
+		isTween:    true,
+		infinite:   tw.IsInfinite(),
+		channel:    ch,
+		dueAt:      h.now + tw.TotalDuration(),
+		applyFinal: func() { h.applyTweenFinal(id, tw) },
+		onDone:     onDone,
+	}
+	h.anims = append(h.anims, sa)
+	return func() {
+		sa.cancelled = true
+	}
+}
+
+func (h *Host) applyTweenFrom(id runtime.NodeID, tw anim.Tween) {
+	n := h.nodes[id]
+	if n == nil {
+		return
+	}
+	for _, s := range tw.Steps() {
+		if s.Kind == anim.StepSubtween {
+			h.applyTweenFrom(id, s.Sub)
+			continue
+		}
+		if s.Kind != anim.StepProperty || !s.HasFrom {
+			continue
+		}
+		switch s.Target {
+		case anim.TargetOpacity:
+			n.Opacity = float32(s.FloatFrom)
+		case anim.TargetModulate:
+			n.Colors[schema.PropModulate.ID] = s.ColorFrom
+			n.Opacity = float32(s.ColorFrom.A) / 255.0
+		case anim.TargetColor:
+			n.Colors[schema.PropColor.ID] = s.ColorFrom
+		case anim.TargetScale:
+			n.Scale = s.Vec2From
+		case anim.TargetPosition:
+			n.Rect.Pos = s.Vec2From
+		case anim.TargetRotationDeg:
+			n.RotationDeg = float32(s.FloatFrom)
+		case anim.TargetMinSize:
+			n.MinSize = s.Vec2From
+		case anim.TargetMinWidth:
+			n.MinSize.X = float32(s.FloatFrom)
+		case anim.TargetMinHeight:
+			n.MinSize.Y = float32(s.FloatFrom)
+		case anim.TargetValue:
+			n.Floats[schema.PropValue.ID] = s.FloatFrom
+		case anim.TargetRatio:
+			n.Floats[schema.PropRatio.ID] = s.FloatFrom
+		case anim.TargetSplitOffset:
+			n.Ints[schema.PropSplitOffset.ID] = s.IntFrom
+		case anim.TargetScrollX:
+			n.Ints[schema.PropScrollX.ID] = s.IntFrom
+			n.ScrollX = s.IntFrom
+		case anim.TargetScrollY:
+			n.Ints[schema.PropScrollY.ID] = s.IntFrom
+			n.ScrollY = s.IntFrom
+		case anim.TargetRawProperty:
+			if n.TweenProps == nil {
+				n.TweenProps = make(map[string]any)
+			}
+			n.TweenProps[s.Path] = s.RawFrom
+		}
+	}
+}
+
+func (h *Host) applyTweenFinal(id runtime.NodeID, tw anim.Tween) {
+	n := h.nodes[id]
+	if n == nil {
+		return
+	}
+	reps := 1
+	if tw.LoopCount() > 1 {
+		reps = tw.LoopCount()
+	}
+	for rep := 0; rep < reps; rep++ {
+		for _, s := range tw.Steps() {
+			switch s.Kind {
+			case anim.StepSubtween:
+				h.applyTweenFinal(id, s.Sub)
+			case anim.StepProperty:
+				switch s.Target {
+				case anim.TargetOpacity:
+					if s.Relative {
+						n.Opacity += float32(s.FloatTo)
+					} else {
+						n.Opacity = float32(s.FloatTo)
+					}
+				case anim.TargetModulate:
+					h.recordPropWrite(id, schema.PropModulate.ID)
+					n.Colors[schema.PropModulate.ID] = s.ColorTo
+					n.Opacity = float32(s.ColorTo.A) / 255.0
+				case anim.TargetColor:
+					h.recordPropWrite(id, schema.PropColor.ID)
+					n.Colors[schema.PropColor.ID] = s.ColorTo
+				case anim.TargetScale:
+					if s.Relative {
+						n.Scale = style.V2(n.Scale.X+s.Vec2To.X, n.Scale.Y+s.Vec2To.Y)
+					} else {
+						n.Scale = s.Vec2To
+					}
+				case anim.TargetPosition:
+					if s.Relative {
+						n.Rect.Pos = style.V2(n.Rect.Pos.X+s.Vec2To.X, n.Rect.Pos.Y+s.Vec2To.Y)
+					} else {
+						n.Rect.Pos = s.Vec2To
+					}
+				case anim.TargetRotationDeg:
+					if s.Relative {
+						n.RotationDeg += float32(s.FloatTo)
+					} else {
+						n.RotationDeg = float32(s.FloatTo)
+					}
+				case anim.TargetMinSize:
+					n.MinSize = s.Vec2To
+				case anim.TargetMinWidth:
+					n.MinSize.X = float32(s.FloatTo)
+				case anim.TargetMinHeight:
+					n.MinSize.Y = float32(s.FloatTo)
+				case anim.TargetValue:
+					h.recordPropWrite(id, schema.PropValue.ID)
+					n.Floats[schema.PropValue.ID] = s.FloatTo
+				case anim.TargetRatio:
+					h.recordPropWrite(id, schema.PropRatio.ID)
+					n.Floats[schema.PropRatio.ID] = s.FloatTo
+				case anim.TargetSplitOffset:
+					h.recordPropWrite(id, schema.PropSplitOffset.ID)
+					n.Ints[schema.PropSplitOffset.ID] = s.IntTo
+				case anim.TargetScrollX:
+					h.recordPropWrite(id, schema.PropScrollX.ID)
+					n.Ints[schema.PropScrollX.ID] = s.IntTo
+					n.ScrollX = s.IntTo
+				case anim.TargetScrollY:
+					h.recordPropWrite(id, schema.PropScrollY.ID)
+					n.Ints[schema.PropScrollY.ID] = s.IntTo
+					n.ScrollY = s.IntTo
+				case anim.TargetRawProperty:
+					if n.TweenProps == nil {
+						n.TweenProps = make(map[string]any)
+					}
+					n.TweenProps[s.Path] = s.RawTo
+				}
+			}
+		}
+	}
+}
+
+// Animating reports whether any transition or tween is currently active in the simulated clock.
+func (h *Host) Animating() bool {
+	for _, a := range h.anims {
+		if a != nil && !a.cancelled {
+			return true
+		}
+	}
+	return false
+}
+
 // AdvanceClock advances the simulated transition clock by dt and completes any due animations.
 func (h *Host) AdvanceClock(dt time.Duration) {
 	if dt <= 0 {
@@ -639,11 +837,14 @@ func (h *Host) AdvanceClock(dt time.Duration) {
 	h.now += dt
 	for i := 0; i < len(h.anims); i++ {
 		a := h.anims[i]
-		if a == nil || a.cancelled {
+		if a == nil || a.cancelled || a.infinite {
 			continue
 		}
 		if a.dueAt <= h.now {
 			a.cancelled = true
+			if a.applyFinal != nil {
+				a.applyFinal()
+			}
 			if a.onDone != nil {
 				a.onDone()
 			}

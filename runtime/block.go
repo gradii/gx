@@ -116,7 +116,7 @@ func (b *BlockHead) init(tview *TView, tree *Tree, parent *BlockHead, slot *Slot
 				}
 			}
 		}
-		willHoldVisuals := !leaveSpec.IsZero() && tree.forceImmediate == 0
+		willHoldVisuals := (!leaveSpec.IsZero() || b.slot.hasPendingLeave()) && tree.forceImmediate == 0
 		if willHoldVisuals {
 			tree.inLeaveHold++
 		}

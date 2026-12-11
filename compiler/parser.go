@@ -864,8 +864,19 @@ func (p *parser) parseAttr() (AttrDecl, error) {
 	}
 
 	switch {
+	case rawName == "@transition":
+		if !isBrace {
+			return AttrDecl{}, fmt.Errorf("%s:%d: @transition without preset requires a Go expression @transition={...}", p.filename, pos.Line)
+		}
+		return AttrDecl{Kind: AttrTransition, Name: "", Value: val, Pos: pos}, nil
 	case strings.HasPrefix(rawName, "@transition:"):
 		return AttrDecl{Kind: AttrTransition, Name: strings.TrimPrefix(rawName, "@transition:"), Value: val, Pos: pos}, nil
+	case strings.HasPrefix(rawName, "@tween:"):
+		propName := strings.TrimPrefix(rawName, "@tween:")
+		if propName == "" {
+			return AttrDecl{}, fmt.Errorf("%s:%d: @tween: requires a target property name (e.g. @tween:value=\"200ms spring\")", p.filename, pos.Line)
+		}
+		return AttrDecl{Kind: AttrTween, Name: propName, Value: val, Pos: pos}, nil
 	case strings.HasPrefix(rawName, "@"):
 		return AttrDecl{Kind: AttrEvent, Name: rawName[1:], Value: val, Pos: pos}, nil
 	case strings.HasPrefix(rawName, "model:"):

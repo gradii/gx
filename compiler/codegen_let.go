@@ -713,6 +713,8 @@ func isGoExprAttr(a AttrDecl) bool {
 	switch a.Kind {
 	case AttrExpr, AttrModel, AttrClassCond, AttrEvent, AttrRef, AttrRawProp:
 		return true
+	case AttrTransition:
+		return a.Name == ""
 	default:
 		return false
 	}
@@ -726,7 +728,7 @@ func isNativeWatchOnlyAttr(a AttrDecl, isContainer bool) bool {
 		return false
 	}
 	switch a.Name {
-	case "expand", "flex", "clip", "minWidth", "minHeight", "class", "testID":
+	case "expand", "flex", "clip", "class", "testID":
 		return false
 	case "hidden":
 		return !isContainer

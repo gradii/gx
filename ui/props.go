@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"time"
+
+	"github.com/gradii/gx/anim"
 	"github.com/gradii/gx/richtext"
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
@@ -218,4 +221,96 @@ func (e Elem) OnTreeCollapse(fn func(schema.TreeCollapseEvent)) Elem {
 }
 func (e Elem) OnTreeButton(fn func(schema.TreeButtonEvent)) Elem {
 	return On(e, schema.EvTreeButton, fn)
+}
+
+// --- Native C++ PropertyTweener Live Property Modifiers (0 Go Interpolation) ---
+
+func applyOptTrans(tw anim.Tween, trans []anim.TransType) anim.Tween {
+	if len(trans) > 0 {
+		return tw.Trans(trans[0])
+	}
+	return tw
+}
+
+// TweenValue binds PropValue so initial mount applies statically and subsequent
+// reactive changes interpolate via Godot C++ PropertyTweener over dur.
+func (e Elem) TweenValue[V runtime.FloatVal](v V, dur time.Duration, trans ...anim.TransType) Elem {
+	in := runtime.ToInFloat(v)
+	if !in.IsSet() {
+		return e
+	}
+	if lit, ok := in.Static(); ok {
+		return Set(e, schema.PropValue, lit)
+	}
+	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
+		initApplied := false
+		runtime.BindProp(m, id, runtime.PropDesc[float64]{
+			ID:    schema.PropValue.ID,
+			Name:  schema.PropValue.Name,
+			Equal: schema.PropValue.Equal,
+			Apply: func(h runtime.Host, id runtime.NodeID, next float64) {
+				if !initApplied {
+					initApplied = true
+					h.SetFloat(id, schema.PropValue.ID, next)
+					return
+				}
+				h.StartTween(id, applyOptTrans(anim.ValueTo(next, dur), trans), nil)
+			},
+		}, in)
+	})
+}
+
+// TweenModulate binds PropModulate so initial mount applies statically and subsequent
+// reactive changes interpolate via Godot C++ PropertyTweener over dur.
+func (e Elem) TweenModulate[V runtime.ColorVal](c V, dur time.Duration, trans ...anim.TransType) Elem {
+	in := runtime.ToInColor(c)
+	if !in.IsSet() {
+		return e
+	}
+	if lit, ok := in.Static(); ok {
+		return Set(e, schema.PropModulate, lit)
+	}
+	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
+		initApplied := false
+		runtime.BindProp(m, id, runtime.PropDesc[style.RGBA]{
+			ID:    schema.PropModulate.ID,
+			Name:  schema.PropModulate.Name,
+			Equal: schema.PropModulate.Equal,
+			Apply: func(h runtime.Host, id runtime.NodeID, next style.RGBA) {
+				if !initApplied {
+					initApplied = true
+					h.SetColor(id, schema.PropModulate.ID, next)
+					return
+				}
+				h.StartTween(id, applyOptTrans(anim.ModulateTo(next, dur), trans), nil)
+			},
+		}, in)
+	})
+}
+
+// TweenMinSize binds custom_minimum_size so initial mount applies statically and subsequent
+// reactive changes interpolate via Godot C++ PropertyTweener over dur.
+func (e Elem) TweenMinSize[V runtime.Vec2Val](sz V, dur time.Duration, trans ...anim.TransType) Elem {
+	in := runtime.ToInVec2(sz)
+	if !in.IsSet() {
+		return e
+	}
+	if lit, ok := in.Static(); ok {
+		return e.MinSize(lit.X, lit.Y)
+	}
+	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
+		initApplied := false
+		runtime.BindProp(m, id, runtime.PropDesc[style.Vec2]{
+			Name:  "custom_minimum_size",
+			Equal: runtime.EqComparable[style.Vec2],
+			Apply: func(h runtime.Host, id runtime.NodeID, next style.Vec2) {
+				if !initApplied {
+					initApplied = true
+					h.SetLayout(id, style.LayoutSpec{Mask: style.LayoutHasMinSize, MinSize: next})
+					return
+				}
+				h.StartTween(id, applyOptTrans(anim.MinSizeTo(next.X, next.Y, dur), trans), nil)
+			},
+		}, in)
+	})
 }

@@ -79,4 +79,5 @@ func MountWithOptions(srt *signals.Runtime, view runtime.View, opts HostOptions,
 func (a *App) Flush()                        { a.Root.Flush() }
 func (a *App) PressEscape() bool             { ok := a.Overlays.HandleEscape(); a.Flush(); return ok }
 func (a *App) AdvanceClock(dt time.Duration) { a.Host.AdvanceClock(dt); a.Flush() }
+func (a *App) Animating() bool               { return a.Host.Animating() }
 func (a *App) Destroy()                      { a.Root.Destroy() }

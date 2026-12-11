@@ -54,6 +54,12 @@ func (h *zeroAllocBenchHost) StartTransition(_ runtime.NodeID, _ anim.Direction,
 	}
 	return nil
 }
+func (h *zeroAllocBenchHost) StartTween(_ runtime.NodeID, _ anim.Tween, done func()) func() {
+	if done != nil {
+		done()
+	}
+	return nil
+}
 
 // Step 6 Hard Metric 1: DumpTree(<TButton>) strictly has 1 [Comp:TButton] block
 // (0 ClassCond / Tooltip / Hidden sub-blocks), even with dynamic Variant AND reactive external Mods.CondClasses.

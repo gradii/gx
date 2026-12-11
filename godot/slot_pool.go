@@ -4,6 +4,7 @@ import (
 	"github.com/gradii/gx/runtime"
 	"graphics.gd/classdb/Control"
 	"graphics.gd/classdb/Node"
+	"graphics.gd/classdb/Tween"
 )
 
 const (
@@ -21,6 +22,12 @@ func unpackNodeID(id runtime.NodeID) (idx uint32, gen uint16) {
 	return v & slotIndexMask, uint16((v >> slotIndexBits) & slotGenMask)
 }
 
+type slotTweenEntry struct {
+	seq     uint64
+	channel string
+	cancel  func()
+}
+
 // nodeSlot stores a live or pooled Godot scene node entry inside Host's dense
 // generational table so zero Go pointers ever cross into Godot C++ metadata.
 type nodeSlot struct {
@@ -36,6 +43,8 @@ type nodeSlot struct {
 	custom      CustomWidgetInstance
 	testID      string
 	cancelTween func()
+	propTweens  []slotTweenEntry
+	extTweens   []Tween.Instance
 }
 
 // slotPool manages O(1) generational runtime.NodeID allocation, validation, and free-list reuse.

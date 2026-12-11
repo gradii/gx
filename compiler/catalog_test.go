@@ -120,7 +120,7 @@ component (u *RadarHUD) RadarHUD(
 		"runtime.SetStatic(m, _b.n0, radar.PropAntialias, true)",
 		"runtime.BindModel(m, _b.n0, radar.ModelZoom, u.Zoom)",
 		"runtime.On(m, _b.n0, radar.EvPing, func(_ev radar.PingEvent)",
-		"radar.WarpTransition(200 * 1_000_000)",
+		"radar.WarpTransition(200*1_000_000)",
 		"m.SubSlotBegin(radar.SubSlotLegend)",
 		"!radar.EqualBlips(_v1, _b.prev1)",
 		"radar.PropBlipSet.Apply(_host, _b.n0, _v1)",

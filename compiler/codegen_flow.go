@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
+
+	"github.com/gradii/gx/anim"
 )
 
 func (sb *subBlockBuilder) emitIf(n *IfNode) error {
@@ -458,25 +461,101 @@ func substituteTypeParams(typeExpr string, paramNames []string, callTypeArgs str
 	return out.String()
 }
 
+func formatDurationGoExpr(d time.Duration) string {
+	if d > 0 && d%time.Millisecond == 0 {
+		return fmt.Sprintf("%d * 1_000_000", d.Milliseconds())
+	}
+	return fmt.Sprintf("%d", d.Nanoseconds())
+}
+
+func animTransConstExpr(tr anim.TransType) string {
+	switch tr {
+	case anim.TransLinear:
+		return "anim.TransLinear"
+	case anim.TransSine:
+		return "anim.TransSine"
+	case anim.TransQuint:
+		return "anim.TransQuint"
+	case anim.TransQuart:
+		return "anim.TransQuart"
+	case anim.TransQuad:
+		return "anim.TransQuad"
+	case anim.TransExpo:
+		return "anim.TransExpo"
+	case anim.TransElastic:
+		return "anim.TransElastic"
+	case anim.TransCubic:
+		return "anim.TransCubic"
+	case anim.TransCirc:
+		return "anim.TransCirc"
+	case anim.TransBounce:
+		return "anim.TransBounce"
+	case anim.TransBack:
+		return "anim.TransBack"
+	case anim.TransSpring:
+		return "anim.TransSpring"
+	default:
+		return "anim.TransCubic"
+	}
+}
+
+func animEaseConstExpr(ea anim.EaseType) string {
+	switch ea {
+	case anim.EaseIn:
+		return "anim.EaseIn"
+	case anim.EaseOut:
+		return "anim.EaseOut"
+	case anim.EaseInOut:
+		return "anim.EaseInOut"
+	case anim.EaseOutIn:
+		return "anim.EaseOutIn"
+	default:
+		return "anim.EaseOut"
+	}
+}
+
+func parseTimingModifiers(raw, directive string, file string, line int) (durExpr string, suffixMods string, err error) {
+	dur, tr, ea, hasTr, hasEa, parseErr := anim.ParseSpec(raw)
+	if parseErr != nil {
+		return "", "", fmt.Errorf("%s:%d: invalid %s spec %q: %w", file, line, directive, raw, parseErr)
+	}
+	durExpr = formatDurationGoExpr(dur)
+	if hasTr {
+		suffixMods += ".Trans(" + animTransConstExpr(tr) + ")"
+	}
+	if hasEa {
+		suffixMods += ".Ease(" + animEaseConstExpr(ea) + ")"
+	}
+	return durExpr, suffixMods, nil
+}
+
+func (sb *subBlockBuilder) compileTransitionAttr(a AttrDecl) (string, error) {
+	if a.Name == "" {
+		sb.gc.needsAnim = true
+		return sb.rewriteMountExpr(a.Value), nil
+	}
+	return sb.gc.compileTransitionAttr(a)
+}
+
 func (gc *genCtx) compileTransitionAttr(a AttrDecl) (string, error) {
-	durExpr := a.Value
-	if strings.HasSuffix(durExpr, "ms") {
-		n, err := strconv.Atoi(strings.TrimSuffix(durExpr, "ms"))
-		if err != nil {
-			return "", fmt.Errorf("%s:%d: invalid @transition:%s duration %q: %w", gc.file.Filename, a.Pos.Line, a.Name, a.Value, err)
-		}
-		durExpr = fmt.Sprintf("%d * 1_000_000", n)
+	if a.Name == "" {
+		gc.needsAnim = true
+		return a.Value, nil
 	}
 	preset, ok := gc.cat.LookupTransition(a.Name)
 	if !ok {
 		return "", fmt.Errorf("%s:%d: unknown @transition:%s", gc.file.Filename, a.Pos.Line, a.Name)
+	}
+	durExpr, mods, err := parseTimingModifiers(a.Value, "@transition:"+a.Name, gc.file.Filename, a.Pos.Line)
+	if err != nil {
+		return "", err
 	}
 	if preset.NeedsPkg != "" {
 		gc.recordPkgImport(preset.NeedsPkg)
 	} else {
 		gc.needsAnim = true
 	}
-	return fmt.Sprintf(preset.EmitFmt, durExpr), nil
+	return fmt.Sprintf(preset.EmitFmt, durExpr) + mods, nil
 }
 
 func formatStaticLiteral(a AttrDecl, goType string) string {

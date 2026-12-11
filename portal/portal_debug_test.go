@@ -16,35 +16,41 @@ type noopHost struct {
 	next runtime.NodeID
 }
 
-func (h *noopHost) CreateNode(_ runtime.WidgetDesc) runtime.NodeID                       { h.next++; return h.next }
-func (h *noopHost) AddChild(_, _ runtime.NodeID, _ runtime.SubSlotID, _ int)             {}
-func (h *noopHost) MoveChild(_, _ runtime.NodeID, _ runtime.SubSlotID, _ int)            {}
-func (h *noopHost) Reparent(_, _ runtime.NodeID, _ runtime.SubSlotID, _ int)             {}
-func (h *noopHost) RemoveAndFree(_, _ runtime.NodeID, _ runtime.SubSlotID)               {}
-func (h *noopHost) SetVisible(_ runtime.NodeID, _ bool)                                  {}
-func (h *noopHost) SetBool(_ runtime.NodeID, _ runtime.PropID, _ bool)                   {}
-func (h *noopHost) SetInt(_ runtime.NodeID, _ runtime.PropID, _ int)                     {}
-func (h *noopHost) SetFloat(_ runtime.NodeID, _ runtime.PropID, _ float64)               {}
-func (h *noopHost) SetString(_ runtime.NodeID, _ runtime.PropID, _ string)               {}
-func (h *noopHost) SetColor(_ runtime.NodeID, _ runtime.PropID, _ style.RGBA)            {}
-func (h *noopHost) SetVec2(_ runtime.NodeID, _ runtime.PropID, _ style.Vec2)             {}
-func (h *noopHost) SetInsets(_ runtime.NodeID, _ runtime.PropID, _ style.Insets)         {}
-func (h *noopHost) SetLayout(_ runtime.NodeID, _ style.LayoutSpec)                       {}
+func (h *noopHost) CreateNode(_ runtime.WidgetDesc) runtime.NodeID                         { h.next++; return h.next }
+func (h *noopHost) AddChild(_, _ runtime.NodeID, _ runtime.SubSlotID, _ int)               {}
+func (h *noopHost) MoveChild(_, _ runtime.NodeID, _ runtime.SubSlotID, _ int)              {}
+func (h *noopHost) Reparent(_, _ runtime.NodeID, _ runtime.SubSlotID, _ int)               {}
+func (h *noopHost) RemoveAndFree(_, _ runtime.NodeID, _ runtime.SubSlotID)                 {}
+func (h *noopHost) SetVisible(_ runtime.NodeID, _ bool)                                    {}
+func (h *noopHost) SetBool(_ runtime.NodeID, _ runtime.PropID, _ bool)                     {}
+func (h *noopHost) SetInt(_ runtime.NodeID, _ runtime.PropID, _ int)                       {}
+func (h *noopHost) SetFloat(_ runtime.NodeID, _ runtime.PropID, _ float64)                 {}
+func (h *noopHost) SetString(_ runtime.NodeID, _ runtime.PropID, _ string)                 {}
+func (h *noopHost) SetColor(_ runtime.NodeID, _ runtime.PropID, _ style.RGBA)              {}
+func (h *noopHost) SetVec2(_ runtime.NodeID, _ runtime.PropID, _ style.Vec2)               {}
+func (h *noopHost) SetInsets(_ runtime.NodeID, _ runtime.PropID, _ style.Insets)           {}
+func (h *noopHost) SetLayout(_ runtime.NodeID, _ style.LayoutSpec)                         {}
 func (h *noopHost) SetClasses(_ runtime.NodeID, _ runtime.BaseThemeKind, _ []*style.Class) {}
-func (h *noopHost) SetTestID(_ runtime.NodeID, _ string)                                 {}
-func (h *noopHost) SetCustomProp(_ runtime.NodeID, _ runtime.PropID, _ any)              {}
-func (h *noopHost) BindEvent(_ runtime.NodeID, _ runtime.EventID, _ any)                 {}
-func (h *noopHost) Focus(_ runtime.NodeID)                                               {}
-func (h *noopHost) ReleaseFocus(_ runtime.NodeID)                                        {}
-func (h *noopHost) HasFocus(_ runtime.NodeID) bool                                       { return false }
-func (h *noopHost) ScrollTo(_ runtime.NodeID, _, _ int)                                  {}
-func (h *noopHost) ScrollOffset(_ runtime.NodeID) (int, int)                             { return 0, 0 }
-func (h *noopHost) GlobalRect(_ runtime.NodeID) style.Rect                               { return style.Rect{} }
-func (h *noopHost) CombinedMinSize(_ runtime.NodeID) style.Vec2                          { return style.Vec2{} }
-func (h *noopHost) ViewportRect() style.Rect                                             { return style.Rect{} }
-func (h *noopHost) SetGlobalPosition(_ runtime.NodeID, _ style.Vec2)                     {}
-func (h *noopHost) HasIMEComposition(_ runtime.NodeID) bool                              { return false }
+func (h *noopHost) SetTestID(_ runtime.NodeID, _ string)                                   {}
+func (h *noopHost) SetCustomProp(_ runtime.NodeID, _ runtime.PropID, _ any)                {}
+func (h *noopHost) BindEvent(_ runtime.NodeID, _ runtime.EventID, _ any)                   {}
+func (h *noopHost) Focus(_ runtime.NodeID)                                                 {}
+func (h *noopHost) ReleaseFocus(_ runtime.NodeID)                                          {}
+func (h *noopHost) HasFocus(_ runtime.NodeID) bool                                         { return false }
+func (h *noopHost) ScrollTo(_ runtime.NodeID, _, _ int)                                    {}
+func (h *noopHost) ScrollOffset(_ runtime.NodeID) (int, int)                               { return 0, 0 }
+func (h *noopHost) GlobalRect(_ runtime.NodeID) style.Rect                                 { return style.Rect{} }
+func (h *noopHost) CombinedMinSize(_ runtime.NodeID) style.Vec2                            { return style.Vec2{} }
+func (h *noopHost) ViewportRect() style.Rect                                               { return style.Rect{} }
+func (h *noopHost) SetGlobalPosition(_ runtime.NodeID, _ style.Vec2)                       {}
+func (h *noopHost) HasIMEComposition(_ runtime.NodeID) bool                                { return false }
 func (h *noopHost) StartTransition(_ runtime.NodeID, _ anim.Direction, _ anim.TransitionSpec, onDone func()) func() {
+	if onDone != nil {
+		onDone()
+	}
+	return func() {}
+}
+func (h *noopHost) StartTween(_ runtime.NodeID, _ anim.Tween, onDone func()) func() {
 	if onDone != nil {
 		onDone()
 	}
@@ -53,12 +59,12 @@ func (h *noopHost) StartTransition(_ runtime.NodeID, _ anim.Direction, _ anim.Tr
 
 type fakeUnknownPortal struct{}
 
-func (fakeUnknownPortal) Detach()                                          {}
-func (fakeUnknownPortal) IsAttached() bool                                 { return false }
-func (fakeUnknownPortal) AttachedOutlet() Outlet                           { return nil }
-func (fakeUnknownPortal) setAttachedHost(_ Outlet)                         {}
-func (fakeUnknownPortal) prepareAttach(_ Outlet, _ *runtime.PortalAnchor)  {}
-func (fakeUnknownPortal) isNil() bool                                      { return false }
+func (fakeUnknownPortal) Detach()                                         {}
+func (fakeUnknownPortal) IsAttached() bool                                { return false }
+func (fakeUnknownPortal) AttachedOutlet() Outlet                          { return nil }
+func (fakeUnknownPortal) setAttachedHost(_ Outlet)                        {}
+func (fakeUnknownPortal) prepareAttach(_ Outlet, _ *runtime.PortalAnchor) {}
+func (fakeUnknownPortal) isNil() bool                                     { return false }
 func (fakeUnknownPortal) attachToAnchor(_ Outlet, _ *runtime.PortalAnchor, _ []runtime.Binding, _ func()) (AttachedRef, func(), bool) {
 	return nil, nil, false
 }

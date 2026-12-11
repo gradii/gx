@@ -102,6 +102,7 @@ func (m *Assembler) OnDestroy(fn func()) {
 func (m *Assembler) EnterAOT(head *BlockHead, tview *TView, extMods Mods, initFn func(*Ctx)) {
 	m.ensureScratchSlices()
 	compSlot := m.curSlot.newChildSlot()
+	compSlot.setDefaultLeave(extMods.Transition.Leave)
 	head.init(tview, m.tree, m.curBlock, compSlot, extMods.Transition.Leave)
 	m.applyComponentHidden(head, extMods.Hidden)
 
@@ -211,6 +212,7 @@ func (m *Assembler) MountDynamic(tview *TView, externalMods Mods, initFn func(*C
 	m.ensureScratchSlices()
 	dyn := &DynamicBlock{}
 	compSlot := m.curSlot.newChildSlot()
+	compSlot.setDefaultLeave(externalMods.Transition.Leave)
 	dyn.BlockHead.init(tview, m.tree, m.curBlock, compSlot, externalMods.Transition.Leave)
 	m.applyComponentHidden(&dyn.BlockHead, externalMods.Hidden)
 

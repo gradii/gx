@@ -1,6 +1,7 @@
 package tkit
 
 import (
+	"github.com/gradii/gx/anim"
 	"github.com/gradii/gx/headless"
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/style"
@@ -187,6 +188,16 @@ func (e effectiveTriggerHandle) SetGlobalPosition(pos style.Vec2) {
 	if h, ok := e.active(); ok {
 		h.SetGlobalPosition(pos)
 	}
+}
+
+func (e effectiveTriggerHandle) Tween(tw anim.Tween, onDone ...func()) func() {
+	if h, ok := e.active(); ok {
+		return h.Tween(tw, onDone...)
+	}
+	if len(onDone) > 0 && onDone[0] != nil {
+		onDone[0]()
+	}
+	return func() {}
 }
 
 func bindEffectiveTriggerRef(dst, primary, fallback *runtime.Ref[runtime.ControlHandle]) *runtime.Ref[runtime.ControlHandle] {

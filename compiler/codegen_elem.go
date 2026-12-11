@@ -119,12 +119,55 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 		layAccum          = newLayoutAccum()
 		testIDLit         string
 		transExprs        []string
+		tweenSpecs        map[string]compiledTweenAttr
+		reactiveProps     map[string]AttrDecl
+		modelProps        map[string]bool
 		containerHiddenIn string
 		leafStaticHidden  string
 		leafDynHiddenAttr *AttrDecl
 		needsField        bool
 		needsLocal        = len(wSpec.DefaultProps) > 0
 	)
+
+	// Pre-scan @tween:<prop> directives and validate compatibility with target properties.
+	for i := range el.Attrs {
+		a := &el.Attrs[i]
+		switch a.Kind {
+		case AttrModel:
+			if modelProps == nil {
+				modelProps = make(map[string]bool, 2)
+			}
+			modelProps[strings.ToLower(a.Name)] = true
+		case AttrExpr:
+			if reactiveProps == nil {
+				reactiveProps = make(map[string]AttrDecl, 4)
+			}
+			reactiveProps[a.Name] = *a
+		case AttrTween:
+			if tweenSpecs == nil {
+				tweenSpecs = make(map[string]compiledTweenAttr, 2)
+			}
+			if _, dup := tweenSpecs[a.Name]; dup {
+				return fmt.Errorf("%s:%d: duplicate @tween:%s on <%s>", sb.gc.file.Filename, a.Pos.Line, a.Name, el.Tag)
+			}
+			ct, err := sb.gc.compileTweenAttr(*a, el.Tag)
+			if err != nil {
+				return err
+			}
+			tweenSpecs[a.Name] = ct
+			needsField = true
+		}
+	}
+	for propName, ct := range tweenSpecs {
+		if modelProps[strings.ToLower(propName)] {
+			return fmt.Errorf("%s:%d: cannot combine two-way model:%s with @tween:%s on <%s>",
+				sb.gc.file.Filename, ct.line, propName, propName, el.Tag)
+		}
+		if _, hasExpr := reactiveProps[propName]; !hasExpr {
+			return fmt.Errorf("%s:%d: @tween:%s requires a reactive %s={...} binding on <%s>",
+				sb.gc.file.Filename, ct.line, propName, propName, el.Tag)
+		}
+	}
 
 	// Pass 1: classify classes, folded layout, visibility, and whether NodeID is needed
 	// in WatchBlock (struct field), only during Mount (stack local), or discarded.
@@ -133,8 +176,10 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 		switch a.Kind {
 		case AttrRef, AttrModel, AttrEvent:
 			needsLocal = true
+		case AttrTween:
+			// validated in pre-scan
 		case AttrTransition:
-			te, err := sb.gc.compileTransitionAttr(*a)
+			te, err := sb.compileTransitionAttr(*a)
 			if err != nil {
 				return err
 			}
@@ -152,6 +197,11 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 			return fmt.Errorf("%s:%d: raw:%s is only valid on Go component struct fields, not native widget <%s>",
 				sb.gc.file.Filename, a.Pos.Line, a.Name, el.Tag)
 		default:
+			if a.Kind == AttrExpr && (a.Name == "minWidth" || a.Name == "minHeight") {
+				sb.gc.needsStyle = true
+				needsField = true
+				continue
+			}
 			if layAccum.addAttr(*a, sb.mountLets, sb.loops) {
 				continue
 			}
@@ -309,9 +359,9 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 	}
 	for _, te := range transExprs {
 		if isSingleRoot {
-			fmt.Fprintf(&sb.buf, "\tif %s.Mods.Transition.Enter.IsZero() {\n\t\tm.StartEnterTransition(%s, (%s).Enter)\n\t}\n", recv, nRef, te)
+			fmt.Fprintf(&sb.buf, "\tif %s.Mods.Transition.IsZero() {\n\t\tm.BindTransition(%s, %s)\n\t}\n", recv, nRef, te)
 		} else {
-			fmt.Fprintf(&sb.buf, "\tm.StartEnterTransition(%s, (%s).Enter)\n", nRef, te)
+			fmt.Fprintf(&sb.buf, "\tm.BindTransition(%s, %s)\n", nRef, te)
 		}
 	}
 	if leafStaticHidden != "" {
@@ -367,24 +417,50 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 					rt, nRef, evSpec.SchemaExpr, evSpec.PayloadType, pLine, sb.gc.file.Filename, a.Pos.Line, body)
 			}
 
-		case AttrTransition, AttrClassCond, AttrRawProp:
+		case AttrTransition, AttrTween, AttrClassCond, AttrRawProp:
 			// handled in Pass 1/2
 
 		default:
 			switch a.Name {
-			case "class", "testID", "hidden", "expand", "flex", "clip", "minWidth", "minHeight":
+			case "class", "testID", "hidden", "expand", "flex", "clip":
 				// handled in Pass 1/2
+			case "minWidth", "minHeight":
+				if a.Kind == AttrExpr {
+					initFmt := "_host.SetLayout(%s, style.LayoutSpec{Mask: style.LayoutHasMinWidth, MinSize: style.Vec2{X: %s}})"
+					if a.Name == "minHeight" {
+						initFmt = "_host.SetLayout(%s, style.LayoutSpec{Mask: style.LayoutHasMinHeight, MinSize: style.Vec2{Y: %s}})"
+					}
+					var twFmt string
+					if ct, isTweened := tweenSpecs[a.Name]; isTweened {
+						twFmt = ct.tweenExprFmt
+					}
+					prevIdx := len(sb.bindings)
+					sb.bindings = append(sb.bindings, flatWatchBinding{
+						nodeField:    nRef,
+						prevField:    fmt.Sprintf("%s.prev%d", sb.blockVar, prevIdx),
+						goType:       "float32",
+						expr:         "float32(" + sb.rewriteWatchExpr(a.Value) + ")",
+						line:         a.Pos.Line,
+						initApplyFmt: initFmt,
+						tweenExprFmt: twFmt,
+					})
+				}
 			default:
 				pSpec, _ := sb.gc.cat.LookupWidgetProp(a.Name)
 				if a.Kind == AttrExpr {
 					prevIdx := len(sb.bindings)
+					var twFmt string
+					if ct, isTweened := tweenSpecs[a.Name]; isTweened {
+						twFmt = ct.tweenExprFmt
+					}
 					sb.bindings = append(sb.bindings, flatWatchBinding{
-						nodeField: nRef,
-						prevField: fmt.Sprintf("%s.prev%d", sb.blockVar, prevIdx),
-						goType:    pSpec.GoType,
-						expr:      sb.rewriteWatchExpr(a.Value),
-						line:      a.Pos.Line,
-						spec:      pSpec,
+						nodeField:    nRef,
+						prevField:    fmt.Sprintf("%s.prev%d", sb.blockVar, prevIdx),
+						goType:       pSpec.GoType,
+						expr:         sb.rewriteWatchExpr(a.Value),
+						line:         a.Pos.Line,
+						spec:         pSpec,
+						tweenExprFmt: twFmt,
 					})
 				} else {
 					lit := formatStaticLiteral(a, pSpec.GoType)
@@ -499,11 +575,15 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 			recordMod(a.Name, a.Pos.Line)
 			layAccum.addAttr(a, sb.mountLets, sb.loops)
 		case a.Kind == AttrTransition:
-			te, err := sb.gc.compileTransitionAttr(a)
+			te, err := sb.compileTransitionAttr(a)
 			if err != nil {
 				return err
 			}
 			modsFields = append(modsFields, "Transition: "+te)
+
+		case a.Kind == AttrTween:
+			return fmt.Errorf("%s:%d: @tween:%s is only valid on native host widgets, not component <%s>",
+				sb.gc.file.Filename, a.Pos.Line, a.Name, el.Tag)
 
 		case a.Kind == AttrRawProp:
 			expr := sb.rewriteMountExpr(strings.TrimSpace(a.Value))

@@ -138,8 +138,8 @@ func (m *Assembler) applyRootMods(
 	if ext.TestID != "" {
 		host.SetTestID(id, ext.TestID)
 	}
-	if !ext.Transition.Enter.IsZero() {
-		host.StartTransition(id, anim.Enter, ext.Transition.Enter, func() {})
+	if !ext.Transition.IsZero() {
+		m.BindTransition(id, ext.Transition)
 	}
 	if !deferClassSync {
 		if !hasReactiveConds(ext.CondClasses) {
@@ -186,5 +186,22 @@ func (m *Assembler) SetDefaultTestID(id NodeID, testID string, ext Mods) {
 func (m *Assembler) StartEnterTransition(id NodeID, enter anim.TransitionSpec) {
 	if !enter.IsZero() {
 		m.tree.host.StartTransition(id, anim.Enter, enter, func() {})
+	}
+}
+
+// BindTransition starts trans.Enter on id and binds trans.Leave onto id's virtual leaf Slot
+// so structural branch/row unmounts play two-phase LeaveHold without double-evaluating trans.
+func (m *Assembler) BindTransition(id NodeID, trans anim.Transition) {
+	if !trans.Enter.IsZero() {
+		m.tree.host.StartTransition(id, anim.Enter, trans.Enter, func() {})
+	}
+	if !trans.Leave.IsZero() {
+		var leaf *Slot
+		if n := len(m.elemStack); n > m.elemBase && m.elemStack[n-1].id == id && m.elemStack[n-1].slot != nil {
+			leaf = m.elemStack[n-1].slot.parent
+		} else if m.curSlot != nil {
+			leaf = m.curSlot.findMountedLeafSlot(id)
+		}
+		leaf.setDefaultLeave(trans.Leave)
 	}
 }

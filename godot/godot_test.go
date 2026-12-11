@@ -32,12 +32,15 @@ import (
 	"graphics.gd/classdb/LineEdit"
 	"graphics.gd/classdb/Node"
 	"graphics.gd/classdb/PanelContainer"
+	"graphics.gd/classdb/ProgressBar"
+	"graphics.gd/classdb/PropertyTweener"
 	"graphics.gd/classdb/RichTextLabel"
 	"graphics.gd/classdb/SceneTree"
 	"graphics.gd/classdb/StyleBoxFlat"
 	"graphics.gd/classdb/TextEdit"
 	"graphics.gd/classdb/Texture2D"
 	"graphics.gd/classdb/Theme"
+	"graphics.gd/classdb/Tween"
 	_ "graphics.gd/startup"
 	"graphics.gd/variant/Callable"
 	"graphics.gd/variant/Color"
@@ -1805,6 +1808,133 @@ func TestGodotImperativeOpenOverlayDeepChildCloseResultLIFOEscapeAndFocusRestore
 		}
 		if !trigHandle.HasFocus() {
 			t.Fatalf("expected Godot focus restored back to trigger Button (trigID=%d focusedID=%d)", trigHandle.NodeID(), app.Host().FocusedID())
+		}
+	})
+}
+
+func TestGodotPhase2NativeCppTweenZeroGoFlushesPreemptionAndCreateTweenEscapeHatch(t *testing.T) {
+	var (
+		tree       SceneTree.Instance
+		stage      Control.Instance
+		stepFrames func(int)
+		app        *godot.App
+		pctSig     *signals.Signal[float64]
+		showSpin   *signals.Signal[bool]
+		barRef     runtime.Ref[runtime.ControlHandle]
+		cardRef    runtime.Ref[runtime.ControlHandle]
+		spinRef    runtime.Ref[runtime.ControlHandle]
+		barCtrl    ProgressBar.Instance
+		cardCtrl   Control.Instance
+		rawTween   Tween.Instance
+		seqDone    atomic.Bool
+	)
+
+	runOnMain(t, func(tb testing.TB) {
+		tree = requireSceneTree(tb)
+		stage = Control.New()
+		stage.SetAnchorsAndOffsetsPreset(Control.PresetFullRect)
+		stage.SetSize(Vector2.XY{X: 1280, Y: 720})
+		tree.Root().AsNode().AddChild(stage.AsNode())
+		stepFrames = newFrameStepper(t, tree)
+
+		srt := godot.NewRuntime()
+		pctSig = srt.NewSignal(20.0)
+		showSpin = srt.NewSignal(true)
+
+		app = godot.MountApp(stage, ui.VBox(
+			ui.ProgressBar().Range(0, 100, 0.1).Ref(&barRef).TweenValue(pctSig, 30*time.Millisecond, anim.TransSpring),
+			ui.Panel(ui.Label("Animated")).Ref(&cardRef).MinSize(100, 40),
+			ui.When(showSpin,
+				ui.Control().Ref(&spinRef).MinSize(32, 32),
+			),
+		), godot.MountOptions{Runtime: srt})
+
+		barNode, _ := app.Host().NodeOf(barRef.Must().NodeID())
+		barCtrl, _ = Object.As[ProgressBar.Instance](barNode)
+		cardCtrl, _ = godot.ControlOf(app.Host(), cardRef.Must())
+
+		// Initial TweenValue mount writes 20.0 statically with 0 post-mount flushes.
+		if got := float64(barCtrl.AsRange().Value()); math.Abs(got-20.0) > 1e-3 {
+			tb.Fatalf("expected initial static ProgressBar value 20.0, got %v", got)
+		}
+
+		// Trigger reactive @tween/TweenValue update (20 -> 50 preempted immediately by -> 85)
+		// plus ControlHandle.Tween choreography and native godot.CreateTween escape hatch!
+		pctSig.Set(50.0)
+		app.Flush()
+		pctSig.Set(85.0)
+		app.Flush()
+
+		cardRef.Must().Tween(anim.Chain(
+			anim.Parallel(
+				anim.OpacityTo(0.4, 15*time.Millisecond),
+				anim.ScaleTo(1.25, 1.25, 20*time.Millisecond).Trans(anim.TransBack),
+			),
+			anim.Interval(10*time.Millisecond),
+			anim.OpacityTo(1.0, 15*time.Millisecond),
+		), func() {
+			seqDone.Store(true)
+		})
+
+		var ok bool
+		rawTween, ok = godot.CreateTween(app.Host(), spinRef.Must())
+		if !ok || rawTween == Tween.Nil {
+			tb.Fatal("expected godot.CreateTween escape hatch to return live C++ Tween.Instance")
+		}
+		rawTween.SetLoops()
+		spinCtrl, _ := godot.ControlOf(app.Host(), spinRef.Must())
+		PropertyTweener.Make(rawTween, spinCtrl.AsObject(), "rotation_degrees", Float.X(360), Float.X(2.0))
+	})
+
+	var flushesBefore uint64
+	runOnMain(t, func(_ testing.TB) {
+		flushesBefore = app.FlushCount()
+	})
+
+	// Step real Godot 4.8 C++ SceneTree frames until the ~50ms C++ Tweens finish (up to 40 frames).
+	for attempt := 0; attempt < 8; attempt++ {
+		stepFrames(5)
+		var done bool
+		runOnMain(t, func(_ testing.TB) {
+			done = seqDone.Load() && math.Abs(float64(barCtrl.AsRange().Value())-85.0) < 0.5
+		})
+		if done {
+			break
+		}
+	}
+
+	runOnMain(t, func(t testing.TB) {
+		defer func() {
+			app.Destroy()
+			tree.Root().AsNode().RemoveChild(stage.AsNode())
+			stage.AsNode().QueueFree()
+		}()
+
+		if !seqDone.Load() {
+			t.Fatal("expected C++ Tween sequence OnFinished callback to fire")
+		}
+		if got := float64(barCtrl.AsRange().Value()); math.Abs(got-85.0) > 0.5 {
+			t.Fatalf("expected C++ PropertyTweener to drive ProgressBar value to 85.0, got %v", got)
+		}
+		if gotA := float64(cardCtrl.AsCanvasItem().Modulate().A); math.Abs(gotA-1.0) > 1e-2 {
+			t.Fatalf("expected card final alpha 1.0, got %v", gotA)
+		}
+		if sc := cardCtrl.Scale(); math.Abs(float64(sc.X)-1.25) > 1e-2 || math.Abs(float64(sc.Y)-1.25) > 1e-2 {
+			t.Fatalf("expected card final scale (1.25, 1.25), got (%v, %v)", sc.X, sc.Y)
+		}
+		// Zero Go per-frame interpolation: App.FlushCount() MUST NOT have incremented during C++ Tween ticks!
+		if got := app.FlushCount(); got != flushesBefore {
+			t.Fatalf("expected strictly 0 Go App.Flush() calls during C++ Tween ticks (before=%d after=%d)", flushesBefore, got)
+		}
+
+		// Unmounting spinRef MUST automatically Kill() the infinite rawTween created via godot.CreateTween!
+		if !rawTween.IsValid() || !rawTween.IsRunning() {
+			t.Fatal("expected infinite rawTween still running prior to unmount")
+		}
+		showSpin.Set(false)
+		app.Flush()
+		if rawTween.IsValid() && rawTween.IsRunning() {
+			t.Fatal("expected unmounting node to automatically Kill() escape-hatch Tween.Instance")
 		}
 	})
 }

@@ -34,8 +34,8 @@ func (m *Assembler) ApplyStyleAndMods(
 	if ext.TestID != "" {
 		host.SetTestID(id, ext.TestID)
 	}
-	if !ext.Transition.Enter.IsZero() {
-		host.StartTransition(id, anim.Enter, ext.Transition.Enter, func() {})
+	if !ext.Transition.IsZero() {
+		m.BindTransition(id, ext.Transition)
 	}
 
 	hasDynamicCond := false
@@ -196,7 +196,7 @@ func (m *Assembler) ApplyExternalMods(head *BlockHead, dyn *DynamicBlock, ext Mo
 		m.applyComponentHidden(head, ext.Hidden)
 	}
 
-	if !ext.HasLayoutOrClass() && ext.TestID == "" && ext.Transition.Enter.IsZero() {
+	if !ext.HasLayoutOrClass() && ext.TestID == "" && ext.Transition.IsZero() {
 		return
 	}
 	roots := m.currentRootNodes()

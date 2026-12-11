@@ -256,4 +256,5 @@ type Host interface {
 	SetGlobalPosition(id NodeID, pos style.Vec2)
 	HasIMEComposition(id NodeID) bool
 	StartTransition(id NodeID, dir anim.Direction, spec anim.TransitionSpec, onDone func()) (cancel func())
+	StartTween(id NodeID, tw anim.Tween, onDone func()) (cancel func())
 }
