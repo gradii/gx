@@ -34,8 +34,8 @@ func CounterCard() runtime.View {
 			WithTitle("Pure-Go Reactive Card").
 			WithChildren(
 				ui.Text(func() string { return fmt.Sprintf("Count: %d", count.Get()) }),
-				ui.ProgressBar().Value(func() float64 { return float64(count.Get() % 100) }).
-					TweenValue(180*time.Millisecond, anim.TransCubic, anim.EaseOut),
+				ui.ProgressBar().
+					TweenValue(func() float64 { return float64(count.Get() % 100) }, 180*time.Millisecond, anim.TransCubic),
 				tkit.TButton{}.
 					WithLabel("Increment").
 					WithVariant(tkit.VariantPrimary).

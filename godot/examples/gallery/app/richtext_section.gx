@@ -1,0 +1,23 @@
+package app
+
+import "github.com/gradii/gx/tkit"
+
+// RichTextSection composes the typed 15-node RichText AST viewer, PolicySafeUserMarkup
+// untrusted BBCode sanitizer, and the TErrorBoundary subtree crash isolation slot.
+component (u *RichTextSection) RichTextSection(
+	in TrustedDoc: richtext.Doc,
+	out LinkClick(ev schema.MetaLinkEvent),
+	slot CrashDemo,
+) {
+	<HBox gap=12 expand="both">
+		<tkit.TCard Title="Typed Multi-Node RichText AST + SanitizePolicy" expand="both">
+			<tkit.TRichText Doc={u.TrustedDoc.Get()} @OnLinkClick={u.LinkClick} />
+			<HSeparator />
+			<Label text="Untrusted User Markup (Clamped by PolicySafeUserMarkup):" />
+			<tkit.TRichText Markup="[size=9999][b]Clamped Headline[/b][/size] — safe [color=#22c55e]green[/color] & stripped [img]res://secret.png[/img]" testID="gallery-untrusted-richtext" />
+		</tkit.TCard>
+		<tkit.TCard Title="Subtree ErrorBoundary Crash Isolation" expand="both">
+			<slot name="CrashDemo" />
+		</tkit.TCard>
+	</HBox>
+}

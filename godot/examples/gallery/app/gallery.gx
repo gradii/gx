@@ -1,104 +1,71 @@
 package app
 
 import (
-	"fmt"
+	"github.com/gradii/gx/godot/examples/gallery/components"
 	"github.com/gradii/gx/tkit"
 )
 
+// GalleryView is the top-level shell composing standalone .gx and Pure-Go components:
+// GalleryHeader, ColonyKpiStrip, ControlsSection, PortalsChoreoSection, VirtualList/Table,
+// InspectorSection (with Pure-Go ColonyTaskBoard), RichTextSection, and CommandPalette.
 component (g *GalleryView) GalleryView(
+	in CompletedTasks: int = 0,
+	in TotalTasks: int = 0,
 	slot VirtualDemo,
 	slot TableDemo,
+	slot TaskBoard,
 	slot CrashDemo,
 ) state {
 	<style>
 		.shell { padding: 16; bg: $surface.canvas; }
-		.topbar { padding: 10 16; radius: 8; bg: $surface.elevated; border: 1 $border.default; }
-		.brand { font-size: 18; bold: true; color: $text.primary; }
-		.subtitle { font-size: 13; color: $text.secondary; }
-		.hint { font-size: 12; color: $text.secondary; }
 	</style>
 
 	<Panel class="shell" expand="both" testID="gallery-root">
-		<VBox gap=12 expand="both">
+		<VBox gap=10 expand="both">
 			<tkit.TToastViewport />
-			<Panel class="topbar" expand="h">
-				<HBox gap=10 expand="h">
-					<Label class="brand" text="gx — Signal-Driven UI Component Gallery (Godot 4.8)" />
-					<Label class="subtitle" text={g.themeLabel()} expand="h" />
-					<tkit.TButton Label={g.toggleThemeButtonText()} @Click={g.toggleTheme()} testID="btn-toggle-theme" />
-					<tkit.TButton Label="Toast" @Click={g.pushSampleToast()} testID="btn-push-toast" />
-					<tkit.TButton Label="Open Settings Modal" Variant={g.primaryVariant()} @Click={g.openSettingsModal()} testID="btn-open-modal" />
-				</HBox>
-			</Panel>
+			<GalleryHeader
+				ThemeLabel={g.themeLabel()}
+				ToggleThemeText={g.toggleThemeButtonText()}
+				Backend={g.selectedBackend.Get()}
+				AutoSave={g.autoSave.Get()}
+				@OpenPalette={g.openPalette()}
+				@ToggleTheme={g.toggleTheme()}
+				@PushToast={g.pushSampleToast()}
+				@OpenSettingsModal={g.openSettingsModal()}
+			/>
+			<ColonyKpiStrip
+				ProjectName={g.projectName.Get()}
+				Volume={g.volume.Get()}
+				PodBay={g.podBay.Get()}
+				PodTicks={g.podTicks.Get()}
+				CompletedTasks={g.CompletedTasks.Get()}
+				TotalTasks={g.TotalTasks.Get()}
+				@SelectTab={g.selectTab}
+			/>
 			<tkit.TTabs model:Active={g.activeTab} expand="both">
 				<:Bar>
-					<tkit.TTab ID="controls" Label="Inputs & Controls" testID="tab-controls" />
+					<tkit.TTab ID="controls" Label="Inputs & Overlays" testID="tab-controls" />
+					<tkit.TTab ID="portals" Label="Portals & C++ Choreography" testID="tab-portals" />
 					<tkit.TTab ID="data" Label="100k Virtual List & Table" testID="tab-data" />
-					<tkit.TTab ID="hierarchy" Label="Split, Accordion & Tree" testID="tab-hierarchy" />
+					<tkit.TTab ID="hierarchy" Label="Hierarchy & Task Board" testID="tab-hierarchy" />
 					<tkit.TTab ID="richtext" Label="RichText & Crash Isolation" testID="tab-richtext" />
 				</:Bar>
 				<tkit.TTabPanel ID="controls" expand="both">
-					<HBox gap=12 expand="both">
-						<Panel ref={&g.pulseCardRef} expand="both">
-							<tkit.TCard Title="Two-Way Signal Controls & C++ @tween" expand="both">
-								<tkit.TInput
-									model:Value={g.projectName}
-									Placeholder="Enter colony or project name..."
-									Error={g.projectNameError()}
-									Clearable=true
-									testID="gallery-input-name"
-								/>
-								<HBox gap=12 expand="h">
-									<tkit.TCheckbox model:Checked={g.autoSave} Label="Enable Auto-Save" />
-									<tkit.TSwitch model:Checked={g.telemetry} Label="Frame Telemetry" />
-								</HBox>
-								@let volText = fmt.Sprintf("Master Volume: %.0f%%", g.volume.Get())
-								<Label text={volText} />
-								<tkit.TSlider model:Value={g.volume} Min=0.0 Max=100.0 Step=1.0 />
-								<tkit.TNumberInput model:Value={g.volume} Min=0.0 Max=100.0 Step=5.0 />
-								<ProgressBar
-									value={g.volume.Get()}
-									@tween:value="180ms cubic"
-									ariaLabel="Master volume meter"
-									expand="h"
-									testID="gallery-tween-progress"
-								/>
-								<HBox gap=8 expand="h">
-									<tkit.TButton Label="Pulse Card (C++ Tween)" @Click={g.pulseControlsCard()} testID="btn-pulse-tween" />
-									<Label class="hint" text="Shortcuts: Cmd/Ctrl+T Theme · Cmd/Ctrl+K Confirm · Cmd/Ctrl+M Modal" expand="h" />
-								</HBox>
-							</tkit.TCard>
-						</Panel>
-						<tkit.TCard Title="Overlays, Portals, Menus & FocusTrap" expand="both">
-							<Label text="Select Target Backend (Typeahead + Arrow Keys):" />
-							<tkit.TSelect Options={g.backendOptions} model:Value={g.selectedBackend} Searchable=true testID="gallery-select-backend" />
-							<HBox gap=10 expand="h">
-								<tkit.TMenu model:Open={g.menuOpen} Items={g.quickActions} @Select={g.onQuickAction}>
-									<:Trigger>
-										<tkit.TButton Label="Quick Actions ▾" @Click={g.toggleMenu()} />
-									</:Trigger>
-								</tkit.TMenu>
-								<tkit.TPopover model:Open={g.popoverOpen}>
-									<:Trigger>
-										<tkit.TButton Label="Inspector Popover" @Click={g.togglePopover()} />
-									</:Trigger>
-									<:Content>
-										<VBox gap=6>
-											<Label text="4-Edge Auto-Flip Popover" />
-											<Label text={fmt.Sprintf("Selected: %s", g.selectedBackend.Get())} />
-										</VBox>
-									</:Content>
-								</tkit.TPopover>
-								<tkit.TTooltip Text="Zero-wrapper hover tooltip mounted via Portal">
-									<tkit.TButton Label="Hover Tooltip" />
-								</tkit.TTooltip>
-							</HBox>
-							<HBox gap=10 expand="h">
-								<tkit.TButton Label="Confirm Action (OpenOverlay)" Variant={g.primaryVariant()} @Click={g.openConfirmOverlay()} testID="btn-imperative-overlay" />
-								<Label class="hint" text={g.overlayResultText()} expand="h" testID="lbl-overlay-result" />
-							</HBox>
-						</tkit.TCard>
-					</HBox>
+					<ControlsSection
+						model:ProjectName={g.projectName}
+						model:AutoSave={g.autoSave}
+						model:Telemetry={g.telemetry}
+						model:Volume={g.volume}
+						model:SelectedBackend={g.selectedBackend}
+						BackendOptions={g.backendOptions}
+						OverlayResult={g.overlayResultText()}
+						@OpenConfirm={g.openConfirmOverlay()}
+						@OpenAlert={g.openAlertOverlay()}
+						@ResetDefaults={g.resetDefaults()}
+					/>
+				</tkit.TTabPanel>
+				<tkit.TTabPanel ID="portals" expand="both">
+					<PortalsChoreoSection model:PodBay={g.podBay} model:PodTicks={g.podTicks} />
 				</tkit.TTabPanel>
 				<tkit.TTabPanel ID="data" expand="both">
 					<HBox gap=12 expand="both">
@@ -111,42 +78,28 @@ component (g *GalleryView) GalleryView(
 					</HBox>
 				</tkit.TTabPanel>
 				<tkit.TTabPanel ID="hierarchy" expand="both">
-					<tkit.TSplitPane Offset=320 expand="both">
-						<:First>
-							<VBox gap=8 expand="both">
-								<tkit.TAccordion Title="Engine Architecture" model:Open={g.accArchOpen}>
-									<Label text="1. Zero-VDOM Block + Fine-Grained CreateWatch (104 B BlockHead)" />
-									<Label text="2. Depth-Sorted Topological Flush Queue (0 allocs/op)" />
-									<Label text="3. Schedule-Time effHidden Zero-CPU Suspension" />
-									<Label text="4. Zero-Dep Static Role-Flow Analyzer (gx check)" />
-								</tkit.TAccordion>
-								<tkit.TAccordion Title="Active Colony Summary" model:Open={g.accStatsOpen}>
-									<Label text={fmt.Sprintf("Project: %s", g.projectName.Get())} />
-									<Label text={fmt.Sprintf("Backend: %s", g.selectedBackend.Get())} />
-								</tkit.TAccordion>
-							</VBox>
-						</:First>
-						<:Second>
-							<tkit.TCard Title="Native Godot Tree (Metadata Indexed)" expand="both">
-								<tkit.TTree Spec={g.treeSpec.Get()} @Select={g.onTreeSelect} />
-							</tkit.TCard>
-						</:Second>
-					</tkit.TSplitPane>
+					<InspectorSection
+						ProjectName={g.projectName.Get()}
+						SelectedBackend={g.selectedBackend.Get()}
+						PodBay={g.podBay.Get()}
+						PodTicks={g.podTicks.Get()}
+						TreeSpec={g.treeSpec.Get()}
+						@TreeSelect={g.onTreeSelect}
+					>
+						<:TaskBoard>
+							<slot name="TaskBoard" />
+						</:TaskBoard>
+					</InspectorSection>
 				</tkit.TTabPanel>
 				<tkit.TTabPanel ID="richtext" expand="both">
-					<HBox gap=12 expand="both">
-						<tkit.TCard Title="Typed Multi-Node RichText AST + SanitizePolicy" expand="both">
-							<tkit.TRichText Doc={g.trustedDoc} />
-							<HSeparator />
-							<Label text="Untrusted User Markup (Clamped by PolicySafeUserMarkup):" />
-							<tkit.TRichText Markup="[size=9999][b]Clamped Headline[/b][/size] — safe [color=#22c55e]green[/color] & stripped [img]res://secret.png[/img]" testID="gallery-untrusted-richtext" />
-						</tkit.TCard>
-						<tkit.TCard Title="Subtree ErrorBoundary Crash Isolation" expand="both">
+					<RichTextSection TrustedDoc={g.trustedDoc} @LinkClick={g.onRichLinkClick}>
+						<:CrashDemo>
 							<slot name="CrashDemo" />
-						</tkit.TCard>
-					</HBox>
+						</:CrashDemo>
+					</RichTextSection>
 				</tkit.TTabPanel>
 			</tkit.TTabs>
+			<components.CommandPalette model:Open={g.paletteOpen} Commands={g.paletteCommands} @Execute={g.onPaletteCommand} />
 			<tkit.TDialog model:Open={g.modalOpen} Title="Nested Overlay LIFO Stack & FocusTrap Test">
 				<:Footer>
 					<tkit.TButton Label="Close" @Click={g.closeSettingsModal()} />

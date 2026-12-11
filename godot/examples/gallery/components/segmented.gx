@@ -1,0 +1,32 @@
+package components
+
+// SegmentedControl renders a pill-group two-way segmented switcher over SegmentOption items.
+component (u *SegmentedControl) SegmentedControl(
+	in Options: []SegmentOption = nil,
+	model Value: string = "",
+	out Change(val string),
+) state {
+	<style>
+		.track { padding: 3; radius: 7; bg: $surface.input; border: 1 $border.subtle; }
+		.seg {
+			padding: 4 12;
+			radius: 5;
+			bg: #00000000;
+			color: $text.secondary;
+			&:hover { bg: $surface.hover; color: $text.primary; }
+		}
+		.segActive {
+			bg: $accent.primary;
+			color: $text.inverse;
+			&:hover { bg: $accent.hover; color: $text.inverse; }
+		}
+	</style>
+
+	<Panel class="track">
+		<HBox gap=2>
+			@for (opt of u.Options.Get(); track opt.Value) {
+				<Button class="seg" class:segActive={u.Value.Get() == opt.Value} label={opt.Label} @Click={u.pick(opt.Value)} />
+			}
+		</HBox>
+	</Panel>
+}

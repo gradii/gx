@@ -45,6 +45,8 @@ type nodeSlot struct {
 	inert                bool
 	autoFocus            bool
 	leaving              bool
+	hasHoverHook         bool
+	pointerInside        bool
 	hasExplicitFocusMode bool
 	hasExplicitAnchors   bool
 	expandAxes           uint8

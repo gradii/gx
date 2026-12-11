@@ -58,6 +58,10 @@ type Host struct {
 	byTestID          map[string]runtime.NodeID
 	byObjID           map[Object.ID]runtime.NodeID
 	tweenSeq          uint64
+	hoverListeners    int
+	lastHoveredObjID  Object.ID
+	activeHoverChain  []runtime.NodeID
+	scratchHoverNext  []runtime.NodeID
 }
 
 // NewHost creates a Godot 4.8 Host with generational slot pooling and a ThemeCache.
@@ -313,6 +317,15 @@ func (h *Host) RemoveAndFree(parent, child runtime.NodeID, subSlot runtime.SubSl
 	cs.killAllTweens()
 	if cs.box != nil {
 		cs.box.alive = false
+	}
+	if cs.hasHoverHook {
+		cs.hasHoverHook = false
+		cs.pointerInside = false
+		if h.hoverListeners > 0 {
+			h.hoverListeners--
+		}
+		h.removeActiveHoverID(child)
+		h.lastHoveredObjID = 0
 	}
 	if cs.custom.Destroy != nil {
 		cs.custom.Destroy()
@@ -590,13 +603,138 @@ func (h *Host) ContainsNode(root, target runtime.NodeID) bool {
 	if rs == nil || ts == nil || rs.node == Node.Nil || ts.node == Node.Nil {
 		return false
 	}
-	rootObjID := Object.Instance(rs.node.AsObject()).ID()
-	for cur := ts.node.GetParent(); cur != Node.Nil; cur = cur.GetParent() {
+	return isNodeOrDescendant(rs.node, ts.node)
+}
+
+func isNodeOrDescendant(root, target Node.Instance) bool {
+	if root == Node.Nil || target == Node.Nil {
+		return false
+	}
+	rootObjID := Object.Instance(root.AsObject()).ID()
+	for cur := target; cur != Node.Nil; cur = cur.GetParent() {
 		if Object.Instance(cur.AsObject()).ID() == rootObjID {
 			return true
 		}
 	}
 	return false
+}
+
+// HasHoverListeners reports whether any mounted node has bound EvPointerEnter or EvPointerExit.
+func (h *Host) HasHoverListeners() bool {
+	return h != nil && h.hoverListeners > 0
+}
+
+func (h *Host) removeActiveHoverID(id runtime.NodeID) {
+	for i, cur := range h.activeHoverChain {
+		if cur == id {
+			h.activeHoverChain = append(h.activeHoverChain[:i], h.activeHoverChain[i+1:]...)
+			return
+		}
+	}
+}
+
+func (h *Host) enterPointerSlot(id runtime.NodeID) {
+	s := h.resolveSlot(id)
+	if s == nil || s.pointerInside || s.disabled || s.inert || s.leaving || s.box == nil || !s.box.canFire() {
+		return
+	}
+	s.pointerInside = true
+	inChain := false
+	for _, cur := range h.activeHoverChain {
+		if cur == id {
+			inChain = true
+			break
+		}
+	}
+	if !inChain {
+		h.activeHoverChain = append(h.activeHoverChain, id)
+	}
+	for _, cb := range s.box.onPtrEnter {
+		cb()
+	}
+}
+
+func (h *Host) exitPointerSlot(id runtime.NodeID) {
+	s := h.resolveSlot(id)
+	if s == nil || !s.pointerInside {
+		return
+	}
+	s.pointerInside = false
+	h.removeActiveHoverID(id)
+	if s.box != nil && s.box.canFire() {
+		for _, cb := range s.box.onPtrExit {
+			cb()
+		}
+	}
+}
+
+// SyncHoveredControl reconciles DOM-style subtree pointer-enter / pointer-exit state
+// from Viewport.GuiGetHoveredControl() in O(depth) with 0 heap allocations, ensuring
+// container hover listeners (like TTooltip wrapping a MOUSE_FILTER_STOP Button) fire
+// reliably without flickering across child controls or leaking through modal backdrops.
+func (h *Host) SyncHoveredControl(hovered Control.Instance) {
+	if h == nil {
+		return
+	}
+	var curObjID Object.ID
+	if hovered != Control.Nil {
+		curObjID = Object.Instance(hovered.AsObject()).ID()
+	}
+	if curObjID == h.lastHoveredObjID && (curObjID != 0 || len(h.activeHoverChain) == 0) {
+		return
+	}
+	h.lastHoveredObjID = curObjID
+
+	next := h.scratchHoverNext[:0]
+	if hovered != Control.Nil {
+		for cur := hovered.AsNode(); cur != Node.Nil; cur = cur.GetParent() {
+			if cid, ok := h.byObjID[Object.Instance(cur.AsObject()).ID()]; ok {
+				if cs := h.resolveSlot(cid); cs != nil && cs.hasHoverHook && !cs.disabled && !cs.inert && !cs.leaving {
+					if cs.ctrl == Control.Nil || cs.ctrl.AsCanvasItem().Visible() {
+						next = append(next, cid)
+					}
+				}
+			}
+		}
+	}
+
+	// 1. Fire PointerExit on previously-hovered subtrees no longer containing hovered.
+	for i := len(h.activeHoverChain) - 1; i >= 0; i-- {
+		prevID := h.activeHoverChain[i]
+		stillInside := false
+		for _, nid := range next {
+			if nid == prevID {
+				stillInside = true
+				break
+			}
+		}
+		if !stillInside {
+			if ps := h.resolveSlot(prevID); ps != nil {
+				ps.pointerInside = false
+				if ps.box != nil && ps.box.canFire() {
+					for _, cb := range ps.box.onPtrExit {
+						cb()
+					}
+				}
+			}
+		}
+	}
+
+	// 2. Fire PointerEnter outer-to-inner on newly-entered subtrees.
+	for i := len(next) - 1; i >= 0; i-- {
+		nid := next[i]
+		if ns := h.resolveSlot(nid); ns != nil && !ns.pointerInside {
+			ns.pointerInside = true
+			if ns.box != nil && ns.box.canFire() {
+				for _, cb := range ns.box.onPtrEnter {
+					cb()
+				}
+			}
+		}
+	}
+
+	h.activeHoverChain = append(h.activeHoverChain[:0], next...)
+	h.scratchHoverNext = next[:0]
 }
 
 // WalkNodesIn visits managed NodeIDs inside root's live Godot scene subtree in pre-order.

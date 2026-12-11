@@ -30,6 +30,7 @@ import (
 	"graphics.gd/classdb/Tree"
 	"graphics.gd/classdb/TreeItem"
 	"graphics.gd/classdb/VScrollBar"
+	"graphics.gd/classdb/Viewport"
 	"graphics.gd/variant/Float"
 	"graphics.gd/variant/Object"
 )
@@ -435,16 +436,16 @@ func init() {
 		if !ok || s == nil || s.ctrl == Control.Nil {
 			return
 		}
+		if !s.hasHoverHook {
+			s.hasHoverHook = true
+			h.hoverListeners++
+		}
 		box := s.box
 		box.onPtrEnter = append(box.onPtrEnter, fn)
 		if !box.boundPtrEnter {
 			box.boundPtrEnter = true
 			s.ctrl.OnMouseEntered(func() {
-				if box.canFire() {
-					for _, cb := range box.onPtrEnter {
-						cb()
-					}
-				}
+				h.enterPointerSlot(id)
 			})
 		}
 	})
@@ -455,16 +456,28 @@ func init() {
 		if !ok || s == nil || s.ctrl == Control.Nil {
 			return
 		}
+		if !s.hasHoverHook {
+			s.hasHoverHook = true
+			h.hoverListeners++
+		}
 		box := s.box
 		box.onPtrExit = append(box.onPtrExit, fn)
 		if !box.boundPtrExit {
 			box.boundPtrExit = true
 			s.ctrl.OnMouseExited(func() {
-				if box.canFire() {
-					for _, cb := range box.onPtrExit {
-						cb()
+				cur := h.resolveSlot(id)
+				if cur == nil || cur.node == Node.Nil {
+					return
+				}
+				if cur.node.IsInsideTree() {
+					if vp := Viewport.Get(cur.node); vp != Viewport.Nil {
+						if hov := vp.GuiGetHoveredControl(); hov != Control.Nil && isNodeOrDescendant(cur.node, hov.AsNode()) {
+							// Pointer moved from container onto its own MOUSE_FILTER_STOP child: remain hovered.
+							return
+						}
 					}
 				}
+				h.exitPointerSlot(id)
 			})
 		}
 	})

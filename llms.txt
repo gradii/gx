@@ -86,7 +86,7 @@ cd ./godot/examples/gallery && go tool gd run
     2. `*signals.Signal[T]`, `*signals.Computed[T]`, `*signals.LinkedSignal[T]`, `signals.ReadonlySignal[T]`
     3. `runtime.In[T]` (`runtime.V(lit)`, `runtime.S(sig)`, `runtime.Fn(fn)`, `runtime.Map(in, proj)`)
     4. `func() T` reactive getter closures
-  - Two-way `Model[T]` setters (`Elem.ModelText(sig)`, `Elem.ModelValue(sig)`, `TInput{}.WithValue(sig)`, `TDialog{}.WithOpen(sig)`) accept `*signals.Signal[T]`, `*signals.LinkedSignal[T]`, or `runtime.Model[T]` (`runtime.M(sig, srt)`).
+  - Two-way `Model[T]` setters (`Elem.ModelText(sig)`, `Elem.ModelValue(sig)`, `TInput{}.WithValue(sig)`, `TDialog{}.WithOpen(sig)`) accept `*signals.Signal[T]`, `*signals.LinkedSignal[T]`, or `runtime.Model[T]` (`runtime.Bind(sig)`, `runtime.Controlled(in, writeFn)`).
 
 ```go
 package hud
@@ -124,27 +124,25 @@ func TaskPanel() runtime.View {
 					WithPlaceholder("Filter tasks...").
 					WithClearable(true),
 				ui.ProgressBar().
-					Value(func() float64 { return float64(count.Get() % 100) }).
-					TweenValue(180*time.Millisecond, anim.TransCubic, anim.EaseOut).
+					TweenValue(func() float64 { return float64(count.Get() % 100) }, 180*time.Millisecond, anim.TransCubic).
 					AriaLabel("Completion progress").
 					ExpandH(),
 				ui.Show(func() bool { return count.Get() > 0 }, func() runtime.View {
 					return ui.Text(func() string { return fmt.Sprintf("Completed: %d", count.Get()) })
 				}).Transition(anim.Fade(140*time.Millisecond)),
 				ui.For(tasks,
-					func(it Task, _ int) string { return it.ID }, // GX1006: stable domain key!
-					func(item runtime.In[Task], idx runtime.In[int]) runtime.View {
+					func(it Task) string { return it.ID }, // GX1006: stable domain key!
+					func(row *runtime.RowCtx[Task, string]) runtime.View {
 						return ui.Text(func() string {
-							return fmt.Sprintf("#%d %s", idx.Get()+1, item.Get().Title)
+							return fmt.Sprintf("#%d %s", row.Index()+1, row.Item().Title)
 						})
 					},
-				),
+				).TrackIndex(),
 				tkit.TButton{}.
 					WithLabel("Increment").
 					WithVariant(tkit.VariantPrimary).
 					WithClick(func() { count.Set(count.Get() + 1) }),
-			).
-			WithMods(ui.Mods().ExpandBoth())
+			)
 	})
 }
 ```
@@ -163,7 +161,7 @@ Each `.gx` file compiles to a zero-reflection `<name>_gx.go` file in the same Go
 - Parameter kinds:
   - `in Name: Type = defaultExpr` -> `runtime.In[Type]` (read via `u.Name.Get()`) + generated `WithName(...)`
   - `model Name: Type = defaultExpr` -> `runtime.Model[Type]` (read via `u.Name.Get()`, write via `u.Name.Set(u.srt, val)`) + generated `WithName(...)`
-  - `out Saved(arg Type)` -> `runtime.Out[Type]` (emit via `u.Saved.Emit(m.Runtime(), val)` or `u.Saved.Emit(u.srt, val)`) + generated `WithOnSaved(func(Type))` (zero-arg `out Click()` -> `runtime.Action` + `WithClick(func())`)
+  - `out Saved(arg Type)` -> `runtime.Out[Type]` (emit via `u.Saved.Emit(m.Runtime(), val)` or `u.Saved.Emit(u.srt, val)`) + generated `WithSaved(func(Type))` (zero-arg `out Click()` -> `runtime.Action`, emit via `u.Click.Emit(m.Runtime())` + `WithClick(func())`)
   - `slot Header`, `slot Children` -> `runtime.View` projection slots (`<slot name="Header" />`, default `<slot />`; callers pass `<:Header>...</:Header>` or child elements)
 
 ```html
@@ -285,12 +283,12 @@ func (u *MeterCard) onVent() {
   `GXContent` -> `GXModals` (`layer="modal"`) -> `GXPopovers` (`layer="popover"` / `"overlay"`) -> `GXTooltips` (`layer="tooltip"`) -> `GXToasts` (`layer="toast"`), ensuring dropdowns/popovers opened *inside* a modal render above the modal and participate cleanly in `FocusTrap` + LIFO `Escape`.
 - **Declarative `.gx` Portals**:
   - Layer teleportation: `<Portal layer="modal" @transition:fade=150ms>...</Portal>`
-  - Reusable zero-node template portal + dynamic outlet:
+  - Reusable zero-node template portal + dynamic outlet (`context={...}` and `@transition:*` live on `<PortalTemplate>`, while `<PortalOutlet>` takes `portal={...}` / `ref={...}` / `@Attached={...}`):
     ```html
-    <PortalTemplate[User] ref={&u.badgeTpl} let:user>
+    <PortalTemplate[User] ref={&u.badgeTpl} context={u.defaultUser()} @transition:fade=120ms let:user>
         <Label text={user.Name} />
     </PortalTemplate>
-    <PortalOutlet portal={u.activePortal.Get()} context={u.currentUser.Get()} />
+    <PortalOutlet portal={u.activePortal.Get()} />
     ```
 - **Imperative Typed Overlays (`headless.OpenOverlay[R]`)**:
   - Capture `u.origin = c.Origin()` during `Init(c)` (`GX1003` safe!).

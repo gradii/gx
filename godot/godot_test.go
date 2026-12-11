@@ -1411,54 +1411,62 @@ func TestGodotZonelessBoundaryCasesDetachedMountCanvasLayerMultiHUDAndAsyncWakeu
 		sharedNum := customRT.NewSignal(1)
 		var topFx, botFx atomic.Int64
 
-		topHUD := godot.MountApp(stage, ui.VBox(
-			ui.Label().BindText(runtime.Fn(func() string { return fmt.Sprintf("Top-%d", sharedNum.Get()) })).TestID("coexist-top-lbl"),
-			ui.Comp("TopFx", func(c *runtime.Ctx) runtime.View {
-				c.Effect("top", func() { topFx.Store(int64(sharedNum.Get())) })
-				return ui.Label().Text("t")
-			}),
-		), godot.MountOptions{Runtime: customRT})
+		var topHUD, botHUD *godot.App
+		runOnMain(t, func(t testing.TB) {
+			topHUD = godot.MountApp(stage, ui.VBox(
+				ui.Label().BindText(runtime.Fn(func() string { return fmt.Sprintf("Top-%d", sharedNum.Get()) })).TestID("coexist-top-lbl"),
+				ui.Comp("TopFx", func(c *runtime.Ctx) runtime.View {
+					c.Effect("top", func() { topFx.Store(int64(sharedNum.Get())) })
+					return ui.Label().Text("t")
+				}),
+			), godot.MountOptions{Runtime: customRT})
 
-		botHUD := godot.MountApp(stage, ui.VBox(
-			ui.Label().BindText(runtime.Fn(func() string { return fmt.Sprintf("Bot-%d", sharedNum.Get()) })).TestID("coexist-bot-lbl"),
-			ui.Comp("BotFx", func(c *runtime.Ctx) runtime.View {
-				c.Effect("bot", func() { botFx.Store(int64(sharedNum.Get())) })
-				return ui.Label().Text("b")
-			}),
-		), godot.MountOptions{Runtime: customRT})
+			botHUD = godot.MountApp(stage, ui.VBox(
+				ui.Label().BindText(runtime.Fn(func() string { return fmt.Sprintf("Bot-%d", sharedNum.Get()) })).TestID("coexist-bot-lbl"),
+				ui.Comp("BotFx", func(c *runtime.Ctx) runtime.View {
+					c.Effect("bot", func() { botFx.Store(int64(sharedNum.Get())) })
+					return ui.Label().Text("b")
+				}),
+			), godot.MountOptions{Runtime: customRT})
 
-		if topHUD.Control().AsNode().IsProcessing() || botHUD.Control().AsNode().IsProcessing() {
-			t.Fatal("expected both coexisting HUDs to start asleep (SetProcess(false))")
-		}
+			if topHUD.Control().AsNode().IsProcessing() || botHUD.Control().AsNode().IsProcessing() {
+				t.Fatal("expected both coexisting HUDs to start asleep (SetProcess(false))")
+			}
 
-		// Mutate shared signal once -> BOTH coexisting HUDs wake up, update C++ labels & Effects on Frame +1, and sleep!
-		sharedNum.Set(88)
-		if !topHUD.Control().AsNode().IsProcessing() || !botHUD.Control().AsNode().IsProcessing() {
-			t.Fatal("expected shared signal mutation to wake BOTH topHUD and botHUD")
-		}
+			// Mutate shared signal once on Godot main thread -> BOTH coexisting HUDs wake up!
+			sharedNum.Set(88)
+			if !topHUD.Control().AsNode().IsProcessing() || !botHUD.Control().AsNode().IsProcessing() {
+				t.Fatal("expected shared signal mutation to wake BOTH topHUD and botHUD")
+			}
+		})
 		stepFrames(1)
-		if topHUD.Control().AsNode().IsProcessing() || botHUD.Control().AsNode().IsProcessing() {
-			t.Fatal("expected both coexisting HUDs to return to SetProcess(false) after flush")
-		}
-		topNode, _ := topHUD.Host().NodeOf(mustFindID(t, topHUD.Host(), "coexist-top-lbl"))
-		botNode, _ := botHUD.Host().NodeOf(mustFindID(t, botHUD.Host(), "coexist-bot-lbl"))
-		topLbl, _ := Object.As[Label.Instance](topNode)
-		botLbl, _ := Object.As[Label.Instance](botNode)
-		if topLbl.Text() != "Top-88" || botLbl.Text() != "Bot-88" || topFx.Load() != 88 || botFx.Load() != 88 {
-			t.Fatalf("simultaneous multi-HUD sync mismatch: top=%q/%d bot=%q/%d",
-				topLbl.Text(), topFx.Load(), botLbl.Text(), botFx.Load())
-		}
+		var topLbl, botLbl Label.Instance
+		runOnMain(t, func(t testing.TB) {
+			if topHUD.Control().AsNode().IsProcessing() || botHUD.Control().AsNode().IsProcessing() {
+				t.Fatal("expected both coexisting HUDs to return to SetProcess(false) after flush")
+			}
+			topNode, _ := topHUD.Host().NodeOf(mustFindID(t, topHUD.Host(), "coexist-top-lbl"))
+			botNode, _ := botHUD.Host().NodeOf(mustFindID(t, botHUD.Host(), "coexist-bot-lbl"))
+			topLbl, _ = Object.As[Label.Instance](topNode)
+			botLbl, _ = Object.As[Label.Instance](botNode)
+			if topLbl.Text() != "Top-88" || botLbl.Text() != "Bot-88" || topFx.Load() != 88 || botFx.Load() != 88 {
+				t.Fatalf("simultaneous multi-HUD sync mismatch: top=%q/%d bot=%q/%d",
+					topLbl.Text(), topFx.Load(), botLbl.Text(), botFx.Load())
+			}
 
-		// Destroy topHUD -> botHUD still wakes & updates cleanly!
-		topHUD.Destroy()
-		sharedNum.Set(99)
+			// Destroy topHUD -> botHUD still wakes & updates cleanly!
+			topHUD.Destroy()
+			sharedNum.Set(99)
+		})
 		stepFrames(1)
-		if botLbl.Text() != "Bot-99" || botFx.Load() != 99 {
-			t.Fatalf("expected surviving botHUD to update to Bot-99, got %q/%d", botLbl.Text(), botFx.Load())
-		}
+		runOnMain(t, func(t testing.TB) {
+			if botLbl.Text() != "Bot-99" || botFx.Load() != 99 {
+				t.Fatalf("expected surviving botHUD to update to Bot-99, got %q/%d", botLbl.Text(), botFx.Load())
+			}
 
-		// Destroy last HUD (botHUD) -> customRT's original prevSched MUST be restored (0 map leak)!
-		botHUD.Destroy()
+			// Destroy last HUD (botHUD) -> customRT's original prevSched MUST be restored (0 map leak)!
+			botHUD.Destroy()
+		})
 		beforeRestoreCount := prevSchedCalls.Load()
 		standaloneFx := customRT.Effect(func() { _ = sharedNum.Get() })
 		customRT.Flush()

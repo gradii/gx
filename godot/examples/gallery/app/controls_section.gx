@@ -1,0 +1,120 @@
+package app
+
+import (
+	"fmt"
+	"github.com/gradii/gx/godot/examples/gallery/components"
+	"github.com/gradii/gx/tkit"
+)
+
+// ControlsSection encapsulates two-way form controls, SegmentedControl presets,
+// button variants, C++ @tween progress meter, tooltips, menus, popovers, and overlays.
+component (u *ControlsSection) ControlsSection(
+	model ProjectName: string = "",
+	model AutoSave: bool = true,
+	model Telemetry: bool = true,
+	model Volume: float64 = 75.0,
+	model SelectedBackend: string = "godot48",
+	in BackendOptions: []tkit.SelectOption = nil,
+	in OverlayResult: string = "",
+	out OpenConfirm(),
+	out OpenAlert(),
+	out ResetDefaults(),
+) state {
+	<style>
+		.hint { font-size: 12; color: $text.secondary; }
+		.tipTitle { font-size: 13; bold: true; color: $accent.primary; }
+	</style>
+
+	<HBox gap=12 expand="both">
+		<Panel ref={&u.pulseCardRef} expand="both">
+			<tkit.TCard Title="Two-Way Signal Controls, Segmented Presets & C++ @tween" expand="both">
+				<tkit.TInput
+					model:Value={u.ProjectName}
+					Placeholder="Enter colony or project name..."
+					Error={u.projectNameError()}
+					Clearable=true
+					testID="gallery-input-name"
+				/>
+				<HBox gap=12 expand="h">
+					<tkit.TCheckbox model:Checked={u.AutoSave} Label="Enable Auto-Save" />
+					<tkit.TSwitch model:Checked={u.Telemetry} Label="Frame Telemetry" />
+					<tkit.TSwitch model:Checked={u.lockButtons} Label="Lock Buttons" />
+				</HBox>
+				<HBox gap=8 expand="h">
+					<tkit.TButton Label="Primary" Variant={tkit.VariantPrimary} Disabled={u.lockButtons.Get()} @Click={u.onVariantClick("Primary")} />
+					<tkit.TButton Label="Secondary" Disabled={u.lockButtons.Get()} @Click={u.onVariantClick("Secondary")} />
+					<tkit.TButton Label="Danger" Variant={tkit.VariantDanger} Disabled={u.lockButtons.Get()} @Click={u.onVariantClick("Danger")} />
+					<tkit.TButton Label="Ghost" Variant={tkit.VariantGhost} Disabled={u.lockButtons.Get()} @Click={u.onVariantClick("Ghost")} />
+				</HBox>
+				@let volText = fmt.Sprintf("Master Volume: %.0f%%", u.Volume.Get())
+				<HBox gap=8 expand="h">
+					<Label text={volText} expand="h" />
+					<components.SegmentedControl Options={u.volPresetOpts} Value={u.volPresetModel()} />
+				</HBox>
+				<tkit.TSlider model:Value={u.Volume} Min=0.0 Max=100.0 Step=1.0 />
+				<tkit.TNumberInput model:Value={u.Volume} Min=0.0 Max=100.0 Step=5.0 />
+				<ProgressBar
+					value={u.Volume.Get()}
+					@tween:value="180ms cubic"
+					ariaLabel="Master volume meter"
+					expand="h"
+					testID="gallery-tween-progress"
+				/>
+				<HBox gap=8 expand="h">
+					<tkit.TButton Label="Pulse Card (C++ Tween)" @Click={u.pulseCard()} testID="btn-pulse-tween" />
+					<Label class="hint" text="Shortcuts: ⌘P Palette · ⌘T Theme · ⌘K Confirm · ⌘M Modal" expand="h" />
+				</HBox>
+			</tkit.TCard>
+		</Panel>
+		<tkit.TCard Title="Overlays, Menus, Subtree Tooltips & Multi-Overlay FocusTrap" expand="both">
+			<Label text="Select Target Backend (Typeahead + Arrow Keys):" />
+			<tkit.TSelect Options={u.BackendOptions.Get()} model:Value={u.SelectedBackend} Searchable=true testID="gallery-select-backend" />
+			<HBox gap=10 expand="h">
+				<tkit.TMenu model:Open={u.menuOpen} Items={u.quickActions} @Select={u.onQuickAction}>
+					<:Trigger>
+						<tkit.TButton Label="Quick Actions ▾" @Click={u.toggleMenu()} />
+					</:Trigger>
+				</tkit.TMenu>
+				<tkit.TPopover model:Open={u.popoverOpen}>
+					<:Trigger>
+						<tkit.TButton Label="Inspector Popover" @Click={u.togglePopover()} />
+					</:Trigger>
+					<:Content>
+						<VBox gap=6>
+							<Label class="tipTitle" text="4-Edge Auto-Flip Popover" />
+							<Label text={fmt.Sprintf("Selected: %s", u.SelectedBackend.Get())} />
+							<Label text={fmt.Sprintf("Volume: %.0f%%", u.Volume.Get())} />
+						</VBox>
+					</:Content>
+				</tkit.TPopover>
+			</HBox>
+			<Label class="hint" text="Subtree Hover Tooltips (DOM-style ancestor hover over MOUSE_FILTER_STOP controls):" />
+			<HBox gap=10 expand="h">
+				<tkit.TTooltip Text="Zero-wrapper hover tooltip mounted via GXTooltips Portal" testID="gallery-tip-bottom">
+					<tkit.TButton Label="Hover Tooltip (Bottom)" testID="btn-hover-tooltip" />
+				</tkit.TTooltip>
+				<tkit.TTooltip Text="Top-placed tooltip with automatic 4-edge viewport flip" Placement={u.topPlacement()}>
+					<tkit.TButton Label="Hover Top Tip" />
+				</tkit.TTooltip>
+				<tkit.TTooltip Placement={u.topPlacement()}>
+					<:Content>
+						<VBox gap=4>
+							<Label class="tipTitle" text="Live Reactive Slot Tooltip" />
+							<Label text={fmt.Sprintf("Colony: %s", u.ProjectName.Get())} />
+							<Label text={fmt.Sprintf("Volume: %.0f%% · AutoSave: %v", u.Volume.Get(), u.AutoSave.Get())} />
+							<Label text={fmt.Sprintf("Backend: %s", u.SelectedBackend.Get())} />
+						</VBox>
+					</:Content>
+					<tkit.TButton Label="Rich Telemetry Tip ★" />
+				</tkit.TTooltip>
+			</HBox>
+			<HSeparator />
+			<Label class="hint" text="Imperative Typed Overlays (ModalOverlayConfig vs AlertOverlayConfig):" />
+			<HBox gap=10 expand="h">
+				<tkit.TButton Label="Confirm Action (OpenOverlay)" Variant={tkit.VariantPrimary} @Click={u.OpenConfirm.Emit(m.Runtime())} testID="btn-imperative-overlay" />
+				<tkit.TButton Label="Critical Alert (Locked Backdrop)" Variant={tkit.VariantDanger} @Click={u.OpenAlert.Emit(m.Runtime())} testID="btn-alert-overlay" />
+			</HBox>
+			<Label class="hint" text={u.OverlayResult.Get()} expand="h" testID="lbl-overlay-result" />
+		</tkit.TCard>
+	</HBox>
+}

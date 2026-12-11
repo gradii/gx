@@ -1,0 +1,52 @@
+package app
+
+import (
+	"github.com/gradii/gx/godot/examples/gallery/components"
+	"github.com/gradii/gx/tkit"
+)
+
+// GalleryHeader renders the top navigation bar with status badges, hover tooltips,
+// CommandPalette launcher, theme hot-swapper, toast trigger, and settings modal action.
+component (u *GalleryHeader) GalleryHeader(
+	in ThemeLabel: string = "",
+	in ToggleThemeText: string = "",
+	in Backend: string = "",
+	in AutoSave: bool = true,
+	out OpenPalette(),
+	out ToggleTheme(),
+	out PushToast(),
+	out OpenSettingsModal(),
+) {
+	<style>
+		.topbar { padding: 10 16; radius: 8; bg: $surface.elevated; border: 1 $border.default; }
+		.brand { font-size: 18; bold: true; color: $text.primary; }
+		.subtitle { font-size: 12; color: $text.secondary; }
+	</style>
+
+	@let saveTone = "online"
+	@let saveText = "Auto-Save ON"
+	<Panel class="topbar" expand="h">
+		<HBox gap=10 expand="h">
+			<Label class="brand" text="gx — Signal UI Gallery" />
+			@if u.AutoSave.Get() {
+				<components.StatusPill Label={saveText} Tone={saveTone} Tooltip="Colony state auto-saves reactively" />
+			} @else {
+				<components.StatusPill Label="Auto-Save Paused" Tone="warn" Tooltip="Enable Auto-Save in Inputs & Overlays" />
+			}
+			<components.StatusPill Label={u.Backend.Get()} Tone="accent" Tooltip="Active target host backend" />
+			<Label class="subtitle" text={u.ThemeLabel.Get()} expand="h" />
+			<tkit.TTooltip Text="Open searchable Command Palette (Cmd/Ctrl+P)">
+				<tkit.TButton Label="Commands ⌘P" @Click={u.OpenPalette.Emit(m.Runtime())} testID="btn-open-palette" />
+			</tkit.TTooltip>
+			<tkit.TTooltip Text="Hot-swap DarkTokens / LightTokens in O(K) StyleBoxes (Cmd/Ctrl+T)">
+				<tkit.TButton Label={u.ToggleThemeText.Get()} @Click={u.ToggleTheme.Emit(m.Runtime())} testID="btn-toggle-theme" />
+			</tkit.TTooltip>
+			<tkit.TTooltip Text="Push a reactive notification to bottom-right TToastViewport">
+				<tkit.TButton Label="Toast" @Click={u.PushToast.Emit(m.Runtime())} testID="btn-push-toast" />
+			</tkit.TTooltip>
+			<tkit.TTooltip Text="Open centered TDialog with nested TSelect & FocusTrap (Cmd/Ctrl+M)">
+				<tkit.TButton Label="Open Settings Modal" Variant={tkit.VariantPrimary} @Click={u.OpenSettingsModal.Emit(m.Runtime())} testID="btn-open-modal" />
+			</tkit.TTooltip>
+		</HBox>
+	</Panel>
+}

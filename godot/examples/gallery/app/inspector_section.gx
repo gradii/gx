@@ -1,0 +1,48 @@
+package app
+
+import (
+	"fmt"
+	"github.com/gradii/gx/tkit"
+)
+
+// InspectorSection composes TSplitPane, TAccordion summary panels, metadata-indexed TTree,
+// and the Pure-Go ColonyTaskBoard slot.
+component (u *InspectorSection) InspectorSection(
+	in ProjectName: string = "",
+	in SelectedBackend: string = "",
+	in PodBay: string = "A",
+	in PodTicks: int = 0,
+	in TreeSpec: schema.TreeSpec,
+	out TreeSelect(key string),
+	slot TaskBoard,
+) state {
+	<tkit.TSplitPane Offset=320 expand="both">
+		<:First>
+			<VBox gap=8 expand="both">
+				<tkit.TAccordion Title="Engine Architecture" model:Open={u.accArchOpen}>
+					<Label text="1. Zero-VDOM Block + Fine-Grained CreateWatch (104 B BlockHead)" />
+					<Label text="2. Depth-Sorted Topological Flush Queue (0 allocs/op)" />
+					<Label text="3. Schedule-Time effHidden Zero-CPU Suspension" />
+					<Label text="4. Zero-Dep Static Role-Flow Analyzer (gx check)" />
+				</tkit.TAccordion>
+				<tkit.TAccordion Title="Cross-Component Signal Summary" model:Open={u.accStatsOpen}>
+					<Label text={fmt.Sprintf("Project: %s", u.ProjectName.Get())} />
+					<Label text={fmt.Sprintf("Backend: %s", u.SelectedBackend.Get())} />
+					<Label text={fmt.Sprintf("Pod Location: Bay %s (%d ticks)", u.PodBay.Get(), u.PodTicks.Get())} />
+				</tkit.TAccordion>
+			</VBox>
+		</:First>
+		<:Second>
+			<HBox gap=12 expand="both">
+				<tkit.TCard Title="Native Godot Tree (Metadata Indexed)" expand="both">
+					<tkit.TTree Spec={u.TreeSpec.Get()} @Select={u.TreeSelect} />
+				</tkit.TCard>
+				@if u.TaskBoard != nil {
+					<VBox expand="both">
+						<slot name="TaskBoard" />
+					</VBox>
+				}
+			</HBox>
+		</:Second>
+	</tkit.TSplitPane>
+}

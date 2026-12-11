@@ -15,12 +15,14 @@ import (
 	"graphics.gd/classdb/InputEvent"
 	"graphics.gd/classdb/InputEventKey"
 	"graphics.gd/classdb/InputEventMouseButton"
+	"graphics.gd/classdb/InputEventMouseMotion"
 	"graphics.gd/classdb/LineEdit"
 	"graphics.gd/classdb/Node"
 	"graphics.gd/classdb/SceneTree"
 	"graphics.gd/classdb/SpinBox"
 	"graphics.gd/classdb/TextEdit"
 	"graphics.gd/classdb/Viewport"
+	"graphics.gd/classdb/Window"
 	"graphics.gd/variant/Float"
 	"graphics.gd/variant/Object"
 )
@@ -167,6 +169,9 @@ func (n *UIRootNode) Process(_ Float.X) {
 	if a == nil || a.destroyed.Load() {
 		return
 	}
+	if a.hoverDirty.Swap(false) {
+		a.syncHover()
+	}
 	if a.HasPendingWork() {
 		a.Flush()
 	}
@@ -182,17 +187,29 @@ func (n *UIRootNode) Process(_ Float.X) {
 }
 
 // Input intercepts outside pointer-down events when a dismissible dropdown/popover/modal
-// is open on OverlayStack.
+// is open on OverlayStack, and schedules a single post-Stage-2 subtree hover sync frame
+// when pointer motion occurs while hover listeners (e.g. TTooltip) are mounted.
 func (n *UIRootNode) Input(event InputEvent.Instance) {
-	if n.app == nil || n.app.overlays == nil || n.app.overlays.Len() == 0 || event == InputEvent.Nil {
+	a := n.app
+	if a == nil || a.destroyed.Load() || event == InputEvent.Nil {
 		return
 	}
+	if a.host.HasHoverListeners() {
+		if _, isMotion := Object.As[InputEventMouseMotion.Instance](event); isMotion {
+			a.hoverDirty.Store(true)
+			a.wake()
+		}
+	}
 	if mb, ok := Object.As[InputEventMouseButton.Instance](event); ok {
-		if mb.AsInputEvent().IsPressed() && mb.ButtonIndex() == Input.MouseButtonLeft {
+		if a.host.HasHoverListeners() {
+			a.hoverDirty.Store(true)
+			a.wake()
+		}
+		if a.overlays != nil && a.overlays.Len() > 0 && mb.AsInputEvent().IsPressed() && mb.ButtonIndex() == Input.MouseButtonLeft {
 			pos := mb.AsInputEventMouse().GlobalPosition()
 			pt := style.V2(float32(pos.X), float32(pos.Y))
-			if n.app.overlays.HandlePointerDown(pt) {
-				n.app.Flush()
+			if a.overlays.HandlePointerDown(pt) {
+				a.Flush()
 				if vp := Viewport.Get(n.Super().AsNode()); vp != Viewport.Nil {
 					vp.SetInputAsHandled()
 				}
@@ -281,6 +298,8 @@ type App struct {
 	flushCount      atomic.Uint64
 	quitFramesLeft  int
 	mountedDetached bool
+	windowExitBound bool
+	hoverDirty      atomic.Bool
 	rtDirty         atomic.Bool
 	awake           atomic.Bool
 	mounting        atomic.Bool
@@ -399,6 +418,46 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 	return app
 }
 
+func (a *App) ensureWindowMouseExitHook() {
+	if a == nil || a.windowExitBound || a.node == nil || a.destroyed.Load() {
+		return
+	}
+	rootNode := a.node.Super().AsNode()
+	if !rootNode.IsInsideTree() {
+		return
+	}
+	win := Window.Get(rootNode)
+	if win == Window.Nil {
+		return
+	}
+	a.windowExitBound = true
+	win.OnMouseExited(func() {
+		if a == nil || a.destroyed.Load() || !a.host.HasHoverListeners() {
+			return
+		}
+		a.host.SyncHoveredControl(Control.Nil)
+		if a.HasPendingWork() {
+			a.Flush()
+		}
+	})
+}
+
+func (a *App) syncHover() {
+	if a == nil || a.destroyed.Load() || a.node == nil || !a.host.HasHoverListeners() {
+		return
+	}
+	a.ensureWindowMouseExitHook()
+	rootNode := a.node.Super().AsNode()
+	if !rootNode.IsInsideTree() {
+		return
+	}
+	vp := Viewport.Get(rootNode)
+	if vp == Viewport.Nil {
+		return
+	}
+	a.host.SyncHoveredControl(vp.GuiGetHoveredControl())
+}
+
 func (a *App) RootNode() *UIRootNode                      { return a.node }
 func (a *App) Control() Control.Instance                  { return a.node.Super() }
 func (a *App) Runtime() *signals.Runtime                  { return a.srt }
@@ -430,7 +489,7 @@ func (a *App) HasPendingWork() bool {
 }
 
 func (a *App) shouldProcess() bool {
-	return !a.destroyed.Load() && (a.HasPendingWork() || a.quitFramesLeft > 0)
+	return !a.destroyed.Load() && (a.HasPendingWork() || a.hoverDirty.Load() || a.quitFramesLeft > 0)
 }
 
 func (a *App) setNodeProcess(enable bool) {

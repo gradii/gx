@@ -28,7 +28,10 @@ type _gxVal_TTooltip_Placement interface {
 
 var _gxTView_TTooltip = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TTooltip", File: "tooltip.gx", Line: 5}
 
-var _gxClasses_TTooltip_0 = []*style.Class{_gxStyle_TTooltip_tip}
+var (
+	_gxClasses_TTooltip_0 = []*style.Class{_gxStyle_TTooltip_tip}
+	_gxLayout_TTooltip_0  = style.LayoutSpec{Mask: style.LayoutHasMouseFilter, MouseFilter: style.MouseIgnore}
+)
 
 type _tTooltipSubBlock1 struct {
 	n0    runtime.NodeID
@@ -124,7 +127,7 @@ func (u TTooltip) Mount(m *runtime.Assembler) {
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			m.MountPortal("tooltip", runtime.ViewFunc(func(m *runtime.Assembler) {
-				_n0 := m.ElemBeginStyled(schema.Panel, _gxClasses_TTooltip_0, style.LayoutSpec{})
+				_n0 := m.ElemBeginStyled(schema.Panel, _gxClasses_TTooltip_0, _gxLayout_TTooltip_0)
 				m.Host().SetTestID(_n0, "ttooltip-card")
 //line tooltip.gx:28
 				m.BindControlRef(&u.popupRef, _n0)
@@ -138,7 +141,7 @@ func (u TTooltip) Mount(m *runtime.Assembler) {
 					}),
 				}}, runtime.ViewFunc(func(m *runtime.Assembler) {
 					_sb := &_tTooltipSubBlock1{}
-					_sb.n0 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
+					_sb.n0 = m.ElemLeaf(schema.Label, nil, _gxLayout_TTooltip_0)
 					_host := m.Host()
 					m.WatchBlock(m.CurrentBlock(), false, func() {
 //line tooltip.gx:32

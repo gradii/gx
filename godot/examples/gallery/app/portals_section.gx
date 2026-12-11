@@ -1,0 +1,140 @@
+package app
+
+import (
+	"fmt"
+	"github.com/gradii/gx/godot/examples/gallery/components"
+	"github.com/gradii/gx/tkit"
+)
+
+// PortalsChoreoSection showcases Angular CDK NodePortal live node teleportation,
+// parameterized <PortalTemplate[C]> + <PortalOutlet>, and Godot 4.8 C++ Tween choreography.
+component (u *PortalsChoreoSection) PortalsChoreoSection(
+	model PodBay: string = "A",
+	model PodTicks: int = 1,
+) state {
+	<style>
+		.hint { font-size: 12; color: $text.secondary; }
+		.tipTitle { font-size: 13; bold: true; color: $accent.primary; }
+		.bay {
+			padding: 10;
+			radius: 8;
+			bg: $surface.input;
+			border: 1 $border.subtle;
+			min-size: 0 72;
+		}
+		.bayActive { border: 1 $accent.primary; }
+		.pod { padding: 10 12; radius: 6; bg: $surface.elevated; border: 1 $accent.primary; }
+		.choreoStage {
+			padding: 14 20;
+			radius: 8;
+			bg: $surface.elevated;
+			border: 1 $accent.primary;
+			min-size: 200 54;
+		}
+		.morphBar { padding: 8 12; radius: 6; bg: $accent.primary; min-size: 120 30; }
+		.morphText { font-size: 12; bold: true; color: $text.inverse; }
+		.chip { padding: 6 10; radius: 6; bg: $surface.elevated; border: 1 $border.default; }
+	</style>
+
+	<VBox gap=0 expand="both">
+		<PortalTemplate[PodDiagnostic] ref={&u.diagCompactTpl} context={u.compactDiagCtx()} @transition:fade=120ms let:d>
+			<HBox gap=8 expand="h">
+				<components.StatusPill Label={d.Tag} Tone="accent" />
+				<Label text={fmt.Sprintf("%s · Ticks: %d · Bay %s", u.podNote.Get(), u.PodTicks.Get(), u.PodBay.Get())} />
+			</HBox>
+		</PortalTemplate>
+		<PortalTemplate[PodDiagnostic] ref={&u.diagDetailedTpl} context={u.detailedDiagCtx()} @transition:fade=120ms let:d>
+			<VBox gap=4 expand="h">
+				<Label class="tipTitle" text={fmt.Sprintf("%s (Bay %s)", d.Title, u.PodBay.Get())} />
+				<Label text={fmt.Sprintf("Stateful Pod Note: %q  ·  Cumulative Signal Ticks: %d", u.podNote.Get(), u.PodTicks.Get())} />
+				<Label class="hint" text="Rendered via zero-inline-node <PortalTemplate[PodDiagnostic] context={...} let:d> + <PortalOutlet>" />
+			</VBox>
+		</PortalTemplate>
+		<HBox gap=12 expand="both">
+			<tkit.TCard Title="Angular CDK NodePortal & TemplatePortal[C] Teleportation" expand="both">
+				<Label class="hint" text="Type into the Pod or click +1 Tick, then teleport the live Godot Node across bays without unmounting:" />
+				<HBox gap=8 expand="h">
+					<tkit.TButton Label="Origin Bay A" Variant={u.bayButtonVariant("A")} @Click={u.movePodToBay("A")} testID="btn-pod-bay-a" />
+					<tkit.TButton Label="Teleport -> Bay B" Variant={u.bayButtonVariant("B")} @Click={u.movePodToBay("B")} testID="btn-pod-bay-b" />
+					<tkit.TButton Label="Teleport -> Bay C" Variant={u.bayButtonVariant("C")} @Click={u.movePodToBay("C")} testID="btn-pod-bay-c" />
+				</HBox>
+				<Panel class="bay" class:bayActive={u.PodBay.Get() == "A"} expand="h" testID="pod-bay-a">
+					<VBox gap=6 expand="h">
+						<Label class="hint" text="Bay A (Origin Parent — NodePortal auto-restores here on Detach):" />
+						<Panel ref={&u.podNodeRef} class="pod" expand="h" testID="stateful-pod">
+							<HBox gap=8 expand="h">
+								<tkit.TInput model:Value={u.podNote} Placeholder="Stateful pod note..." />
+								<tkit.TButton Label={fmt.Sprintf("+1 Tick (%d)", u.PodTicks.Get())} Variant={tkit.VariantPrimary} @Click={u.incrementPodTicks()} testID="btn-pod-tick" />
+							</HBox>
+						</Panel>
+					</VBox>
+				</Panel>
+				<HBox gap=8 expand="h">
+					<Panel class="bay" class:bayActive={u.PodBay.Get() == "B"} expand="both" testID="pod-bay-b">
+						<VBox gap=6 expand="h">
+							<Label class="hint" text="Bay B (<PortalOutlet>):" />
+							<PortalOutlet portal={u.bayBPortal.Get()} />
+						</VBox>
+					</Panel>
+					<Panel class="bay" class:bayActive={u.PodBay.Get() == "C"} expand="both" testID="pod-bay-c">
+						<VBox gap=6 expand="h">
+							<Label class="hint" text="Bay C (<PortalOutlet>):" />
+							<PortalOutlet portal={u.bayCPortal.Get()} />
+						</VBox>
+					</Panel>
+				</HBox>
+				<HSeparator />
+				<HBox gap=8 expand="h">
+					<Label class="hint" text="TemplatePortal[C] Outlet:" expand="h" />
+					<tkit.TButton Label="Compact" Variant={u.tplButtonVariant("compact")} @Click={u.setDiagMode("compact")} testID="btn-tpl-compact" />
+					<tkit.TButton Label="Detailed" Variant={u.tplButtonVariant("detailed")} @Click={u.setDiagMode("detailed")} testID="btn-tpl-detailed" />
+					<tkit.TButton Label="Detach" Variant={u.tplButtonVariant("none")} @Click={u.setDiagMode("none")} />
+				</HBox>
+				<Panel class="bay" expand="h" testID="diag-template-outlet">
+					<PortalOutlet portal={u.activeDiagTemplate()} />
+				</Panel>
+			</tkit.TCard>
+			<tkit.TCard Title="Godot 4.8 C++ Tween Choreography & Two-Phase @for Leave" expand="both">
+				<Label class="hint" text="100% C++ SceneTree Tweens (0 per-frame CGo callbacks):" />
+				<Center expand="h">
+					<Panel ref={&u.choreoBoxRef} class="choreoStage" testID="choreo-target">
+						<Label text={fmt.Sprintf("C++ Tween Target · Last: %s", u.lastChoreo.Get())} />
+					</Panel>
+				</Center>
+				<HBox gap=8 expand="h">
+					<tkit.TButton Label="Pulse" Variant={tkit.VariantPrimary} @Click={u.runChoreo("pulse")} testID="btn-choreo-pulse" />
+					<tkit.TButton Label="Shake" @Click={u.runChoreo("shake")} testID="btn-choreo-shake" />
+					<tkit.TButton Label="Chain (Scale + Tilt)" @Click={u.runChoreo("chain")} testID="btn-choreo-chain" />
+				</HBox>
+				<HSeparator />
+				<HBox gap=8 expand="h">
+					<Label class="hint" text={fmt.Sprintf("Spring @tween:minWidth (%.0fpx):", u.morphWidth.Get())} expand="h" />
+					<components.SegmentedControl Options={u.morphOpts} Value={u.morphWidthModel()} />
+				</HBox>
+				<HBox expand="h">
+					<Panel class="morphBar" minWidth={u.morphWidth.Get()} @tween:minWidth="240ms spring">
+						<Label class="morphText" text={fmt.Sprintf("%.0f px", u.morphWidth.Get())} />
+					</Panel>
+				</HBox>
+				<HSeparator />
+				<HBox gap=8 expand="h">
+					<Label class="hint" text="Two-Phase @for Enter/Leave (@transition:scale=160ms):" expand="h" />
+					<tkit.TButton Label="+ Spawn Chip" Variant={tkit.VariantPrimary} @Click={u.spawnAnimChip()} testID="btn-spawn-chip" />
+					<tkit.TButton Label="Clear" Variant={tkit.VariantGhost} @Click={u.clearAnimChips()} testID="btn-clear-chips" />
+				</HBox>
+				<Flow gap=8 expand="h">
+					@for (chip of u.animChips.Get(); track chip.ID) {
+						<Panel class="chip" @transition:scale=160ms>
+							<HBox gap=6>
+								<Label text={chip.Label} />
+								<Button label="×" flat=true @Click={u.removeAnimChip(chip.ID)} />
+							</HBox>
+						</Panel>
+					} @empty {
+						<Label class="hint" text="No active chips — click '+ Spawn Chip' to watch C++ Enter/Leave transitions." />
+					}
+				</Flow>
+			</tkit.TCard>
+		</HBox>
+	</VBox>
+}

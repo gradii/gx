@@ -25,11 +25,11 @@ component (u *TTooltip) TTooltip(
 		<slot />
 		@if u.shouldShow() {
 			<Portal layer="tooltip" @transition:fade=80ms>
-				<Panel ref={&u.popupRef} class="tip" testID="ttooltip-card">
+				<Panel ref={&u.popupRef} class="tip" mouseFilter="ignore" testID="ttooltip-card">
 					@if u.Content != nil {
 						<slot name="Content" />
 					} @else {
-						<Label text={u.Text.Get()} />
+						<Label text={u.Text.Get()} mouseFilter="ignore" />
 					}
 					<popupAnchor raw:Popup={&u.popupRef} raw:Trigger={&u.triggerRef} raw:Cfg={u.anchorCfg()} />
 				</Panel>

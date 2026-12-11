@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gradii/gx/anim"
+	"github.com/gradii/gx/godot/examples/gallery/components"
 	"github.com/gradii/gx/headless"
 	"github.com/gradii/gx/portal"
 	"github.com/gradii/gx/richtext"
@@ -49,18 +50,16 @@ type galleryViewState struct {
 	telemetry         *signals.Signal[bool]
 	volume            *signals.Signal[float64]
 	selectedBackend   *signals.Signal[string]
-	menuOpen          *signals.Signal[bool]
-	popoverOpen       *signals.Signal[bool]
+	podBay            *signals.Signal[string]
+	podTicks          *signals.Signal[int]
 	modalOpen         *signals.Signal[bool]
-	accArchOpen       *signals.Signal[bool]
-	accStatsOpen      *signals.Signal[bool]
+	paletteOpen       *signals.Signal[bool]
 	lastOverlayResult *signals.Signal[string]
 	treeSpec          *signals.Signal[schema.TreeSpec]
-	pulseCardRef      runtime.Ref[runtime.ControlHandle]
 
-	backendOptions []tkit.SelectOption
-	quickActions   []tkit.MenuItem
-	trustedDoc     richtext.Doc
+	backendOptions  []tkit.SelectOption
+	paletteCommands []components.PaletteCommand
+	trustedDoc      richtext.Doc
 }
 
 func (g *GalleryView) Init(c *runtime.Ctx) {
@@ -74,50 +73,59 @@ func (g *GalleryView) Init(c *runtime.Ctx) {
 	g.telemetry = runtime.Signal(c, true)
 	g.volume = runtime.Signal(c, 75.0)
 	g.selectedBackend = runtime.Signal(c, "godot48")
-	g.menuOpen = runtime.Signal(c, false)
-	g.popoverOpen = runtime.Signal(c, false)
+	g.podBay = runtime.Signal(c, "A")
+	g.podTicks = runtime.Signal(c, 1)
 	g.modalOpen = runtime.Signal(c, false)
-	g.accArchOpen = runtime.Signal(c, true)
-	g.accStatsOpen = runtime.Signal(c, true)
+	g.paletteOpen = runtime.Signal(c, false)
 	g.lastOverlayResult = runtime.Signal(c, "Overlay result: none")
 
 	// Component-scoped keyboard shortcuts (auto-unregistered on destroy, isolated under active modals).
+	headless.BindShortcut(c, "CmdOrCtrl+P", g.openPalette)
 	headless.BindShortcut(c, "CmdOrCtrl+T", g.toggleTheme)
 	headless.BindShortcut(c, "CmdOrCtrl+M", g.openSettingsModal)
 	headless.BindShortcut(c, "CmdOrCtrl+K", g.openConfirmOverlay)
-	headless.BindShortcut(c, "CmdOrCtrl+R", func() { g.onQuickAction("reset") })
+	headless.BindShortcut(c, "CmdOrCtrl+R", g.resetDefaults)
 
 	g.backendOptions = []tkit.SelectOption{
 		{Value: "godot48", Label: "Godot 4.8 + graphics.gd"},
 		{Value: "gxtest", Label: "Pure-Go Headless gxtest"},
 		{Value: "custom", Label: "Custom Retained Host"},
 	}
-	g.quickActions = []tkit.MenuItem{
-		{ID: "snapshot", Label: "Capture Frame Snapshot", Shortcut: "CmdOrCtrl+Shift+S"},
-		{ID: "confirm", Label: "Confirm via OpenOverlay", Shortcut: "CmdOrCtrl+K"},
-		{Separator: true},
-		{ID: "reset", Label: "Reset Form Defaults", Shortcut: "CmdOrCtrl+R"},
+	g.paletteCommands = []components.PaletteCommand{
+		{ID: "tab:controls", Category: "Navigate", Label: "Go to Inputs & Overlays"},
+		{ID: "tab:portals", Category: "Navigate", Label: "Go to Portals & C++ Choreography"},
+		{ID: "tab:data", Category: "Navigate", Label: "Go to 100k Virtual List & Table"},
+		{ID: "tab:hierarchy", Category: "Navigate", Label: "Go to Hierarchy & Mission Task Board"},
+		{ID: "tab:richtext", Category: "Navigate", Label: "Go to RichText & Crash Isolation"},
+		{ID: "act:theme", Category: "Theme", Label: "Toggle Dark / Light Theme", Shortcut: "⌘T"},
+		{ID: "act:confirm", Category: "Overlay", Label: "Open Confirm Deployment Dialog", Shortcut: "⌘K"},
+		{ID: "act:alert", Category: "Overlay", Label: "Open Critical Alert Dialog"},
+		{ID: "act:modal", Category: "Overlay", Label: "Open Nested FocusTrap Modal", Shortcut: "⌘M"},
+		{ID: "act:reset", Category: "State", Label: "Reset Colony Defaults", Shortcut: "⌘R"},
 	}
 	g.treeSpec = runtime.Signal(c, schema.TreeSpec{
-		Columns:             []schema.TreeColumn{{Title: "Package", Expand: true}, {Title: "CGO", MinWidth: 80}},
+		Columns:             []schema.TreeColumn{{Title: "Component / Module", Expand: true}, {Title: "Track", MinWidth: 90}},
 		HideRoot:            true,
 		ColumnTitlesVisible: true,
-		SelectedKey:         "runtime",
+		SelectedKey:         "gallery",
 		Rows: []schema.TreeRow{
 			{
-				Key:   "core",
-				Cells: []string{"github.com/gradii/gx", "0 (Pure Go)"},
+				Key:   "gallery",
+				Cells: []string{"gallery/app (Composed Multi-Component Shell)", ".gx + Go"},
 				Children: []schema.TreeRow{
-					{Key: "runtime", Cells: []string{"gx/runtime (104 B BlockHead + Depth Queue + DI)", "0"}, Selectable: true},
-					{Key: "portal", Cells: []string{"gx/portal (Angular CDK Component/Template/NodePortal)", "0"}, Selectable: true},
-					{Key: "compiler", Cells: []string{"gx/compiler + vet (.gx AOT + 7 Static Role Rules)", "0"}, Selectable: true},
-					{Key: "tkit", Cells: []string{"gx/tkit (16+ Core T* Components + FocusTrap)", "0"}, Selectable: true},
+					{Key: "header", Cells: []string{"GalleryHeader + ColonyKpiStrip", ".gx"}, Selectable: true},
+					{Key: "controls", Cells: []string{"ControlsSection (Two-Way + Tooltips + Overlays)", ".gx"}, Selectable: true},
+					{Key: "portals", Cells: []string{"PortalsChoreoSection (NodePortal + C++ Tween)", ".gx"}, Selectable: true},
+					{Key: "taskboard", Cells: []string{"ColonyTaskBoard (Pure-Go ui.Comp <-> .gx)", "Pure Go"}, Selectable: true},
 				},
 			},
 			{
-				Key:        "godot",
-				Cells:      []string{"github.com/gradii/gx/godot (Godot 4.8 + C++ Tween)", "GDExtension"},
-				Selectable: true,
+				Key:   "components",
+				Cells: []string{"gallery/components (Reusable Custom Widgets)", ".gx"},
+				Children: []schema.TreeRow{
+					{Key: "statcard", Cells: []string{"StatCard + StatusPill + SegmentedControl", ".gx"}, Selectable: true},
+					{Key: "palette", Cells: []string{"CommandPalette (Search + Arrow Navigation)", ".gx"}, Selectable: true},
+				},
 			},
 		},
 	})
@@ -131,8 +139,10 @@ func (g *GalleryView) Init(c *runtime.Ctx) {
 			richtext.Italic(richtext.Text("italic")),
 			richtext.Text(", "),
 			richtext.Code("inline code"),
-			richtext.Text(", and "),
-			richtext.Colored(style.Hex(0x818CF8), richtext.Link("doc", "architecture", "View spec", richtext.Text("typed metadata links"))),
+			richtext.Text(", and clickable "),
+			richtext.Colored(style.Hex(0x818CF8), richtext.Link("doc", "architecture", "Click to inspect spec", richtext.Text("architecture spec"))),
+			richtext.Text(" / "),
+			richtext.Colored(style.Hex(0x34D399), richtext.Link("action", "open-portals", "Jump to Portals tab", richtext.Text("jump to Portals tab"))),
 			richtext.Text("."),
 		),
 		richtext.BulletList(
@@ -141,8 +151,6 @@ func (g *GalleryView) Init(c *runtime.Ctx) {
 		),
 	)
 }
-
-func (g *GalleryView) primaryVariant() tkit.ButtonVariant { return tkit.VariantPrimary }
 
 func (g *GalleryView) isDarkTheme() bool {
 	if g.themeCtrl == nil {
@@ -153,16 +161,16 @@ func (g *GalleryView) isDarkTheme() bool {
 
 func (g *GalleryView) themeLabel() string {
 	if g.isDarkTheme() {
-		return "Theme: DarkTokens ($surface.canvas #0F1117)"
+		return "DarkTokens (#0F1117)"
 	}
-	return "Theme: LightTokens ($surface.canvas #F8FAFC)"
+	return "LightTokens (#F8FAFC)"
 }
 
 func (g *GalleryView) toggleThemeButtonText() string {
 	if g.isDarkTheme() {
-		return "Switch to Light Theme"
+		return "Light Theme"
 	}
-	return "Switch to Dark Theme"
+	return "Dark Theme"
 }
 
 func (g *GalleryView) toggleTheme() {
@@ -176,24 +184,52 @@ func (g *GalleryView) toggleTheme() {
 	}
 }
 
+func (g *GalleryView) selectTab(tabID string) {
+	g.activeTab.Set(tabID)
+}
+
+func (g *GalleryView) openPalette()        { g.paletteOpen.Set(true) }
+func (g *GalleryView) openSettingsModal()  { g.modalOpen.Set(true) }
+func (g *GalleryView) closeSettingsModal() { g.modalOpen.Set(false) }
+
 func (g *GalleryView) pushSampleToast() {
 	g.toasts.Success("Signal Toast delivered via hierarchical ToastToken DI!")
 }
 
-func (g *GalleryView) pulseControlsCard() {
-	h, ok := g.pulseCardRef.Get()
-	if !ok || h == nil {
-		return
-	}
-	if len(g.projectName.Get()) == 0 {
-		h.Tween(anim.Shake(6, 220*time.Millisecond))
-		return
-	}
-	h.Tween(anim.Pulse(1.03, 160*time.Millisecond))
+func (g *GalleryView) resetDefaults() {
+	g.projectName.Set("Asteroid Alpha")
+	g.volume.Set(75.0)
+	g.autoSave.Set(true)
+	g.toasts.Info("Restored default colony configuration")
 }
 
 func (g *GalleryView) overlayResultText() string {
 	return g.lastOverlayResult.Get()
+}
+
+func (g *GalleryView) onPaletteCommand(cmdID string) {
+	switch cmdID {
+	case "tab:controls":
+		g.activeTab.Set("controls")
+	case "tab:portals":
+		g.activeTab.Set("portals")
+	case "tab:data":
+		g.activeTab.Set("data")
+	case "tab:hierarchy":
+		g.activeTab.Set("hierarchy")
+	case "tab:richtext":
+		g.activeTab.Set("richtext")
+	case "act:theme":
+		g.toggleTheme()
+	case "act:confirm":
+		g.openConfirmOverlay()
+	case "act:alert":
+		g.openAlertOverlay()
+	case "act:modal":
+		g.openSettingsModal()
+	case "act:reset":
+		g.resetDefaults()
+	}
 }
 
 func (g *GalleryView) openConfirmOverlay() {
@@ -242,36 +278,59 @@ func (g *GalleryView) openConfirmOverlay() {
 	})
 }
 
-func (g *GalleryView) openSettingsModal()  { g.modalOpen.Set(true) }
-func (g *GalleryView) closeSettingsModal() { g.modalOpen.Set(false) }
-func (g *GalleryView) toggleMenu()         { g.menuOpen.Set(!g.menuOpen.Get()) }
-func (g *GalleryView) togglePopover()      { g.popoverOpen.Set(!g.popoverOpen.Get()) }
+func (g *GalleryView) openAlertOverlay() {
+	content := portal.NewComponentPortal(ui.Comp("CriticalAlertModal", func(c *runtime.Ctx) runtime.View {
+		inj := c.Injector()
+		ovRef := headless.OverlayRefToken.Inject(c)
+		var cardRef runtime.Ref[runtime.ControlHandle]
+		ovRef.SetPanelRef(&cardRef)
+		return ui.Panel(
+			ui.Center(
+				ui.VBox(
+					tkit.TCard{}.
+						WithTitle("Reactor Pressure Alert (Locked Backdrop)").
+						WithTestID("alert-overlay-card").
+						WithChildren(
+							ui.Label("Outside clicks are blocked by AlertOverlayConfig — click Acknowledge or press Escape."),
+							ui.HBox(
+								tkit.TButton{}.
+									WithLabel("Acknowledge").
+									WithVariant(tkit.VariantDanger).
+									WithClick(func() { headless.CloseOverlayWith(inj, "alert-acknowledged") }).
+									WithTestID("alert-overlay-ack"),
+							).Gap(8),
+						),
+				).Ref(&cardRef).Transition(anim.Scale(140*time.Millisecond, 0.95)),
+			).ExpandBoth(),
+		).Class(confirmBackdropClass).ExpandBoth()
+	}), portal.WithTransition(anim.Fade(140*time.Millisecond)))
 
-func (g *GalleryView) projectNameError() string {
-	if len(g.projectName.Get()) == 0 {
-		return "Project name cannot be empty"
-	}
-	return ""
-}
-
-func (g *GalleryView) onQuickAction(id string) {
-	switch id {
-	case "confirm":
-		g.openConfirmOverlay()
-		return
-	case "reset":
-		g.projectName.Set("Asteroid Alpha")
-		g.volume.Set(75.0)
-	}
-	g.toasts.Info("Executed action: " + id)
+	ref := headless.OpenOverlay[string](g.origin, content, headless.AlertOverlayConfig())
+	ref.OnClosed(func(res string, ok bool) {
+		if ok {
+			g.lastOverlayResult.Set("Overlay result: " + res)
+			g.toasts.Info("Alert resolved: " + res)
+		} else {
+			g.lastOverlayResult.Set("Overlay result: alert escaped")
+		}
+	})
 }
 
 func (g *GalleryView) onTreeSelect(key string) {
-	g.toasts.Info("Selected tree package: " + key)
+	g.toasts.Info("Selected component node: " + key)
 }
 
-// BuildGalleryRoot constructs the full GalleryView wired with its 100,000-row
-// TVirtualList, sortable TTable, and interactive TErrorBoundary crash demo.
+func (g *GalleryView) onRichLinkClick(ev schema.MetaLinkEvent) {
+	if ev.Kind == "action" && ev.Payload == "open-portals" {
+		g.activeTab.Set("portals")
+		g.toasts.Info("Navigated to Portals & C++ Choreography tab")
+		return
+	}
+	g.toasts.Info(fmt.Sprintf("RichText link -> %s:%s", ev.Kind, ev.Payload))
+}
+
+// BuildGalleryRoot constructs the composed GalleryView wired with its 100,000-row
+// TVirtualList, interactive sortable TTable, Pure-Go ColonyTaskBoard, and TErrorBoundary demo.
 func BuildGalleryRoot(srt *signals.Runtime) runtime.View {
 	const totalVirtual = 100_000
 	subsystems := [4]string{"runtime.Flush", "headless.HeightTree", "godot.ThemeCache", "compiler.vet"}
@@ -285,12 +344,35 @@ func BuildGalleryRoot(srt *signals.Runtime) runtime.View {
 	}
 	vRowsSig := srt.NewSignal(vData, signals.SignalOptions[[]VirtualLogRow]{Equal: runtime.AlwaysUpdate[[]VirtualLogRow]})
 
-	tRowsSig := srt.NewSignal([]ServiceMetricRow{
-		{Name: "Block Reconciler", Status: "Active", CPU: 0.06, Nodes: 42},
-		{Name: "Virtual Viewport", Status: "Pooled", CPU: 0.14, Nodes: 24},
-		{Name: "Inactive Tab #2", Status: "Suspended", CPU: 0.00, Nodes: 18},
-		{Name: "Theme Cache", Status: "Cached", CPU: 0.01, Nodes: 14},
-	}, signals.SignalOptions[[]ServiceMetricRow]{Equal: runtime.AlwaysUpdate[[]ServiceMetricRow]})
+	defaultMetrics := func() []ServiceMetricRow {
+		return []ServiceMetricRow{
+			{Name: "Block Reconciler", Status: "Active", CPU: 0.06, Nodes: 42},
+			{Name: "Virtual Viewport", Status: "Pooled", CPU: 0.14, Nodes: 24},
+			{Name: "Inactive Tab #2", Status: "Suspended", CPU: 0.00, Nodes: 18},
+			{Name: "Theme Cache", Status: "Cached", CPU: 0.01, Nodes: 14},
+		}
+	}
+	tRowsSig := srt.NewSignal(defaultMetrics(), signals.SignalOptions[[]ServiceMetricRow]{Equal: runtime.AlwaysUpdate[[]ServiceMetricRow]})
+	spikeStep := 0
+
+	tasksSig := srt.NewSignal([]ColonyTask{
+		{ID: 1, Title: "Calibrate O2 Scrubber Loop", Priority: "online", Done: true},
+		{ID: 2, Title: "Verify FocusTrap & Subtree Tooltips", Priority: "accent", Done: true},
+		{ID: 3, Title: "Deploy Solar Array Telemetry", Priority: "warn", Done: false},
+	}, signals.SignalOptions[[]ColonyTask]{Equal: runtime.AlwaysUpdate[[]ColonyTask]})
+
+	completedSig := srt.NewComputed(func() int {
+		n := 0
+		for _, t := range tasksSig.Get() {
+			if t.Done {
+				n++
+			}
+		}
+		return n
+	})
+	totalTasksSig := srt.NewComputed(func() int {
+		return len(tasksSig.Get())
+	})
 
 	crashArmed := srt.NewSignal(false)
 
@@ -312,55 +394,90 @@ func BuildGalleryRoot(srt *signals.Runtime) runtime.View {
 		},
 	}
 
-	tableDemo := tkit.TTable[ServiceMetricRow]{
-		Rows:           runtime.S[[]ServiceMetricRow](tRowsSig),
-		RowHeight:      30,
-		ViewportHeight: 240,
-		Columns: []tkit.TableColumn[ServiceMetricRow]{
-			{
-				ID:      "name",
-				Title:   "Subsystem",
-				Width:   160,
-				Compare: func(a, b ServiceMetricRow) int { return cmp.Compare(a.Name, b.Name) },
-				Cell: func(it runtime.In[ServiceMetricRow]) runtime.View {
-					return ui.Text(runtime.Map(it, func(r ServiceMetricRow) string { return r.Name }))
+	tableDemo := ui.VBox(
+		ui.HBox(
+			tkit.TButton{}.
+				WithLabel("Simulate Telemetry Spike").
+				WithVariant(tkit.VariantPrimary).
+				WithClick(func() {
+					spikeStep++
+					rows := defaultMetrics()
+					rows[0].CPU = 0.12 + float64(spikeStep%5)*0.19
+					rows[1].CPU = 0.08 + float64((spikeStep+2)%4)*0.15
+					rows = append(rows, ServiceMetricRow{
+						Name:   fmt.Sprintf("Portal Worker #%d", spikeStep),
+						Status: "Burst",
+						CPU:    0.25 + float64(spikeStep%3)*0.11,
+						Nodes:  8 + spikeStep,
+					})
+					tRowsSig.Set(rows)
+				}),
+			tkit.TButton{}.
+				WithLabel("Reset Metrics").
+				WithVariant(tkit.VariantGhost).
+				WithClick(func() {
+					spikeStep = 0
+					tRowsSig.Set(defaultMetrics())
+				}),
+		).Gap(8),
+		tkit.TTable[ServiceMetricRow]{
+			Rows:           runtime.S[[]ServiceMetricRow](tRowsSig),
+			RowHeight:      30,
+			ViewportHeight: 240,
+			Columns: []tkit.TableColumn[ServiceMetricRow]{
+				{
+					ID:      "name",
+					Title:   "Subsystem",
+					Width:   160,
+					Compare: func(a, b ServiceMetricRow) int { return cmp.Compare(a.Name, b.Name) },
+					Cell: func(it runtime.In[ServiceMetricRow]) runtime.View {
+						return ui.Text(runtime.Map(it, func(r ServiceMetricRow) string { return r.Name }))
+					},
 				},
-			},
-			{
-				ID:    "status",
-				Title: "State",
-				Width: 100,
-				Cell: func(it runtime.In[ServiceMetricRow]) runtime.View {
-					return ui.Text(runtime.Map(it, func(r ServiceMetricRow) string { return r.Status }))
+				{
+					ID:    "status",
+					Title: "State",
+					Width: 100,
+					Cell: func(it runtime.In[ServiceMetricRow]) runtime.View {
+						return ui.Text(runtime.Map(it, func(r ServiceMetricRow) string { return r.Status }))
+					},
 				},
-			},
-			{
-				ID:      "cpu",
-				Title:   "Frame ms",
-				Width:   100,
-				Compare: func(a, b ServiceMetricRow) int { return cmp.Compare(a.CPU, b.CPU) },
-				Cell: func(it runtime.In[ServiceMetricRow]) runtime.View {
-					return ui.Text(runtime.Map(it, func(r ServiceMetricRow) string { return fmt.Sprintf("%.2f ms", r.CPU) }))
+				{
+					ID:      "cpu",
+					Title:   "Frame ms",
+					Width:   100,
+					Compare: func(a, b ServiceMetricRow) int { return cmp.Compare(a.CPU, b.CPU) },
+					Cell: func(it runtime.In[ServiceMetricRow]) runtime.View {
+						return ui.Text(runtime.Map(it, func(r ServiceMetricRow) string { return fmt.Sprintf("%.2f ms", r.CPU) }))
+					},
 				},
 			},
 		},
-	}
+	).Gap(8)
 
 	crashDemo := ui.VBox(
 		ui.Label("Triggering a panic inside TErrorBoundary isolates and replaces ONLY this widget:"),
 		tkit.TButton{}.
-			WithLabel("Trigger Child Watch Panic").
+			WithLabel("Arm & Trigger Subtree Panic").
 			WithVariant(tkit.VariantDanger).
 			WithClick(func() { crashArmed.Set(true) }).
 			WithTestID("btn-trigger-crash"),
 		tkit.TErrorBoundary{
+			Children: ui.Comp("CrashableWidget", func(c *runtime.Ctx) runtime.View {
+				return ui.Text(func() string {
+					if crashArmed.Get() {
+						panic("simulated render fault inside CrashableWidget")
+					}
+					return "Status: Healthy (zero faults)"
+				}).TestID("crashable-label")
+			}),
 			Fallback: func(err any, reset func()) runtime.View {
 				return tkit.TCard{}.
-					WithTitle("Recovered Fault").
+					WithTitle("Isolated Render Fault Caught").
 					WithChildren(
-						ui.Label(fmt.Sprintf("Caught panic: %v", err)),
+						ui.Label(fmt.Sprintf("Recovered: %v", err)),
 						tkit.TButton{}.
-							WithLabel("Reset & Remount Subtree").
+							WithLabel("Disarm & Remount Healthy Subtree").
 							WithVariant(tkit.VariantPrimary).
 							WithClick(func() {
 								crashArmed.Set(false)
@@ -369,17 +486,15 @@ func BuildGalleryRoot(srt *signals.Runtime) runtime.View {
 							WithTestID("btn-recover-crash"),
 					)
 			},
-			Children: ui.Label().TestID("crashable-label").Text(func() string {
-				if crashArmed.Get() {
-					panic("simulated nil-pointer in isolated child widget")
-				}
-				return "Child Subtree Status: Healthy"
-			}),
 		},
 	).Gap(10)
 
-	return GalleryView{}.
-		WithVirtualDemo(virtualDemo).
-		WithTableDemo(tableDemo).
-		WithCrashDemo(crashDemo)
+	return GalleryView{
+		CompletedTasks: runtime.S(completedSig),
+		TotalTasks:     runtime.S(totalTasksSig),
+		VirtualDemo:    virtualDemo,
+		TableDemo:      tableDemo,
+		TaskBoard:      ColonyTaskBoard(tasksSig),
+		CrashDemo:      crashDemo,
+	}
 }

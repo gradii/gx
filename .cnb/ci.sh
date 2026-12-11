@@ -22,7 +22,7 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$script_dir/.." && pwd)
 cd "$repo_root"
 
-gx_packages=("./tkit" "./godot/examples/gallery/app" "./gxtest/internal/letprobe" "./gxtest/internal/portalprobe")
+gx_packages=("./tkit" "./godot/examples/gallery/components" "./godot/examples/gallery/app" "./gxtest/internal/letprobe" "./gxtest/internal/portalprobe")
 
 run_vet() {
   echo "==> go version"
@@ -49,7 +49,7 @@ run_vet() {
   GOWORK=off CGO_ENABLED=0 go run ./cmd/gx check -tests "${gx_packages[@]}"
   echo "==> gx generate freshness check"
   GOWORK=off CGO_ENABLED=0 go run ./cmd/gx generate "${gx_packages[@]}"
-  git diff --exit-code -- 'tkit/*_gx.go' 'godot/examples/gallery/app/*_gx.go' 'gxtest/internal/letprobe/*_gx.go' 'gxtest/internal/portalprobe/*_gx.go'
+  git diff --exit-code -- 'tkit/*_gx.go' 'godot/examples/gallery/components/*_gx.go' 'godot/examples/gallery/app/*_gx.go' 'gxtest/internal/letprobe/*_gx.go' 'gxtest/internal/portalprobe/*_gx.go'
 }
 
 run_test() {

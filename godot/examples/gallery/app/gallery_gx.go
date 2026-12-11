@@ -3,8 +3,7 @@
 package app
 
 import (
-	"fmt"
-	"github.com/gradii/gx/anim"
+	"github.com/gradii/gx/godot/examples/gallery/components"
 	"github.com/gradii/gx/richtext"
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
@@ -16,86 +15,40 @@ var _gxStyle_GalleryView_shell = style.NewClass("GalleryView.shell",
 	style.PaddingAll(16),
 	style.BgToken(style.TokenSurfaceCanvas))
 
-var _gxStyle_GalleryView_topbar = style.NewClass("GalleryView.topbar",
-	style.PaddingXY(16, 10),
-	style.Radius(8),
-	style.BgToken(style.TokenSurfaceElevated),
-	style.BorderToken(1, style.TokenBorderDefault))
-
-var _gxStyle_GalleryView_brand = style.NewClass("GalleryView.brand",
-	style.FontSize(18),
-	style.Bold(),
-	style.FontColorToken(style.TokenTextPrimary))
-
-var _gxStyle_GalleryView_subtitle = style.NewClass("GalleryView.subtitle",
-	style.FontSize(13),
-	style.FontColorToken(style.TokenTextSecondary))
-
-var _gxStyle_GalleryView_hint = style.NewClass("GalleryView.hint",
-	style.FontSize(12),
-	style.FontColorToken(style.TokenTextSecondary))
-
-var _gxTView_GalleryView = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "GalleryView", File: "gallery.gx", Line: 8}
+var _gxTView_GalleryView = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "GalleryView", File: "gallery.gx", Line: 11}
 
 var (
 	_gxClasses_GalleryView_0 = []*style.Class{_gxStyle_GalleryView_shell}
 	_gxLayout_GalleryView_0  = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}
-	_gxClasses_GalleryView_1 = []*style.Class{_gxStyle_GalleryView_topbar}
-	_gxLayout_GalleryView_1  = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}
-	_gxClasses_GalleryView_2 = []*style.Class{_gxStyle_GalleryView_brand}
-	_gxClasses_GalleryView_3 = []*style.Class{_gxStyle_GalleryView_subtitle}
-	_gxClasses_GalleryView_4 = []*style.Class{_gxStyle_GalleryView_hint}
 )
-
-type _galleryViewSubBlock1 struct {
-	runtime.BlockHead
-	n0    runtime.NodeID
-	n1    runtime.NodeID
-	prev0 string
-	prev1 float64
-	init  bool
-}
-
-type _galleryViewSubBlock2 struct {
-	runtime.BlockHead
-	n0    runtime.NodeID
-	prev0 string
-	init  bool
-}
-
-type _galleryViewSubBlock3 struct {
-	runtime.BlockHead
-	n0    runtime.NodeID
-	prev0 string
-	init  bool
-}
-
-type _galleryViewSubBlock4 struct {
-	runtime.BlockHead
-	n0    runtime.NodeID
-	n1    runtime.NodeID
-	prev0 string
-	prev1 string
-	init  bool
-}
 
 type _galleryViewRootBlock struct {
 	runtime.BlockHead
-	n0    runtime.NodeID
-	prev0 string
-	init  bool
 }
 
 type GalleryView struct {
-	VirtualDemo runtime.View
-	TableDemo   runtime.View
-	CrashDemo   runtime.View
-	Mods        runtime.Mods
+	CompletedTasks runtime.In[int]
+	TotalTasks     runtime.In[int]
+	VirtualDemo    runtime.View
+	TableDemo      runtime.View
+	TaskBoard      runtime.View
+	CrashDemo      runtime.View
+	Mods           runtime.Mods
 	galleryViewState
 }
 
 func (_v GalleryView) WithMods(mods runtime.Mods) GalleryView {
 	_v.Mods = _v.Mods.Merge(mods)
+	return _v
+}
+
+func (_v GalleryView) WithCompletedTasks[_gxV runtime.IntVal](v _gxV) GalleryView {
+	_v.CompletedTasks = runtime.ToInInt(v)
+	return _v
+}
+
+func (_v GalleryView) WithTotalTasks[_gxV runtime.IntVal](v _gxV) GalleryView {
+	_v.TotalTasks = runtime.ToInInt(v)
 	return _v
 }
 
@@ -106,6 +59,11 @@ func (_v GalleryView) WithVirtualDemo(views ...runtime.View) GalleryView {
 
 func (_v GalleryView) WithTableDemo(views ...runtime.View) GalleryView {
 	_v.TableDemo = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v GalleryView) WithTaskBoard(views ...runtime.View) GalleryView {
+	_v.TaskBoard = runtime.Fragment(views...)
 	return _v
 }
 
@@ -125,6 +83,10 @@ func (_v GalleryView) WithTestID(id string) GalleryView {
 }
 
 func (g GalleryView) Mount(m *runtime.Assembler) {
+//line gallery.gx:12
+	g.CompletedTasks = g.CompletedTasks.WithDefault(0)
+//line gallery.gx:13
+	g.TotalTasks = g.TotalTasks.WithDefault(0)
 	_b := &_galleryViewRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_GalleryView, g.Mods, func(_ctx *runtime.Ctx) {
 		g.Init(_ctx)
@@ -132,356 +94,200 @@ func (g GalleryView) Mount(m *runtime.Assembler) {
 	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.Panel, _gxClasses_GalleryView_0, _gxLayout_GalleryView_0, g.Mods, false)
 	m.SetDefaultTestID(_n0, "gallery-root", g.Mods)
 	_n1 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_GalleryView_0)
-	runtime.SetStatic(m, _n1, schema.PropGap, 12)
-//line gallery.gx:23
+	runtime.SetStatic(m, _n1, schema.PropGap, 10)
+//line gallery.gx:25
 	(tkit.TToastViewport{}).Mount(m)
-	m.ElemBeginStyled(schema.Panel, _gxClasses_GalleryView_1, _gxLayout_GalleryView_1)
-	_n2 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_GalleryView_1)
-	runtime.SetStatic(m, _n2, schema.PropGap, 10)
-	_n3 := m.ElemLeaf(schema.Label, _gxClasses_GalleryView_2, style.LayoutSpec{})
-	runtime.SetStatic(m, _n3, schema.PropText, "gx — Signal-Driven UI Component Gallery (Godot 4.8)")
-	_b.n0 = m.ElemLeaf(schema.Label, _gxClasses_GalleryView_3, _gxLayout_GalleryView_1)
-//line gallery.gx:28
-	(tkit.TButton{Label: runtime.LazyProp(m, func() string {
+//line gallery.gx:26
+	(GalleryHeader{ThemeLabel: runtime.LazyProp(m, func() string {
+//line gallery.gx:27
+		return g.themeLabel()
+	}), ToggleThemeText: runtime.LazyProp(m, func() string {
 //line gallery.gx:28
 		return g.toggleThemeButtonText()
+	}), Backend: runtime.LazyProp(m, func() string {
+//line gallery.gx:29
+		return g.selectedBackend.Get()
+	}), AutoSave: runtime.LazyProp(m, func() bool {
+//line gallery.gx:30
+		return g.autoSave.Get()
 	}),
-		Click: func() {
-//line gallery.gx:28
+		OpenPalette: func() {
+//line gallery.gx:31
+			g.openPalette()
+		},
+		ToggleTheme: func() {
+//line gallery.gx:32
 			g.toggleTheme()
-		}, Mods: runtime.Mods{TestID: "btn-toggle-theme"}}).Mount(m)
-//line gallery.gx:29
-	(tkit.TButton{Label: runtime.V("Toast"),
-		Click: func() {
-//line gallery.gx:29
+		},
+		PushToast: func() {
+//line gallery.gx:33
 			g.pushSampleToast()
-		}, Mods: runtime.Mods{TestID: "btn-push-toast"}}).Mount(m)
-//line gallery.gx:30
-	(tkit.TButton{Label: runtime.V("Open Settings Modal"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
-//line gallery.gx:30
-		return g.primaryVariant()
-	}),
-		Click: func() {
-//line gallery.gx:30
+		},
+		OpenSettingsModal: func() {
+//line gallery.gx:34
 			g.openSettingsModal()
-		}, Mods: runtime.Mods{TestID: "btn-open-modal"}}).Mount(m)
-	m.ElemEnd()
-	m.ElemEnd()
-//line gallery.gx:33
-	(tkit.TTabs{
-//line gallery.gx:33
-		Active: runtime.ToModel(g.activeTab), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+		}}).Mount(m)
+//line gallery.gx:36
+	(ColonyKpiStrip{ProjectName: runtime.LazyProp(m, func() string {
+//line gallery.gx:37
+		return g.projectName.Get()
+	}), Volume: runtime.LazyProp(m, func() float64 {
+//line gallery.gx:38
+		return g.volume.Get()
+	}), PodBay: runtime.LazyProp(m, func() string {
+//line gallery.gx:39
+		return g.podBay.Get()
+	}), PodTicks: runtime.LazyProp(m, func() int {
 //line gallery.gx:40
-			(tkit.TTabPanel{ID: runtime.V("controls"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
-				_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_GalleryView_0)
-				runtime.SetStatic(m, _n0, schema.PropGap, 12)
-				_n1 := m.ElemBeginStyled(schema.Panel, nil, _gxLayout_GalleryView_0)
+		return g.podTicks.Get()
+	}), CompletedTasks: runtime.LazyProp(m, func() int {
+//line gallery.gx:41
+		return g.CompletedTasks.Get()
+	}), TotalTasks: runtime.LazyProp(m, func() int {
 //line gallery.gx:42
-				m.BindControlRef(&g.pulseCardRef, _n1)
+		return g.TotalTasks.Get()
+	}),
 //line gallery.gx:43
-				(tkit.TCard{Title: runtime.V("Two-Way Signal Controls & C++ @tween"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
-					_sb := &_galleryViewSubBlock1{}
-					m.EnterAOTSub(&_sb.BlockHead, &runtime.TViewBranch)
-//line gallery.gx:44
-					(tkit.TInput{
+		SelectTab: g.selectTab}).Mount(m)
 //line gallery.gx:45
-						Value: runtime.ToModel(g.projectName), Placeholder: runtime.V("Enter colony or project name..."), Error: runtime.LazyProp(m, func() string {
-//line gallery.gx:47
-							return g.projectNameError()
-						}), Clearable: runtime.V(true), Mods: runtime.Mods{TestID: "gallery-input-name"}}).Mount(m)
-					_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_GalleryView_1)
-					runtime.SetStatic(m, _n0, schema.PropGap, 12)
-//line gallery.gx:52
-					(tkit.TCheckbox{
-//line gallery.gx:52
-						Checked: runtime.ToModel(g.autoSave), Label: runtime.V("Enable Auto-Save")}).Mount(m)
+	(tkit.TTabs{
+//line gallery.gx:45
+		Active: runtime.ToModel(g.activeTab), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
 //line gallery.gx:53
-					(tkit.TSwitch{
-//line gallery.gx:53
-						Checked: runtime.ToModel(g.telemetry), Label: runtime.V("Frame Telemetry")}).Mount(m)
-					m.ElemEnd()
-					_sb.n0 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
-//line gallery.gx:57
-					(tkit.TSlider{
-//line gallery.gx:57
-						Value: runtime.ToModel(g.volume), Min: runtime.V(0.0), Max: runtime.V(100.0), Step: runtime.V(1.0)}).Mount(m)
-//line gallery.gx:58
-					(tkit.TNumberInput{
-//line gallery.gx:58
-						Value: runtime.ToModel(g.volume), Min: runtime.V(0.0), Max: runtime.V(100.0), Step: runtime.V(5.0)}).Mount(m)
-					_sb.n1 = m.ElemLeaf(schema.ProgressBar, nil, _gxLayout_GalleryView_1)
-					m.Host().SetTestID(_sb.n1, "gallery-tween-progress")
-					runtime.SetStatic(m, _sb.n1, schema.PropAriaLabel, "Master volume meter")
-					_n1 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_GalleryView_1)
-					runtime.SetStatic(m, _n1, schema.PropGap, 8)
-//line gallery.gx:67
-					(tkit.TButton{Label: runtime.V("Pulse Card (C++ Tween)"),
-						Click: func() {
-//line gallery.gx:67
-							g.pulseControlsCard()
-						}, Mods: runtime.Mods{TestID: "btn-pulse-tween"}}).Mount(m)
-					_n2 := m.ElemLeaf(schema.Label, _gxClasses_GalleryView_4, _gxLayout_GalleryView_1)
-					runtime.SetStatic(m, _n2, schema.PropText, "Shortcuts: Cmd/Ctrl+T Theme · Cmd/Ctrl+K Confirm · Cmd/Ctrl+M Modal")
-					m.ElemEnd()
-					_host := m.Host()
-					m.WatchBlock(&_sb.BlockHead, false, func() {
+			(tkit.TTabPanel{ID: runtime.V("controls"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line gallery.gx:54
+				(ControlsSection{
 //line gallery.gx:55
-						volText := fmt.Sprintf("Master Volume: %.0f%%", g.volume.Get())
-						_ = volText
+					ProjectName: runtime.ToModel(g.projectName),
 //line gallery.gx:56
-						_v0 := volText
+					AutoSave: runtime.ToModel(g.autoSave),
+//line gallery.gx:57
+					Telemetry: runtime.ToModel(g.telemetry),
+//line gallery.gx:58
+					Volume: runtime.ToModel(g.volume),
+//line gallery.gx:59
+					SelectedBackend: runtime.ToModel(g.selectedBackend), BackendOptions: runtime.LazyProp(m, func() []tkit.SelectOption {
 //line gallery.gx:60
-						_v1 := g.volume.Get()
-						if !_sb.init || _v0 != _sb.prev0 {
-							_sb.prev0 = _v0
-							_host.SetString(_sb.n0, schema.PropText.ID, _v0)
-						}
-						if !_sb.init {
-							_sb.prev1 = _v1
-							_host.SetFloat(_sb.n1, schema.PropValue.ID, _v1)
-						} else if !runtime.EqFloat64(_v1, _sb.prev1) {
-							_sb.prev1 = _v1
-							_host.StartTween(_sb.n1, anim.ValueTo(_v1, 180*1_000_000).Trans(anim.TransCubic), nil)
-						}
-						_sb.init = true
-					})
-					m.LeaveAOT()
-				}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
-				m.ElemEnd()
-//line gallery.gx:72
-				(tkit.TCard{Title: runtime.V("Overlays, Portals, Menus & FocusTrap"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
-					_sb := &_galleryViewSubBlock3{}
-					m.EnterAOTSub(&_sb.BlockHead, &runtime.TViewBranch)
-					_n0 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
-					runtime.SetStatic(m, _n0, schema.PropText, "Select Target Backend (Typeahead + Arrow Keys):")
-//line gallery.gx:74
-					(tkit.TSelect{Options: runtime.LazyProp(m, func() []tkit.SelectOption {
-//line gallery.gx:74
 						return g.backendOptions
+					}), OverlayResult: runtime.LazyProp(m, func() string {
+//line gallery.gx:61
+						return g.overlayResultText()
 					}),
-//line gallery.gx:74
-						Value: runtime.ToModel(g.selectedBackend), Searchable: runtime.V(true), Mods: runtime.Mods{TestID: "gallery-select-backend"}}).Mount(m)
-					_n1 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_GalleryView_1)
-					runtime.SetStatic(m, _n1, schema.PropGap, 10)
-//line gallery.gx:76
-					(tkit.TMenu{
-//line gallery.gx:76
-						Open: runtime.ToModel(g.menuOpen), Items: runtime.LazyProp(m, func() []tkit.MenuItem {
-//line gallery.gx:76
-							return g.quickActions
-						}),
-//line gallery.gx:76
-						Select: g.onQuickAction, Trigger: runtime.ViewFunc(func(m *runtime.Assembler) {
-//line gallery.gx:78
-							(tkit.TButton{Label: runtime.V("Quick Actions ▾"),
-								Click: func() {
-//line gallery.gx:78
-									g.toggleMenu()
-								}}).Mount(m)
-						})}).Mount(m)
-//line gallery.gx:81
-					(tkit.TPopover{
-//line gallery.gx:81
-						Open: runtime.ToModel(g.popoverOpen), Trigger: runtime.ViewFunc(func(m *runtime.Assembler) {
-//line gallery.gx:83
-							(tkit.TButton{Label: runtime.V("Inspector Popover"),
-								Click: func() {
-//line gallery.gx:83
-									g.togglePopover()
-								}}).Mount(m)
-						}), Content: runtime.ViewFunc(func(m *runtime.Assembler) {
-							_sb := &_galleryViewSubBlock2{}
-							m.EnterAOTSub(&_sb.BlockHead, &runtime.TViewBranch)
-							_n0 := m.ElemBegin(schema.VBox)
-							runtime.SetStatic(m, _n0, schema.PropGap, 6)
-							_n1 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
-							runtime.SetStatic(m, _n1, schema.PropText, "4-Edge Auto-Flip Popover")
-							_sb.n0 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
-							m.ElemEnd()
-							_host := m.Host()
-							m.WatchBlock(&_sb.BlockHead, false, func() {
-//line gallery.gx:88
-								_v0 := fmt.Sprintf("Selected: %s", g.selectedBackend.Get())
-								if !_sb.init || _v0 != _sb.prev0 {
-									_sb.prev0 = _v0
-									_host.SetString(_sb.n0, schema.PropText.ID, _v0)
-								}
-								_sb.init = true
-							})
-							m.LeaveAOT()
-						})}).Mount(m)
-//line gallery.gx:92
-					(tkit.TTooltip{Text: runtime.V("Zero-wrapper hover tooltip mounted via Portal"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
-//line gallery.gx:93
-						(tkit.TButton{Label: runtime.V("Hover Tooltip")}).Mount(m)
-					})}).Mount(m)
-					m.ElemEnd()
-					_n2 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_GalleryView_1)
-					runtime.SetStatic(m, _n2, schema.PropGap, 10)
-//line gallery.gx:97
-					(tkit.TButton{Label: runtime.V("Confirm Action (OpenOverlay)"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
-//line gallery.gx:97
-						return g.primaryVariant()
-					}),
-						Click: func() {
-//line gallery.gx:97
-							g.openConfirmOverlay()
-						}, Mods: runtime.Mods{TestID: "btn-imperative-overlay"}}).Mount(m)
-					_sb.n0 = m.ElemLeaf(schema.Label, _gxClasses_GalleryView_4, _gxLayout_GalleryView_1)
-					m.Host().SetTestID(_sb.n0, "lbl-overlay-result")
-					m.ElemEnd()
-					_host := m.Host()
-					m.WatchBlock(&_sb.BlockHead, false, func() {
-//line gallery.gx:98
-						_v0 := g.overlayResultText()
-						if !_sb.init || _v0 != _sb.prev0 {
-							_sb.prev0 = _v0
-							_host.SetString(_sb.n0, schema.PropText.ID, _v0)
-						}
-						_sb.init = true
-					})
-					m.LeaveAOT()
-				}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
-				m.ElemEnd()
+					OpenConfirm: func() {
+//line gallery.gx:62
+						g.openConfirmOverlay()
+					},
+					OpenAlert: func() {
+//line gallery.gx:63
+						g.openAlertOverlay()
+					},
+					ResetDefaults: func() {
+//line gallery.gx:64
+						g.resetDefaults()
+					}}).Mount(m)
 			}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
-//line gallery.gx:103
+//line gallery.gx:67
+			(tkit.TTabPanel{ID: runtime.V("portals"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line gallery.gx:68
+				(PortalsChoreoSection{
+//line gallery.gx:68
+					PodBay: runtime.ToModel(g.podBay),
+//line gallery.gx:68
+					PodTicks: runtime.ToModel(g.podTicks)}).Mount(m)
+			}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
+//line gallery.gx:70
 			(tkit.TTabPanel{ID: runtime.V("data"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
 				_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_GalleryView_0)
 				runtime.SetStatic(m, _n0, schema.PropGap, 12)
-//line gallery.gx:105
+//line gallery.gx:72
 				(tkit.TCard{Title: runtime.V("100,000-Row Chunked HeightTree Virtual List"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
 					m.Project(g.VirtualDemo)
 				}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
-//line gallery.gx:108
+//line gallery.gx:75
 				(tkit.TCard{Title: runtime.V("3-State Sortable Virtual Data Table"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
 					m.Project(g.TableDemo)
 				}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
 				m.ElemEnd()
 			}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
-//line gallery.gx:113
+//line gallery.gx:80
 			(tkit.TTabPanel{ID: runtime.V("hierarchy"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
-//line gallery.gx:114
-				(tkit.TSplitPane{Offset: runtime.V(320), First: runtime.ViewFunc(func(m *runtime.Assembler) {
-					_n0 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_GalleryView_0)
-					runtime.SetStatic(m, _n0, schema.PropGap, 8)
-//line gallery.gx:117
-					(tkit.TAccordion{Title: runtime.V("Engine Architecture"),
-//line gallery.gx:117
-						Open: runtime.ToModel(g.accArchOpen), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
-							_n0 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
-							runtime.SetStatic(m, _n0, schema.PropText, "1. Zero-VDOM Block + Fine-Grained CreateWatch (104 B BlockHead)")
-							_n1 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
-							runtime.SetStatic(m, _n1, schema.PropText, "2. Depth-Sorted Topological Flush Queue (0 allocs/op)")
-							_n2 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
-							runtime.SetStatic(m, _n2, schema.PropText, "3. Schedule-Time effHidden Zero-CPU Suspension")
-							_n3 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
-							runtime.SetStatic(m, _n3, schema.PropText, "4. Zero-Dep Static Role-Flow Analyzer (gx check)")
-						})}).Mount(m)
-//line gallery.gx:123
-					(tkit.TAccordion{Title: runtime.V("Active Colony Summary"),
-//line gallery.gx:123
-						Open: runtime.ToModel(g.accStatsOpen), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
-							_sb := &_galleryViewSubBlock4{}
-							m.EnterAOTSub(&_sb.BlockHead, &runtime.TViewBranch)
-							_sb.n0 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
-							_sb.n1 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
-							_host := m.Host()
-							m.WatchBlock(&_sb.BlockHead, false, func() {
-//line gallery.gx:124
-								_v0 := fmt.Sprintf("Project: %s", g.projectName.Get())
-//line gallery.gx:125
-								_v1 := fmt.Sprintf("Backend: %s", g.selectedBackend.Get())
-								if !_sb.init || _v0 != _sb.prev0 {
-									_sb.prev0 = _v0
-									_host.SetString(_sb.n0, schema.PropText.ID, _v0)
-								}
-								if !_sb.init || _v1 != _sb.prev1 {
-									_sb.prev1 = _v1
-									_host.SetString(_sb.n1, schema.PropText.ID, _v1)
-								}
-								_sb.init = true
-							})
-							m.LeaveAOT()
-						})}).Mount(m)
-					m.ElemEnd()
-				}), Second: runtime.ViewFunc(func(m *runtime.Assembler) {
-//line gallery.gx:130
-					(tkit.TCard{Title: runtime.V("Native Godot Tree (Metadata Indexed)"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
-//line gallery.gx:131
-						(tkit.TTree{Spec: runtime.LazyProp(m, func() schema.TreeSpec {
-//line gallery.gx:131
-							return g.treeSpec.Get()
-						}),
-//line gallery.gx:131
-							Select: g.onTreeSelect}).Mount(m)
-					}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
-				}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
-			}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
-//line gallery.gx:136
-			(tkit.TTabPanel{ID: runtime.V("richtext"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
-				_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_GalleryView_0)
-				runtime.SetStatic(m, _n0, schema.PropGap, 12)
-//line gallery.gx:138
-				(tkit.TCard{Title: runtime.V("Typed Multi-Node RichText AST + SanitizePolicy"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
-//line gallery.gx:139
-					(tkit.TRichText{Doc: runtime.LazyProp(m, func() richtext.Doc {
-//line gallery.gx:139
-						return g.trustedDoc
+//line gallery.gx:81
+				(InspectorSection{ProjectName: runtime.LazyProp(m, func() string {
+//line gallery.gx:82
+					return g.projectName.Get()
+				}), SelectedBackend: runtime.LazyProp(m, func() string {
+//line gallery.gx:83
+					return g.selectedBackend.Get()
+				}), PodBay: runtime.LazyProp(m, func() string {
+//line gallery.gx:84
+					return g.podBay.Get()
+				}), PodTicks: runtime.LazyProp(m, func() int {
+//line gallery.gx:85
+					return g.podTicks.Get()
+				}), TreeSpec: runtime.LazyProp(m, func() schema.TreeSpec {
+//line gallery.gx:86
+					return g.treeSpec.Get()
+				}),
+//line gallery.gx:87
+					TreeSelect: g.onTreeSelect, TaskBoard: runtime.ViewFunc(func(m *runtime.Assembler) {
+						m.Project(g.TaskBoard)
 					})}).Mount(m)
-					m.ElemLeaf(schema.HSeparator, nil, style.LayoutSpec{})
-					_n0 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
-					runtime.SetStatic(m, _n0, schema.PropText, "Untrusted User Markup (Clamped by PolicySafeUserMarkup):")
-//line gallery.gx:142
-					(tkit.TRichText{Markup: runtime.V("[size=9999][b]Clamped Headline[/b][/size] — safe [color=#22c55e]green[/color] & stripped [img]res://secret.png[/img]"), Mods: runtime.Mods{TestID: "gallery-untrusted-richtext"}}).Mount(m)
-				}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
-//line gallery.gx:144
-				(tkit.TCard{Title: runtime.V("Subtree ErrorBoundary Crash Isolation"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
-					m.Project(g.CrashDemo)
-				}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
-				m.ElemEnd()
+			}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
+//line gallery.gx:94
+			(tkit.TTabPanel{ID: runtime.V("richtext"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line gallery.gx:95
+				(RichTextSection{TrustedDoc: runtime.LazyProp(m, func() richtext.Doc {
+//line gallery.gx:95
+					return g.trustedDoc
+				}),
+//line gallery.gx:95
+					LinkClick: g.onRichLinkClick, CrashDemo: runtime.ViewFunc(func(m *runtime.Assembler) {
+						m.Project(g.CrashDemo)
+					})}).Mount(m)
 			}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
 		}), Bar: runtime.ViewFunc(func(m *runtime.Assembler) {
-//line gallery.gx:35
-			(tkit.TTab{ID: runtime.V("controls"), Label: runtime.V("Inputs & Controls"), Mods: runtime.Mods{TestID: "tab-controls"}}).Mount(m)
-//line gallery.gx:36
+//line gallery.gx:47
+			(tkit.TTab{ID: runtime.V("controls"), Label: runtime.V("Inputs & Overlays"), Mods: runtime.Mods{TestID: "tab-controls"}}).Mount(m)
+//line gallery.gx:48
+			(tkit.TTab{ID: runtime.V("portals"), Label: runtime.V("Portals & C++ Choreography"), Mods: runtime.Mods{TestID: "tab-portals"}}).Mount(m)
+//line gallery.gx:49
 			(tkit.TTab{ID: runtime.V("data"), Label: runtime.V("100k Virtual List & Table"), Mods: runtime.Mods{TestID: "tab-data"}}).Mount(m)
-//line gallery.gx:37
-			(tkit.TTab{ID: runtime.V("hierarchy"), Label: runtime.V("Split, Accordion & Tree"), Mods: runtime.Mods{TestID: "tab-hierarchy"}}).Mount(m)
-//line gallery.gx:38
+//line gallery.gx:50
+			(tkit.TTab{ID: runtime.V("hierarchy"), Label: runtime.V("Hierarchy & Task Board"), Mods: runtime.Mods{TestID: "tab-hierarchy"}}).Mount(m)
+//line gallery.gx:51
 			(tkit.TTab{ID: runtime.V("richtext"), Label: runtime.V("RichText & Crash Isolation"), Mods: runtime.Mods{TestID: "tab-richtext"}}).Mount(m)
 		}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
-//line gallery.gx:150
+//line gallery.gx:102
+	(components.CommandPalette{
+//line gallery.gx:102
+		Open: runtime.ToModel(g.paletteOpen), Commands: runtime.LazyProp(m, func() []components.PaletteCommand {
+//line gallery.gx:102
+			return g.paletteCommands
+		}),
+//line gallery.gx:102
+		Execute: g.onPaletteCommand}).Mount(m)
+//line gallery.gx:103
 	(tkit.TDialog{
-//line gallery.gx:150
+//line gallery.gx:103
 		Open: runtime.ToModel(g.modalOpen), Title: runtime.V("Nested Overlay LIFO Stack & FocusTrap Test"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_n0 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
 			runtime.SetStatic(m, _n0, schema.PropText, "Press Esc once when dropdown is open: closes ONLY dropdown, keeping modal alive!")
-//line gallery.gx:155
+//line gallery.gx:108
 			(tkit.TSelect{Options: runtime.LazyProp(m, func() []tkit.SelectOption {
-//line gallery.gx:155
+//line gallery.gx:108
 				return g.backendOptions
 			}),
-//line gallery.gx:155
+//line gallery.gx:108
 				Value: runtime.ToModel(g.selectedBackend), Searchable: runtime.V(true), Mods: runtime.Mods{TestID: "modal-nested-select"}}).Mount(m)
 		}), Footer: runtime.ViewFunc(func(m *runtime.Assembler) {
-//line gallery.gx:152
+//line gallery.gx:105
 			(tkit.TButton{Label: runtime.V("Close"),
 				Click: func() {
-//line gallery.gx:152
+//line gallery.gx:105
 					g.closeSettingsModal()
 				}}).Mount(m)
 		})}).Mount(m)
 	m.ElemEnd()
 	m.ElemEnd()
-	_host := m.Host()
-	m.WatchBlock(&_b.BlockHead, false, func() {
-//line gallery.gx:27
-		_v0 := g.themeLabel()
-		if !_b.init || _v0 != _b.prev0 {
-			_b.prev0 = _v0
-			_host.SetString(_b.n0, schema.PropText.ID, _v0)
-		}
-		_b.init = true
-	})
 	m.LeaveAOT()
 }

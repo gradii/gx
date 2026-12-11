@@ -1,0 +1,52 @@
+package app
+
+import (
+	"fmt"
+	"github.com/gradii/gx/godot/examples/gallery/components"
+)
+
+// ColonyKpiStrip composes 4 clickable StatCard tiles summarizing live reactive signals
+// shared across child components and navigating to the owning tab when clicked.
+component (u *ColonyKpiStrip) ColonyKpiStrip(
+	in ProjectName: string = "",
+	in Volume: float64 = 0,
+	in PodBay: string = "A",
+	in PodTicks: int = 0,
+	in CompletedTasks: int = 0,
+	in TotalTasks: int = 0,
+	out SelectTab(tabID string),
+) {
+	@let projDisplay = u.ProjectName.Get()
+	@let volTone = "accent"
+	<HBox gap=10 expand="h">
+		<components.StatCard
+			Label="ACTIVE COLONY"
+			Value={projDisplay}
+			Subtext="Click -> Inputs & Overlays"
+			Tone="accent"
+			@Click={u.SelectTab.Emit(m.Runtime(), "controls")}
+		/>
+		<components.StatCard
+			Label="AUDIO OUTPUT (@tween)"
+			Value={fmt.Sprintf("%.0f%%", u.Volume.Get())}
+			Subtext="C++ SceneTree cubic meter"
+			Tone={volTone}
+			@Click={u.SelectTab.Emit(m.Runtime(), "controls")}
+		/>
+		<components.StatCard
+			Label="TELEPORTED POD"
+			Value={fmt.Sprintf("Bay %s · %d ticks", u.PodBay.Get(), u.PodTicks.Get())}
+			Subtext="Click -> Portals & C++ Choreography"
+			Tone="success"
+			@Click={u.SelectTab.Emit(m.Runtime(), "portals")}
+		/>
+		<components.StatCard
+			Label="MISSION CHECKLIST"
+			Value={fmt.Sprintf("%d / %d Done", u.CompletedTasks.Get(), u.TotalTasks.Get())}
+			Subtext="Click -> Hierarchy & Task Board"
+			Tone="warn"
+			testID="kpi-card-tasks"
+			@Click={u.SelectTab.Emit(m.Runtime(), "hierarchy")}
+		/>
+	</HBox>
+}

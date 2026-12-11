@@ -1,0 +1,44 @@
+package components
+
+// StatCard renders an interactive clickable KPI metric tile with hover elevation and semantic tone border.
+component (u *StatCard) StatCard(
+	in Label: string = "",
+	in Value: string = "",
+	in Subtext: string = "",
+	in Tone: string = "accent",
+	out Click(),
+) {
+	<style>
+		.tile {
+			padding: 10 14;
+			radius: 8;
+			bg: $surface.card;
+			border: 1 $border.default;
+			&:hover { bg: $surface.hover; border-color: $border.focus; }
+		}
+		.tileAccent { border: 1 $accent.primary; }
+		.tileSuccess { border: 1 $success; }
+		.tileWarn { border: 1 $warning; }
+		.label { font-size: 11; color: $text.muted; }
+		.val { font-size: 17; bold: true; color: $text.primary; }
+		.sub { font-size: 11; color: $text.secondary; }
+	</style>
+
+	@let tone = u.Tone.Get()
+	<Panel
+		class="tile"
+		class:tileAccent={tone == "accent"}
+		class:tileSuccess={tone == "success"}
+		class:tileWarn={tone == "warn"}
+		expand="h"
+		@Click={u.Click.Emit(m.Runtime())}
+	>
+		<VBox gap=2 expand="h" mouseFilter="ignore">
+			<Label class="label" text={u.Label.Get()} mouseFilter="ignore" />
+			<Label class="val" text={u.Value.Get()} mouseFilter="ignore" />
+			@if u.Subtext.Get() != "" {
+				<Label class="sub" text={u.Subtext.Get()} mouseFilter="ignore" />
+			}
+		</VBox>
+	</Panel>
+}

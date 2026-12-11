@@ -1,0 +1,70 @@
+package components
+
+import "github.com/gradii/gx/tkit"
+
+// StatusPill renders a compact semantic status badge with an optional hover tooltip.
+component (u *StatusPill) StatusPill(
+	in Label: string = "",
+	in Tone: string = "online",
+	in Tooltip: string = "",
+) {
+	<style>
+		.pill { padding: 4 10; radius: 12; bg: $surface.input; border: 1 $border.subtle; }
+		.pillOnline { border: 1 $success; }
+		.pillWarn { border: 1 $warning; }
+		.pillDanger { border: 1 $danger; }
+		.pillAccent { border: 1 $accent.primary; }
+		.dot { font-size: 11; bold: true; color: $text.muted; }
+		.dotOnline { color: $success; }
+		.dotWarn { color: $warning; }
+		.dotDanger { color: $danger; }
+		.dotAccent { color: $accent.primary; }
+		.text { font-size: 12; color: $text.primary; }
+	</style>
+
+	@let tone = u.Tone.Get()
+	@let tip = u.Tooltip.Get()
+	@if tip != "" {
+		<tkit.TTooltip Text={tip}>
+			<Panel
+				class="pill"
+				class:pillOnline={tone == "online"}
+				class:pillWarn={tone == "warn"}
+				class:pillDanger={tone == "danger"}
+				class:pillAccent={tone == "accent"}
+			>
+				<HBox gap=6>
+					<Label
+						class="dot"
+						class:dotOnline={tone == "online"}
+						class:dotWarn={tone == "warn"}
+						class:dotDanger={tone == "danger"}
+						class:dotAccent={tone == "accent"}
+						text="●"
+					/>
+					<Label class="text" text={u.Label.Get()} />
+				</HBox>
+			</Panel>
+		</tkit.TTooltip>
+	} @else {
+		<Panel
+			class="pill"
+			class:pillOnline={tone == "online"}
+			class:pillWarn={tone == "warn"}
+			class:pillDanger={tone == "danger"}
+			class:pillAccent={tone == "accent"}
+		>
+			<HBox gap=6>
+				<Label
+					class="dot"
+					class:dotOnline={tone == "online"}
+					class:dotWarn={tone == "warn"}
+					class:dotDanger={tone == "danger"}
+					class:dotAccent={tone == "accent"}
+					text="●"
+				/>
+				<Label class="text" text={u.Label.Get()} />
+			</HBox>
+		</Panel>
+	}
+}

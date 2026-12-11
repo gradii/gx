@@ -57,6 +57,15 @@ func runGalleryOnMain(t *testing.T, fn func(t testing.TB)) {
 	}
 }
 
+func mustFindTestID(t testing.TB, h *godot.Host, testID string) runtime.NodeID {
+	t.Helper()
+	id, ok := h.FindByTestID(testID)
+	if !ok {
+		t.Fatalf("missing testID %q", testID)
+	}
+	return id
+}
+
 func TestGalleryFullMountThemeSwitchTabsPortalVisibilityCrashRecoveryAndCleanTeardown(t *testing.T) {
 	runGalleryOnMain(t, func(t testing.TB) {
 		tree, ok := Object.As[SceneTree.Instance](Engine.GetMainLoop())
@@ -86,10 +95,10 @@ func TestGalleryFullMountThemeSwitchTabsPortalVisibilityCrashRecoveryAndCleanTea
 			},
 		})
 
-		// Mounting the entire Gallery (including 100,000-row TVirtualList + TTable + 4 TTabPanels)
-		// MUST allocate < 250 real Godot nodes thanks to TVirtualList pooling!
-		if live := gxApp.Host().LiveNodes(); live == 0 || live > 250 {
-			t.Fatalf("unexpected live Godot node count for 100k-row Gallery: got %d (want 1..250)", live)
+		// Mounting the entire 5-tab composed Gallery (11 separate .gx & Pure-Go components + 100k-row TVirtualList)
+		// MUST allocate < 450 real Godot nodes thanks to TVirtualList pooling!
+		if live := gxApp.Host().LiveNodes(); live == 0 || live > 450 {
+			t.Fatalf("unexpected live Godot node count for 100k-row Gallery: got %d (want 1..450)", live)
 		}
 
 		// Gallery root shell (<Panel expand="both"> inside non-Container GXContent) MUST stretch
@@ -231,11 +240,86 @@ func TestGalleryFullMountThemeSwitchTabsPortalVisibilityCrashRecoveryAndCleanTea
 			t.Fatalf("expected typed OpenOverlay result 'deployed:Asteroid Alpha', got %q", lbl.Text())
 		}
 
+		// Verify subtree hover tooltip over a MOUSE_FILTER_STOP child Button (btn-hover-tooltip inside TTooltip):
+		hoverBtnID, ok := gxApp.Host().FindByTestID("btn-hover-tooltip")
+		if !ok {
+			t.Fatal("missing btn-hover-tooltip")
+		}
+		hoverBtnNode, _ := gxApp.Host().NodeOf(hoverBtnID)
+		hoverBtnCtrl, _ := Object.As[Control.Instance](hoverBtnNode)
+		gxApp.Host().SyncHoveredControl(hoverBtnCtrl)
+		gxApp.Flush()
+
+		tipCardID, ok := gxApp.Host().FindByTestID("ttooltip-card")
+		if !ok {
+			t.Fatal("expected ttooltip-card mounted when hovering child Button inside TTooltip")
+		}
+		tipCardNode, _ := gxApp.Host().NodeOf(tipCardID)
+		if tipCardCtrl, ok := Object.As[Control.Instance](tipCardNode); !ok || tipCardCtrl.MouseFilter() != Control.MouseFilterIgnore {
+			t.Fatal("expected ttooltip-card MouseFilterIgnore to prevent self-occlusion hover flicker")
+		}
+		gxApp.Host().SyncHoveredControl(Control.Nil)
+		gxApp.Flush()
+
 		// Switch themes via themeSig -> LightTokens -> DarkTokens.
 		themeSig.Set(style.LightTokens())
 		gxApp.Flush()
 		themeSig.Set(style.DarkTokens())
 		gxApp.Flush()
+
+		// Exercise Portals & C++ Choreography tab: teleport live stateful-pod across Bay A -> Bay B -> Bay A!
+		tabPortalsID, ok := gxApp.Host().FindByTestID("tab-portals")
+		if !ok {
+			t.Fatal("missing tab-portals")
+		}
+		if tabPortalsNode, ok := gxApp.Host().NodeOf(tabPortalsID); ok {
+			Object.Call(tabPortalsNode, "emit_signal", "pressed")
+			gxApp.Flush()
+		}
+		podID, ok := gxApp.Host().FindByTestID("stateful-pod")
+		bayAID, okA := gxApp.Host().FindByTestID("pod-bay-a")
+		bayBID, okB := gxApp.Host().FindByTestID("pod-bay-b")
+		if !ok || !okA || !okB {
+			t.Fatal("missing stateful-pod or pod bays in tab-portals")
+		}
+		if !gxApp.Host().ContainsNode(bayAID, podID) {
+			t.Fatal("expected stateful-pod initially docked inside pod-bay-a")
+		}
+		if toBayBNode, ok := gxApp.Host().NodeOf(mustFindTestID(t, gxApp.Host(), "btn-pod-bay-b")); ok {
+			Object.Call(toBayBNode, "emit_signal", "pressed")
+			gxApp.Flush()
+		}
+		if !gxApp.Host().ContainsNode(bayBID, podID) || gxApp.Host().ContainsNode(bayAID, podID) {
+			t.Fatal("expected NodePortal to reparent live stateful-pod into pod-bay-b")
+		}
+		if toBayANode, ok := gxApp.Host().NodeOf(mustFindTestID(t, gxApp.Host(), "btn-pod-bay-a")); ok {
+			Object.Call(toBayANode, "emit_signal", "pressed")
+			gxApp.Flush()
+		}
+		if !gxApp.Host().ContainsNode(bayAID, podID) {
+			t.Fatal("expected NodePortal detach to restore live stateful-pod back into pod-bay-a")
+		}
+		if spawnChipNode, ok := gxApp.Host().NodeOf(mustFindTestID(t, gxApp.Host(), "btn-spawn-chip")); ok {
+			Object.Call(spawnChipNode, "emit_signal", "pressed")
+			gxApp.Flush()
+		}
+		if detailedTplNode, ok := gxApp.Host().NodeOf(mustFindTestID(t, gxApp.Host(), "btn-tpl-detailed")); ok {
+			Object.Call(detailedTplNode, "emit_signal", "pressed")
+			gxApp.Flush()
+		}
+
+		// Exercise CommandPalette component (open via header button, verify search input mounted, close modal)
+		if openPalNode, ok := gxApp.Host().NodeOf(mustFindTestID(t, gxApp.Host(), "btn-open-palette")); ok {
+			Object.Call(openPalNode, "emit_signal", "pressed")
+			gxApp.Flush()
+		}
+		if _, ok := gxApp.Host().FindByTestID("cmd-palette-input"); !ok {
+			t.Fatal("expected CommandPalette cmd-palette-input mounted when palette opened")
+		}
+		if palCloseNode, ok := gxApp.Host().NodeOf(mustFindTestID(t, gxApp.Host(), "tdialog-close")); ok {
+			Object.Call(palCloseNode, "emit_signal", "pressed")
+			gxApp.Flush()
+		}
 
 		// Switch tabs by firing real Godot BaseButton press on tab-data, tab-hierarchy & tab-richtext!
 		for _, tabTestID := range []string{"tab-data", "tab-hierarchy", "tab-richtext"} {

@@ -1,0 +1,63 @@
+package components
+
+import "github.com/gradii/gx/tkit"
+
+// CommandPalette renders a searchable keyboard-navigable Cmd/Ctrl+P modal launcher.
+component (u *CommandPalette) CommandPalette(
+	model Open: bool = false,
+	in Commands: []PaletteCommand = nil,
+	out Execute(id string),
+) state {
+	<style>
+		.searchField {
+			padding: 8 12;
+			radius: 6;
+			bg: $surface.input;
+			color: $text.primary;
+			border: 1 $border.default;
+			&:focus { border-color: $border.focus; }
+		}
+		.row {
+			padding: 8 12;
+			radius: 6;
+			bg: #00000000;
+			border: 1 #00000000;
+			&:hover { bg: $surface.hover; }
+		}
+		.rowActive { bg: $surface.hover; border: 1 $border.focus; }
+		.cat { font-size: 11; bold: true; color: $accent.primary; }
+		.lbl { font-size: 13; color: $text.primary; }
+		.kbd { font-size: 11; color: $text.muted; }
+		.empty { padding: 12; font-size: 13; color: $text.muted; }
+	</style>
+
+	<tkit.TDialog model:Open={u.Open} Title="Command Palette (Arrow Keys + Enter)">
+		<VBox gap=8 expand="both" minWidth=480>
+			<LineEdit
+				class="searchField"
+				model:Text={u.query}
+				placeholder="Filter commands, tabs, or actions..."
+				autofocus=true
+				expand="h"
+				testID="cmd-palette-input"
+				@KeyDown={u.onKeyDown($event)}
+				@Submit={u.submitActive()}
+			/>
+			<VBox gap=4 expand="both">
+				@for (row of u.filteredRows(); track row.Cmd.ID) {
+					<Panel class="row" class:rowActive={row.Active} expand="h" @Click={u.runID(row.Cmd.ID)}>
+						<HBox gap=8 expand="h" mouseFilter="ignore">
+							<Label class="cat" text={row.Cmd.Category} mouseFilter="ignore" />
+							<Label class="lbl" text={row.Cmd.Label} expand="h" mouseFilter="ignore" />
+							@if row.Cmd.Shortcut != "" {
+								<Label class="kbd" text={row.Cmd.Shortcut} mouseFilter="ignore" />
+							}
+						</HBox>
+					</Panel>
+				} @empty {
+					<Label class="empty" text="No matching commands found." />
+				}
+			</VBox>
+		</VBox>
+	</tkit.TDialog>
+}
