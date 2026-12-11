@@ -74,6 +74,56 @@ func (_v TInput) WithMods(mods runtime.Mods) TInput {
 	return _v
 }
 
+func (_v TInput) WithValue[_gxM runtime.ModelVal[string]](m _gxM) TInput {
+	_v.Value = runtime.ToModelVal[string](m)
+	return _v
+}
+
+func (_v TInput) WithPlaceholder[_gxV runtime.StringVal](v _gxV) TInput {
+	_v.Placeholder = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TInput) WithError[_gxV runtime.StringVal](v _gxV) TInput {
+	_v.Error = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TInput) WithDisabled[_gxV runtime.BoolVal](v _gxV) TInput {
+	_v.Disabled = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TInput) WithSecret[_gxV runtime.BoolVal](v _gxV) TInput {
+	_v.Secret = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TInput) WithClearable[_gxV runtime.BoolVal](v _gxV) TInput {
+	_v.Clearable = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TInput) WithMaxLength[_gxV runtime.IntVal](v _gxV) TInput {
+	_v.MaxLength = runtime.ToInInt(v)
+	return _v
+}
+
+func (_v TInput) WithSubmit(fn runtime.Out[string]) TInput {
+	_v.Submit = fn
+	return _v
+}
+
+func (_v TInput) WithClass(cls ...*style.Class) TInput {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TInput) WithTestID(id string) TInput {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (u TInput) Mount(m *runtime.Assembler) {
 //line input.gx:5
 	u.Placeholder = u.Placeholder.WithDefault("")
@@ -104,7 +154,7 @@ func (u TInput) Mount(m *runtime.Assembler) {
 	runtime.On(m, _b.n0, schema.EvTextSubmit, func(_ev string) {
 		_ = _ev
 //line input.gx:42
-		u.Submit.Emit(nil, _ev)
+		u.Submit.Emit(m.Runtime(), _ev)
 	})
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
@@ -118,7 +168,7 @@ func (u TInput) Mount(m *runtime.Assembler) {
 			runtime.SetStatic(m, _n0, schema.PropText, "×")
 			runtime.OnAction(m, _n0, schema.EvClick, func() {
 //line input.gx:45
-				u.Value.Set(nil, "")
+				u.Value.Set(m.Runtime(), "")
 			})
 		}),
 	}}, nil, anim.Transition{})

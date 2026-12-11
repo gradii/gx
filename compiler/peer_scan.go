@@ -149,6 +149,7 @@ func scanGoPeerComponents(dir string, peers map[string]ComponentSig) error {
 	pkgFuncs := make(map[string]string)
 	pkgFuncImps := make(map[string]string)
 	pkgSymbols := make(map[string]bool)
+	pkgInterfaces := make(map[string]bool)
 
 	for _, pf := range files {
 		for _, decl := range pf.astFile.Decls {
@@ -173,6 +174,9 @@ func scanGoPeerComponents(dir string, peers map[string]ComponentSig) error {
 						continue
 					}
 					pkgSymbols[ts.Name.Name] = true
+					if _, isIface := ts.Type.(*ast.InterfaceType); isIface {
+						pkgInterfaces[ts.Name.Name] = true
+					}
 					st, ok := ts.Type.(*ast.StructType)
 					if !ok || st.Fields == nil {
 						continue
@@ -205,6 +209,19 @@ func scanGoPeerComponents(dir string, peers map[string]ComponentSig) error {
 			case *ast.FuncDecl:
 				if d.Recv == nil || len(d.Recv.List) == 0 {
 					pkgSymbols[d.Name.Name] = true
+				} else {
+					recvBase := extractReceiverBaseName(d.Recv.List[0].Type)
+					ownerName := recvBase
+					if mapped, isState := stateOwner[recvBase]; isState {
+						ownerName = mapped
+					}
+					if sig, exists := peers[ownerName]; exists {
+						if sig.KnownMethods == nil {
+							sig.KnownMethods = make(map[string]bool)
+						}
+						sig.KnownMethods[d.Name.Name] = true
+						peers[ownerName] = sig
+					}
 				}
 				retType, ok := singleReturnTypeAST(fset, d.Type)
 				if !ok {
@@ -245,8 +262,16 @@ func scanGoPeerComponents(dir string, peers map[string]ComponentSig) error {
 		}
 	}
 
-	if len(pkgFuncs) > 0 || len(pkgSymbols) > 0 {
+	if len(pkgFuncs) > 0 || len(pkgSymbols) > 0 || len(pkgInterfaces) > 0 {
 		for compName, sig := range peers {
+			if len(pkgInterfaces) > 0 {
+				if sig.KnownInterfaces == nil {
+					sig.KnownInterfaces = make(map[string]bool, len(pkgInterfaces))
+				}
+				for iface := range pkgInterfaces {
+					sig.KnownInterfaces[iface] = true
+				}
+			}
 			if len(pkgSymbols) > 0 {
 				if sig.KnownPkgSymbols == nil {
 					sig.KnownPkgSymbols = make(map[string]bool, len(pkgSymbols))

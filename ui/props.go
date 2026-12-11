@@ -5,98 +5,195 @@ import (
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
+	"github.com/gradii/signals"
 )
+
+// DocVal unifies static richtext.Doc values, reactive closures, signals, and runtime.In[richtext.Doc].
+type DocVal interface {
+	richtext.Doc | func() richtext.Doc |
+		*signals.Signal[richtext.Doc] | *signals.Computed[richtext.Doc] |
+		*signals.LinkedSignal[richtext.Doc] | signals.ReadonlySignal[richtext.Doc] |
+		runtime.In[richtext.Doc]
+}
 
 // --- Common Built-In Widget Properties, Two-Way Models & Event Helpers ---
 
-func (e Elem) Name(name string) Elem   { return Set(e, schema.PropCustomName, name) }
-func (e Elem) Variation(v string) Elem { return Set(e, schema.PropThemeVariation, v) }
+func (e Elem) Name(name string) Elem { return Set(e, schema.PropCustomName, name) }
+func (e Elem) Variation[V runtime.StringVal](v V) Elem {
+	return Bind(e, schema.PropThemeVariation, runtime.ToInString(v))
+}
 func (e Elem) BindVariation(in runtime.In[string]) Elem {
 	return Bind(e, schema.PropThemeVariation, in)
 }
-func (e Elem) Tooltip(tip string) Elem                     { return Set(e, schema.PropTooltip, tip) }
-func (e Elem) BindTooltip(in runtime.In[string]) Elem      { return Bind(e, schema.PropTooltip, in) }
-func (e Elem) Modulate(c style.RGBA) Elem                  { return Set(e, schema.PropModulate, c) }
+func (e Elem) Tooltip[V runtime.StringVal](tip V) Elem {
+	return Bind(e, schema.PropTooltip, runtime.ToInString(tip))
+}
+func (e Elem) BindTooltip(in runtime.In[string]) Elem { return Bind(e, schema.PropTooltip, in) }
+func (e Elem) Modulate[V runtime.ColorVal](c V) Elem {
+	return Bind(e, schema.PropModulate, runtime.ToInColor(c))
+}
 func (e Elem) BindModulate(in runtime.In[style.RGBA]) Elem { return Bind(e, schema.PropModulate, in) }
 
-func (e Elem) Gap(px int) Elem                        { return Set(e, schema.PropGap, px) }
-func (e Elem) BindGap(in runtime.In[int]) Elem        { return Bind(e, schema.PropGap, in) }
-func (e Elem) Align(a style.Align) Elem               { return Set(e, schema.PropAlign, int(a)) }
-func (e Elem) Columns(cols int) Elem                  { return Set(e, schema.PropColumns, cols) }
-func (e Elem) Margins(in style.Insets) Elem           { return Set(e, schema.PropMargins, in) }
-func (e Elem) SplitOffset(px int) Elem                { return Set(e, schema.PropSplitOffset, px) }
-func (e Elem) Title(t string) Elem                    { return Set(e, schema.PropTitle, t) }
-func (e Elem) BindTitle(in runtime.In[string]) Elem   { return Bind(e, schema.PropTitle, in) }
-func (e Elem) Folded(f bool) Elem                     { return Set(e, schema.PropFolded, f) }
-func (e Elem) ModelFolded(m runtime.Model[bool]) Elem { return BindModel(e, schema.ModelFolded, m) }
+func (e Elem) Gap[V runtime.IntVal](px V) Elem { return Bind(e, schema.PropGap, runtime.ToInInt(px)) }
+func (e Elem) BindGap(in runtime.In[int]) Elem { return Bind(e, schema.PropGap, in) }
+func (e Elem) Align(a style.Align) Elem        { return Set(e, schema.PropAlign, int(a)) }
+func (e Elem) Columns[V runtime.IntVal](cols V) Elem {
+	return Bind(e, schema.PropColumns, runtime.ToInInt(cols))
+}
+func (e Elem) Margins[V runtime.InsetsVal](in V) Elem {
+	return Bind(e, schema.PropMargins, runtime.ToInInsets(in))
+}
+func (e Elem) SplitOffset[V runtime.IntVal](px V) Elem {
+	return Bind(e, schema.PropSplitOffset, runtime.ToInInt(px))
+}
+func (e Elem) Title[V runtime.StringVal](t V) Elem {
+	return Bind(e, schema.PropTitle, runtime.ToInString(t))
+}
+func (e Elem) BindTitle(in runtime.In[string]) Elem { return Bind(e, schema.PropTitle, in) }
+func (e Elem) Folded[V runtime.BoolVal](f V) Elem {
+	return Bind(e, schema.PropFolded, runtime.ToInBool(f))
+}
+func (e Elem) ModelFolded[M runtime.ModelVal[bool]](m M) Elem {
+	return BindModel(e, schema.ModelFolded, runtime.ToModelVal[bool](m))
+}
 
-func (e Elem) Text(s string) Elem                           { return Set(e, schema.PropText, s) }
-func (e Elem) BindText(in runtime.In[string]) Elem          { return Bind(e, schema.PropText, in) }
-func (e Elem) ModelText(m runtime.Model[string]) Elem       { return BindModel(e, schema.ModelText, m) }
-func (e Elem) Doc(d richtext.Doc) Elem                      { return Set(e, schema.PropRichDoc, d) }
-func (e Elem) BindDoc(in runtime.In[richtext.Doc]) Elem     { return Bind(e, schema.PropRichDoc, in) }
-func (e Elem) FontSize(px int) Elem                         { return Set(e, schema.PropFontSize, px) }
-func (e Elem) FontColor(c style.RGBA) Elem                  { return Set(e, schema.PropFontColor, c) }
+func (e Elem) Text[V runtime.StringVal](s V) Elem {
+	return Bind(e, schema.PropText, runtime.ToInString(s))
+}
+func (e Elem) BindText(in runtime.In[string]) Elem { return Bind(e, schema.PropText, in) }
+func (e Elem) ModelText[M runtime.ModelVal[string]](m M) Elem {
+	return BindModel(e, schema.ModelText, runtime.ToModelVal[string](m))
+}
+func (e Elem) Doc[V DocVal](d V) Elem {
+	return Bind(e, schema.PropRichDoc, runtime.ToIn[richtext.Doc](d))
+}
+func (e Elem) BindDoc(in runtime.In[richtext.Doc]) Elem { return Bind(e, schema.PropRichDoc, in) }
+func (e Elem) FontSize[V runtime.IntVal](px V) Elem {
+	return Bind(e, schema.PropFontSize, runtime.ToInInt(px))
+}
+func (e Elem) FontColor[V runtime.ColorVal](c V) Elem {
+	return Bind(e, schema.PropFontColor, runtime.ToInColor(c))
+}
 func (e Elem) BindFontColor(in runtime.In[style.RGBA]) Elem { return Bind(e, schema.PropFontColor, in) }
-func (e Elem) Placeholder(s string) Elem                    { return Set(e, schema.PropPlaceholder, s) }
-func (e Elem) BindPlaceholder(in runtime.In[string]) Elem   { return Bind(e, schema.PropPlaceholder, in) }
-func (e Elem) Editable(v bool) Elem {
-	e.disabled = runtime.V(!v)
-	return Set(e, schema.PropEditable, v)
+func (e Elem) Placeholder[V runtime.StringVal](s V) Elem {
+	return Bind(e, schema.PropPlaceholder, runtime.ToInString(s))
+}
+func (e Elem) BindPlaceholder(in runtime.In[string]) Elem { return Bind(e, schema.PropPlaceholder, in) }
+func (e Elem) Editable[V runtime.BoolVal](v V) Elem {
+	return e.BindEditable(runtime.ToInBool(v))
 }
 func (e Elem) BindEditable(in runtime.In[bool]) Elem {
 	if in.IsSet() {
-		e.disabled = runtime.Fn(func() bool { return !in.Get() })
+		e.disabled = runtime.Map(in, func(b bool) bool { return !b })
 	}
 	return Bind(e, schema.PropEditable, in)
 }
-func (e Elem) MaxLength(n int) Elem        { return Set(e, schema.PropMaxLength, n) }
-func (e Elem) Secret(v bool) Elem          { return Set(e, schema.PropSecret, v) }
-func (e Elem) Autowrap(v bool) Elem        { return Set(e, schema.PropAutowrap, v) }
-func (e Elem) FitContent(v bool) Elem      { return Set(e, schema.PropFitContent, v) }
-func (e Elem) ScrollActive(v bool) Elem    { return Set(e, schema.PropScrollActive, v) }
-func (e Elem) ScrollFollowing(v bool) Elem { return Set(e, schema.PropScrollFollowing, v) }
+func (e Elem) MaxLength[V runtime.IntVal](n V) Elem {
+	return Bind(e, schema.PropMaxLength, runtime.ToInInt(n))
+}
+func (e Elem) Secret[V runtime.BoolVal](v V) Elem {
+	return Bind(e, schema.PropSecret, runtime.ToInBool(v))
+}
+func (e Elem) Autowrap[V runtime.BoolVal](v V) Elem {
+	return Bind(e, schema.PropAutowrap, runtime.ToInBool(v))
+}
+func (e Elem) FitContent[V runtime.BoolVal](v V) Elem {
+	return Bind(e, schema.PropFitContent, runtime.ToInBool(v))
+}
+func (e Elem) ScrollActive[V runtime.BoolVal](v V) Elem {
+	return Bind(e, schema.PropScrollActive, runtime.ToInBool(v))
+}
+func (e Elem) ScrollFollowing[V runtime.BoolVal](v V) Elem {
+	return Bind(e, schema.PropScrollFollowing, runtime.ToInBool(v))
+}
 
-func (e Elem) Color(c style.RGBA) Elem                  { return Set(e, schema.PropColor, c) }
+func (e Elem) Color[V runtime.ColorVal](c V) Elem {
+	return Bind(e, schema.PropColor, runtime.ToInColor(c))
+}
 func (e Elem) BindColor(in runtime.In[style.RGBA]) Elem { return Bind(e, schema.PropColor, in) }
-func (e Elem) Texture(key string) Elem                  { return Set(e, schema.PropTexture, key) }
-func (e Elem) BindTexture(in runtime.In[string]) Elem   { return Bind(e, schema.PropTexture, in) }
-func (e Elem) Icon(key string) Elem                     { return Set(e, schema.PropIcon, key) }
-func (e Elem) BindIcon(in runtime.In[string]) Elem      { return Bind(e, schema.PropIcon, in) }
-func (e Elem) ExpandIcon(v bool) Elem                   { return Set(e, schema.PropExpandIcon, v) }
+func (e Elem) Texture[V runtime.StringVal](key V) Elem {
+	return Bind(e, schema.PropTexture, runtime.ToInString(key))
+}
+func (e Elem) BindTexture(in runtime.In[string]) Elem { return Bind(e, schema.PropTexture, in) }
+func (e Elem) Icon[V runtime.StringVal](key V) Elem {
+	return Bind(e, schema.PropIcon, runtime.ToInString(key))
+}
+func (e Elem) BindIcon(in runtime.In[string]) Elem { return Bind(e, schema.PropIcon, in) }
+func (e Elem) ExpandIcon[V runtime.BoolVal](v V) Elem {
+	return Bind(e, schema.PropExpandIcon, runtime.ToInBool(v))
+}
 
-func (e Elem) Disabled(v bool) Elem {
-	e.disabled = runtime.V(v)
-	return Set(e, schema.PropDisabled, v)
+func (e Elem) Disabled[V runtime.BoolVal](v V) Elem {
+	return e.BindDisabled(runtime.ToInBool(v))
 }
 func (e Elem) BindDisabled(in runtime.In[bool]) Elem {
 	e.disabled = in
 	return Bind(e, schema.PropDisabled, in)
 }
-func (e Elem) Flat(v bool) Elem                        { return Set(e, schema.PropFlat, v) }
-func (e Elem) ToggleMode(v bool) Elem                  { return Set(e, schema.PropToggleMode, v) }
-func (e Elem) Pressed(v bool) Elem                     { return Set(e, schema.PropPressed, v) }
-func (e Elem) BindPressed(in runtime.In[bool]) Elem    { return Bind(e, schema.PropPressed, in) }
-func (e Elem) ModelPressed(m runtime.Model[bool]) Elem { return BindModel(e, schema.ModelPressed, m) }
-
-func (e Elem) Value(v float64) Elem                     { return Set(e, schema.PropValue, v) }
-func (e Elem) BindValue(in runtime.In[float64]) Elem    { return Bind(e, schema.PropValue, in) }
-func (e Elem) ModelValue(m runtime.Model[float64]) Elem { return BindModel(e, schema.ModelValue, m) }
-func (e Elem) Range(minV, maxV, step float64) Elem {
-	return Set(Set(Set(e, schema.PropMinValue, minV), schema.PropMaxValue, maxV), schema.PropStep, step)
+func (e Elem) Flat[V runtime.BoolVal](v V) Elem { return Bind(e, schema.PropFlat, runtime.ToInBool(v)) }
+func (e Elem) ToggleMode[V runtime.BoolVal](v V) Elem {
+	return Bind(e, schema.PropToggleMode, runtime.ToInBool(v))
 }
-func (e Elem) ShowPercentage(v bool) Elem { return Set(e, schema.PropShowPercentage, v) }
+func (e Elem) Pressed[V runtime.BoolVal](v V) Elem {
+	return Bind(e, schema.PropPressed, runtime.ToInBool(v))
+}
+func (e Elem) BindPressed(in runtime.In[bool]) Elem { return Bind(e, schema.PropPressed, in) }
+func (e Elem) ModelPressed[M runtime.ModelVal[bool]](m M) Elem {
+	return BindModel(e, schema.ModelPressed, runtime.ToModelVal[bool](m))
+}
+
+func (e Elem) Value[V runtime.FloatVal](v V) Elem {
+	return Bind(e, schema.PropValue, runtime.ToInFloat(v))
+}
+func (e Elem) BindValue(in runtime.In[float64]) Elem { return Bind(e, schema.PropValue, in) }
+func (e Elem) ModelValue[M runtime.ModelVal[float64]](m M) Elem {
+	return BindModel(e, schema.ModelValue, runtime.ToModelVal[float64](m))
+}
+func (e Elem) Range[V1, V2, V3 runtime.FloatVal](minV V1, maxV V2, step V3) Elem {
+	minIn := runtime.ToInFloat(minV)
+	maxIn := runtime.ToInFloat(maxV)
+	stepIn := runtime.ToInFloat(step)
+	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
+		runtime.BindProp(m, id, schema.PropMinValue, minIn)
+		runtime.BindProp(m, id, schema.PropMaxValue, maxIn)
+		runtime.BindProp(m, id, schema.PropStep, stepIn)
+	})
+}
+func (e Elem) ShowPercentage[V runtime.BoolVal](v V) Elem {
+	return Bind(e, schema.PropShowPercentage, runtime.ToInBool(v))
+}
 
 func (e Elem) ScrollModes(h, v style.ScrollMode) Elem {
-	return Set(Set(e, schema.PropHScrollMode, int(h)), schema.PropVScrollMode, int(v))
+	hm, vm := int(h), int(v)
+	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
+		runtime.SetStatic(m, id, schema.PropHScrollMode, hm)
+		runtime.SetStatic(m, id, schema.PropVScrollMode, vm)
+	})
 }
-func (e Elem) ModelScrollX(m runtime.Model[int]) Elem { return BindModel(e, schema.ModelScrollX, m) }
-func (e Elem) ModelScrollY(m runtime.Model[int]) Elem { return BindModel(e, schema.ModelScrollY, m) }
+func (e Elem) ModelScrollX[M runtime.ModelVal[int]](m M) Elem {
+	return BindModel(e, schema.ModelScrollX, runtime.ToModelVal[int](m))
+}
+func (e Elem) ModelScrollY[M runtime.ModelVal[int]](m M) Elem {
+	return BindModel(e, schema.ModelScrollY, runtime.ToModelVal[int](m))
+}
 
-func (e Elem) BindTabs(in runtime.In[[]string]) Elem           { return Bind(e, schema.PropTabs, in) }
-func (e Elem) ModelTab(m runtime.Model[int]) Elem              { return BindModel(e, schema.ModelTab, m) }
-func (e Elem) BindOptions(in runtime.In[[]string]) Elem        { return Bind(e, schema.PropOptions, in) }
-func (e Elem) ModelSelected(m runtime.Model[int]) Elem         { return BindModel(e, schema.ModelSelected, m) }
+func (e Elem) Tabs[V runtime.SliceVal[string]](v V) Elem {
+	return Bind(e, schema.PropTabs, runtime.ToInSlice[string](v))
+}
+func (e Elem) BindTabs(in runtime.In[[]string]) Elem { return Bind(e, schema.PropTabs, in) }
+func (e Elem) ModelTab[M runtime.ModelVal[int]](m M) Elem {
+	return BindModel(e, schema.ModelTab, runtime.ToModelVal[int](m))
+}
+func (e Elem) Options[V runtime.SliceVal[string]](v V) Elem {
+	return Bind(e, schema.PropOptions, runtime.ToInSlice[string](v))
+}
+func (e Elem) BindOptions(in runtime.In[[]string]) Elem { return Bind(e, schema.PropOptions, in) }
+func (e Elem) ModelSelected[M runtime.ModelVal[int]](m M) Elem {
+	return BindModel(e, schema.ModelSelected, runtime.ToModelVal[int](m))
+}
+func (e Elem) Items[V runtime.SliceVal[schema.ListItem]](v V) Elem {
+	return Bind(e, schema.PropItems, runtime.ToInSlice[schema.ListItem](v))
+}
 func (e Elem) BindItems(in runtime.In[[]schema.ListItem]) Elem { return Bind(e, schema.PropItems, in) }
 func (e Elem) BindTreeSpec(in runtime.In[schema.TreeSpec]) Elem {
 	return Bind(e, schema.PropTreeSpec, in)

@@ -48,6 +48,46 @@ func (_v TNumberInput) WithMods(mods runtime.Mods) TNumberInput {
 	return _v
 }
 
+func (_v TNumberInput) WithValue[_gxM runtime.ModelVal[float64]](m _gxM) TNumberInput {
+	_v.Value = runtime.ToModelVal[float64](m)
+	return _v
+}
+
+func (_v TNumberInput) WithMin[_gxV runtime.FloatVal](v _gxV) TNumberInput {
+	_v.Min = runtime.ToInFloat(v)
+	return _v
+}
+
+func (_v TNumberInput) WithMax[_gxV runtime.FloatVal](v _gxV) TNumberInput {
+	_v.Max = runtime.ToInFloat(v)
+	return _v
+}
+
+func (_v TNumberInput) WithStep[_gxV runtime.FloatVal](v _gxV) TNumberInput {
+	_v.Step = runtime.ToInFloat(v)
+	return _v
+}
+
+func (_v TNumberInput) WithDisabled[_gxV runtime.BoolVal](v _gxV) TNumberInput {
+	_v.Disabled = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TNumberInput) WithError[_gxV runtime.StringVal](v _gxV) TNumberInput {
+	_v.Error = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TNumberInput) WithClass(cls ...*style.Class) TNumberInput {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TNumberInput) WithTestID(id string) TNumberInput {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (u TNumberInput) Mount(m *runtime.Assembler) {
 //line number_input.gx:5
 	u.Min = u.Min.WithDefault(0)

@@ -8,6 +8,7 @@ import (
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
+	"github.com/gradii/signals"
 )
 
 var _gxStyle_TMenu_menu = style.NewClass("TMenu.menu",
@@ -26,6 +27,13 @@ var _gxStyle_TMenu_item = style.NewClass("TMenu.item",
 var _gxStyle_TMenu_itemActive = style.NewClass("TMenu.itemActive",
 	style.BgToken(style.TokenSurfaceHover),
 	style.BorderToken(1, style.TokenBorderFocus))
+
+type _gxVal_TMenu_Placement interface {
+	headless.Placement | func() headless.Placement |
+		*signals.Signal[headless.Placement] | *signals.Computed[headless.Placement] |
+		*signals.LinkedSignal[headless.Placement] | signals.ReadonlySignal[headless.Placement] |
+		runtime.In[headless.Placement]
+}
 
 var _gxTView_TMenu = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TMenu", File: "menu.gx", Line: 5}
 
@@ -59,6 +67,46 @@ type TMenu struct {
 
 func (_v TMenu) WithMods(mods runtime.Mods) TMenu {
 	_v.Mods = _v.Mods.Merge(mods)
+	return _v
+}
+
+func (_v TMenu) WithOpen[_gxM runtime.ModelVal[bool]](m _gxM) TMenu {
+	_v.Open = runtime.ToModelVal[bool](m)
+	return _v
+}
+
+func (_v TMenu) WithItems[_gxV runtime.SliceVal[MenuItem]](v _gxV) TMenu {
+	_v.Items = runtime.ToInSlice[MenuItem](v)
+	return _v
+}
+
+func (_v TMenu) WithPlacement[_gxV _gxVal_TMenu_Placement](v _gxV) TMenu {
+	_v.Placement = runtime.ToIn[headless.Placement](v)
+	return _v
+}
+
+func (_v TMenu) WithGap[_gxV runtime.Float32Val](v _gxV) TMenu {
+	_v.Gap = runtime.ToInFloat32(v)
+	return _v
+}
+
+func (_v TMenu) WithSelect(fn runtime.Out[string]) TMenu {
+	_v.Select = fn
+	return _v
+}
+
+func (_v TMenu) WithTrigger(views ...runtime.View) TMenu {
+	_v.Trigger = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TMenu) WithClass(cls ...*style.Class) TMenu {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TMenu) WithTestID(id string) TMenu {
+	_v.Mods.TestID = id
 	return _v
 }
 

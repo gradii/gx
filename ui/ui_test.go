@@ -144,3 +144,94 @@ func TestFunctionalCompSetupOnceIsolationAndClosedDIWindow(t *testing.T) {
 		t.Fatalf("expected c2 isolated at Clicks:50, got %q", got2)
 	}
 }
+
+func TestPhase1UnifiedGenericElemControlFlowAndModels(t *testing.T) {
+	srt := signals.NewRuntime()
+	nameSig := srt.NewSignal("Alpha")
+	upperComp := srt.NewComputed(func() string { return "C:" + nameSig.Get() })
+	activeSig := srt.NewSignal(true)
+	modeSig := srt.NewSignal(1)
+	hpSig := srt.NewSignal(75.0)
+	draftSig := srt.NewSignal("initial")
+	hideCompSig := srt.NewSignal(false)
+	itemsSig := srt.NewSignal([]string{"r1", "r2"}, signals.SignalOptions[[]string]{Equal: runtime.AlwaysUpdate[[]string]})
+
+	app := gxtest.MountWithRuntime(srt, ui.VBox(
+		ui.Text(nameSig).TestID("txt-sig"),
+		ui.Label().Text(upperComp).TestID("txt-comp"),
+		ui.Label().Text(func() string { return fmt.Sprintf("HP=%.0f", hpSig.Get()) }).TestID("txt-fn"),
+		ui.Button("Act").Disabled(func() bool { return !activeSig.Get() }).ClassWhen(badgeStyle, activeSig).TestID("act-btn"),
+		ui.ProgressBar().Range(0, float32(200), 5).Value(hpSig).TestID("hp-bar"),
+		ui.LineEdit().ModelText(draftSig).TestID("draft-input"),
+		ui.When(func() bool { return modeSig.Get() == 1 },
+			ui.Label("Mode-1").TestID("m1"),
+		).ElseIf(func() bool { return modeSig.Get() == 2 },
+			ui.Label("Mode-2").TestID("m2"),
+		).Else(
+			ui.Label("Mode-Other").TestID("m0"),
+		),
+		ui.For(itemsSig, func(s string) string { return s }, func(rc *runtime.RowCtx[string, string]) runtime.View {
+			return ui.Text(rc.Item).TestID("row-" + rc.Key())
+		}),
+		ui.Comp("HideableCard", func(_ *runtime.Ctx) runtime.View {
+			return ui.Label("Card").TestID("comp-card")
+		}).Hidden(hideCompSig).Tooltip(nameSig),
+	).Gap(6))
+	defer app.Destroy()
+
+	if got := app.Host.TextOf(app.Host.MustFind("txt-sig")); got != "Alpha" {
+		t.Fatalf("expected Alpha, got %q", got)
+	}
+	if got := app.Host.TextOf(app.Host.MustFind("txt-comp")); got != "C:Alpha" {
+		t.Fatalf("expected C:Alpha, got %q", got)
+	}
+	if got := app.Host.TextOf(app.Host.MustFind("txt-fn")); got != "HP=75" {
+		t.Fatalf("expected HP=75, got %q", got)
+	}
+	if len(app.Host.Node(app.Host.MustFind("act-btn")).Classes) != 1 {
+		t.Fatal("expected ClassWhen active initially")
+	}
+	if _, ok := app.Host.FindByTestID("m1"); !ok {
+		t.Fatal("expected Mode-1 branch mounted")
+	}
+	if _, ok := app.Host.FindByTestID("row-r2"); !ok {
+		t.Fatal("expected For row-r2 mounted")
+	}
+
+	// Mutate reactive sources and two-way ModelText directly via signal & simulated input.
+	nameSig.Set("Beta")
+	activeSig.Set(false)
+	hpSig.Set(120)
+	modeSig.Set(2)
+	itemsSig.Set([]string{"r2", "r3"})
+	hideCompSig.Set(true)
+	app.Flush()
+
+	if got := app.Host.TextOf(app.Host.MustFind("txt-sig")); got != "Beta" {
+		t.Fatalf("expected Beta, got %q", got)
+	}
+	if got := app.Host.TextOf(app.Host.MustFind("txt-fn")); got != "HP=120" {
+		t.Fatalf("expected HP=120, got %q", got)
+	}
+	if len(app.Host.Node(app.Host.MustFind("act-btn")).Classes) != 0 {
+		t.Fatal("expected ClassWhen removed when activeSig=false")
+	}
+	if _, ok := app.Host.FindByTestID("m2"); !ok {
+		t.Fatal("expected ElseIf Mode-2 branch mounted")
+	}
+	if _, ok := app.Host.FindByTestID("row-r1"); ok {
+		t.Fatal("expected row-r1 unmounted")
+	}
+	if _, ok := app.Host.FindByTestID("row-r3"); !ok {
+		t.Fatal("expected row-r3 mounted")
+	}
+	if app.Host.Node(app.Host.MustFind("comp-card")).Visible {
+		t.Fatal("expected CompView.Hidden(hideCompSig) to hide comp-card")
+	}
+
+	app.Host.TypeText(app.Host.MustFind("draft-input"), "typed-value")
+	app.Flush()
+	if draftSig.Get() != "typed-value" {
+		t.Fatalf("expected two-way ModelText(draftSig) updated to 'typed-value', got %q", draftSig.Get())
+	}
+}

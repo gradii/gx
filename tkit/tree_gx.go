@@ -6,7 +6,15 @@ import (
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
+	"github.com/gradii/signals"
 )
+
+type _gxVal_TTree_Spec interface {
+	schema.TreeSpec | func() schema.TreeSpec |
+		*signals.Signal[schema.TreeSpec] | *signals.Computed[schema.TreeSpec] |
+		*signals.LinkedSignal[schema.TreeSpec] | signals.ReadonlySignal[schema.TreeSpec] |
+		runtime.In[schema.TreeSpec]
+}
 
 var _gxTView_TTree = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TTree", File: "tree.gx", Line: 3}
 
@@ -32,6 +40,36 @@ func (_v TTree) WithMods(mods runtime.Mods) TTree {
 	return _v
 }
 
+func (_v TTree) WithSpec[_gxV _gxVal_TTree_Spec](v _gxV) TTree {
+	_v.Spec = runtime.ToIn[schema.TreeSpec](v)
+	return _v
+}
+
+func (_v TTree) WithSelect(fn runtime.Out[string]) TTree {
+	_v.Select = fn
+	return _v
+}
+
+func (_v TTree) WithCollapse(fn runtime.Out[schema.TreeCollapseEvent]) TTree {
+	_v.Collapse = fn
+	return _v
+}
+
+func (_v TTree) WithButtonClick(fn runtime.Out[schema.TreeButtonEvent]) TTree {
+	_v.ButtonClick = fn
+	return _v
+}
+
+func (_v TTree) WithClass(cls ...*style.Class) TTree {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TTree) WithTestID(id string) TTree {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (u TTree) Mount(m *runtime.Assembler) {
 	_b := &_tTreeRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TTree, u.Mods, nil)
@@ -41,17 +79,17 @@ func (u TTree) Mount(m *runtime.Assembler) {
 	runtime.On(m, _b.n0, schema.EvTreeSelect, func(_ev string) {
 		_ = _ev
 //line tree.gx:13
-		u.Select.Emit(nil, _ev)
+		u.Select.Emit(m.Runtime(), _ev)
 	})
 	runtime.On(m, _b.n0, schema.EvTreeCollapse, func(_ev schema.TreeCollapseEvent) {
 		_ = _ev
 //line tree.gx:14
-		u.Collapse.Emit(nil, _ev)
+		u.Collapse.Emit(m.Runtime(), _ev)
 	})
 	runtime.On(m, _b.n0, schema.EvTreeButton, func(_ev schema.TreeButtonEvent) {
 		_ = _ev
 //line tree.gx:15
-		u.ButtonClick.Emit(nil, _ev)
+		u.ButtonClick.Emit(m.Runtime(), _ev)
 	})
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {

@@ -30,6 +30,31 @@ func (_v TSwitch) WithMods(mods runtime.Mods) TSwitch {
 	return _v
 }
 
+func (_v TSwitch) WithChecked[_gxM runtime.ModelVal[bool]](m _gxM) TSwitch {
+	_v.Checked = runtime.ToModelVal[bool](m)
+	return _v
+}
+
+func (_v TSwitch) WithLabel[_gxV runtime.StringVal](v _gxV) TSwitch {
+	_v.Label = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TSwitch) WithDisabled[_gxV runtime.BoolVal](v _gxV) TSwitch {
+	_v.Disabled = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TSwitch) WithClass(cls ...*style.Class) TSwitch {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TSwitch) WithTestID(id string) TSwitch {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (u TSwitch) Mount(m *runtime.Assembler) {
 //line switch.gx:5
 	u.Label = u.Label.WithDefault("")

@@ -51,6 +51,11 @@ func (_v TToastViewport) WithMods(mods runtime.Mods) TToastViewport {
 	return _v
 }
 
+func (_v TToastViewport) WithTestID(id string) TToastViewport {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (u TToastViewport) Mount(m *runtime.Assembler) {
 	_b := &_tToastViewportRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TToastViewport, u.Mods, func(_ctx *runtime.Ctx) {

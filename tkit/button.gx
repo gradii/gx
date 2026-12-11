@@ -47,7 +47,7 @@ component (u *TButton) TButton(
 		disabled={u.Disabled.Get()}
 		tooltip={u.Tooltip.Get()}
 		flat={u.Variant.Get() == VariantGhost}
-		@Click={u.Click.Emit(nil)}
-		@RightClick={u.RightClick.Emit(nil)}
+		@Click={u.Click.Emit(m.Runtime())}
+		@RightClick={u.RightClick.Emit(m.Runtime())}
 	/>
 }

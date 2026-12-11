@@ -8,6 +8,7 @@ import (
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
+	"github.com/gradii/signals"
 )
 
 var _gxStyle_TSelect_trigger = style.NewClass("TSelect.trigger",
@@ -34,6 +35,13 @@ var _gxStyle_TSelect_opt = style.NewClass("TSelect.opt",
 var _gxStyle_TSelect_optSelected = style.NewClass("TSelect.optSelected",
 	style.BgToken(style.TokenAccentPrimary),
 	style.FontColorToken(style.TokenTextInverse))
+
+type _gxVal_TSelect_Placement interface {
+	headless.Placement | func() headless.Placement |
+		*signals.Signal[headless.Placement] | *signals.Computed[headless.Placement] |
+		*signals.LinkedSignal[headless.Placement] | signals.ReadonlySignal[headless.Placement] |
+		runtime.In[headless.Placement]
+}
 
 var _gxTView_TSelect = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TSelect", File: "select.gx", Line: 5}
 
@@ -74,6 +82,56 @@ type TSelect struct {
 
 func (_v TSelect) WithMods(mods runtime.Mods) TSelect {
 	_v.Mods = _v.Mods.Merge(mods)
+	return _v
+}
+
+func (_v TSelect) WithOptions[_gxV runtime.SliceVal[SelectOption]](v _gxV) TSelect {
+	_v.Options = runtime.ToInSlice[SelectOption](v)
+	return _v
+}
+
+func (_v TSelect) WithValue[_gxM runtime.ModelVal[string]](m _gxM) TSelect {
+	_v.Value = runtime.ToModelVal[string](m)
+	return _v
+}
+
+func (_v TSelect) WithOpen[_gxM runtime.ModelVal[bool]](m _gxM) TSelect {
+	_v.Open = runtime.ToModelVal[bool](m)
+	return _v
+}
+
+func (_v TSelect) WithPlaceholder[_gxV runtime.StringVal](v _gxV) TSelect {
+	_v.Placeholder = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TSelect) WithSearchable[_gxV runtime.BoolVal](v _gxV) TSelect {
+	_v.Searchable = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TSelect) WithDisabled[_gxV runtime.BoolVal](v _gxV) TSelect {
+	_v.Disabled = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TSelect) WithPlacement[_gxV _gxVal_TSelect_Placement](v _gxV) TSelect {
+	_v.Placement = runtime.ToIn[headless.Placement](v)
+	return _v
+}
+
+func (_v TSelect) WithGap[_gxV runtime.Float32Val](v _gxV) TSelect {
+	_v.Gap = runtime.ToInFloat32(v)
+	return _v
+}
+
+func (_v TSelect) WithClass(cls ...*style.Class) TSelect {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TSelect) WithTestID(id string) TSelect {
+	_v.Mods.TestID = id
 	return _v
 }
 

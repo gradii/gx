@@ -8,6 +8,7 @@ import (
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
+	"github.com/gradii/signals"
 )
 
 var _gxStyle_TPopover_pop = style.NewClass("TPopover.pop",
@@ -15,6 +16,13 @@ var _gxStyle_TPopover_pop = style.NewClass("TPopover.pop",
 	style.Radius(8),
 	style.BgToken(style.TokenSurfaceElevated),
 	style.BorderToken(1, style.TokenBorderDefault))
+
+type _gxVal_TPopover_Placement interface {
+	headless.Placement | func() headless.Placement |
+		*signals.Signal[headless.Placement] | *signals.Computed[headless.Placement] |
+		*signals.LinkedSignal[headless.Placement] | signals.ReadonlySignal[headless.Placement] |
+		runtime.In[headless.Placement]
+}
 
 var _gxTView_TPopover = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TPopover", File: "popover.gx", Line: 5}
 
@@ -36,6 +44,41 @@ type TPopover struct {
 
 func (_v TPopover) WithMods(mods runtime.Mods) TPopover {
 	_v.Mods = _v.Mods.Merge(mods)
+	return _v
+}
+
+func (_v TPopover) WithOpen[_gxM runtime.ModelVal[bool]](m _gxM) TPopover {
+	_v.Open = runtime.ToModelVal[bool](m)
+	return _v
+}
+
+func (_v TPopover) WithPlacement[_gxV _gxVal_TPopover_Placement](v _gxV) TPopover {
+	_v.Placement = runtime.ToIn[headless.Placement](v)
+	return _v
+}
+
+func (_v TPopover) WithGap[_gxV runtime.Float32Val](v _gxV) TPopover {
+	_v.Gap = runtime.ToInFloat32(v)
+	return _v
+}
+
+func (_v TPopover) WithTrigger(views ...runtime.View) TPopover {
+	_v.Trigger = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TPopover) WithContent(views ...runtime.View) TPopover {
+	_v.Content = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TPopover) WithClass(cls ...*style.Class) TPopover {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TPopover) WithTestID(id string) TPopover {
+	_v.Mods.TestID = id
 	return _v
 }
 

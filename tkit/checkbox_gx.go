@@ -30,6 +30,31 @@ func (_v TCheckbox) WithMods(mods runtime.Mods) TCheckbox {
 	return _v
 }
 
+func (_v TCheckbox) WithChecked[_gxM runtime.ModelVal[bool]](m _gxM) TCheckbox {
+	_v.Checked = runtime.ToModelVal[bool](m)
+	return _v
+}
+
+func (_v TCheckbox) WithLabel[_gxV runtime.StringVal](v _gxV) TCheckbox {
+	_v.Label = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TCheckbox) WithDisabled[_gxV runtime.BoolVal](v _gxV) TCheckbox {
+	_v.Disabled = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TCheckbox) WithClass(cls ...*style.Class) TCheckbox {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TCheckbox) WithTestID(id string) TCheckbox {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (u TCheckbox) Mount(m *runtime.Assembler) {
 //line checkbox.gx:5
 	u.Label = u.Label.WithDefault("")

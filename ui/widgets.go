@@ -12,10 +12,10 @@ import (
 func VBox(children ...runtime.View) Elem { return NewElem(schema.VBox, children...) }
 func HBox(children ...runtime.View) Elem { return NewElem(schema.HBox, children...) }
 func Flow(children ...runtime.View) Elem { return NewElem(schema.Flow, children...) }
-func Grid(cols int, children ...runtime.View) Elem {
+func Grid[V runtime.IntVal](cols V, children ...runtime.View) Elem {
 	return NewElem(schema.Grid, children...).Columns(cols)
 }
-func Margin(in style.Insets, children ...runtime.View) Elem {
+func Margin[V runtime.InsetsVal](in V, children ...runtime.View) Elem {
 	return NewElem(schema.Margin, children...).Margins(in)
 }
 func Center(children ...runtime.View) Elem   { return NewElem(schema.Center, children...) }
@@ -23,11 +23,11 @@ func Panel(children ...runtime.View) Elem    { return NewElem(schema.Panel, chil
 func Scroll(child ...runtime.View) Elem      { return NewElem(schema.Scroll, child...) }
 func HSplit(first, second runtime.View) Elem { return NewElem(schema.HSplit, first, second) }
 func VSplit(first, second runtime.View) Elem { return NewElem(schema.VSplit, first, second) }
-func Foldable(title string, children ...runtime.View) Elem {
+func Foldable[V runtime.StringVal](title V, children ...runtime.View) Elem {
 	return NewElem(schema.Foldable, children...).Title(title)
 }
-func AspectRatio(ratio float64, child ...runtime.View) Elem {
-	return Set(NewElem(schema.AspectRatio, child...), schema.PropRatio, ratio)
+func AspectRatio[V runtime.FloatVal](ratio V, child ...runtime.View) Elem {
+	return Bind(NewElem(schema.AspectRatio, child...), schema.PropRatio, runtime.ToInFloat(ratio))
 }
 func Control(children ...runtime.View) Elem { return NewElem(schema.Control, children...) }
 func Spacer() Elem                          { return Control().ExpandBoth().MouseFilter(style.MouseIgnore) }
@@ -38,6 +38,11 @@ func Label(text ...string) Elem {
 		e = e.Text(text[0])
 	}
 	return e
+}
+
+// Text constructs a 1:1 native Label bound directly to a static string, signal, closure, or In[string].
+func Text[V runtime.StringVal](v V) Elem {
+	return NewElem(schema.Label).Text(v)
 }
 
 func RichText(doc ...richtext.Doc) Elem {
@@ -56,15 +61,15 @@ func TextureRect(tex ...string) Elem {
 	return e
 }
 
-func NinePatchRect(tex string, patch style.Insets) Elem {
-	return Set(NewElem(schema.NinePatchRect).Texture(tex), schema.PropPatchMargins, patch)
+func NinePatchRect[V1 runtime.StringVal, V2 runtime.InsetsVal](tex V1, patch V2) Elem {
+	return Bind(NewElem(schema.NinePatchRect).Texture(tex), schema.PropPatchMargins, runtime.ToInInsets(patch))
 }
 
-func ColorRect(col style.RGBA) Elem { return NewElem(schema.ColorRect).Color(col) }
-func HSeparator() Elem              { return NewElem(schema.HSeparator) }
-func VSeparator() Elem              { return NewElem(schema.VSeparator) }
-func ProgressBar() Elem             { return NewElem(schema.ProgressBar) }
-func TextureProgressBar() Elem      { return NewElem(schema.TextureProgressBar) }
+func ColorRect[V runtime.ColorVal](col V) Elem { return NewElem(schema.ColorRect).Color(col) }
+func HSeparator() Elem                         { return NewElem(schema.HSeparator) }
+func VSeparator() Elem                         { return NewElem(schema.VSeparator) }
+func ProgressBar() Elem                        { return NewElem(schema.ProgressBar) }
+func TextureProgressBar() Elem                 { return NewElem(schema.TextureProgressBar) }
 
 func Button(label ...string) Elem {
 	e := NewElem(schema.Button)
@@ -74,8 +79,8 @@ func Button(label ...string) Elem {
 	return e
 }
 
-func TextureButton() Elem          { return NewElem(schema.TextureButton) }
-func LinkButton(label string) Elem { return NewElem(schema.LinkButton).Text(label) }
+func TextureButton() Elem                          { return NewElem(schema.TextureButton) }
+func LinkButton[V runtime.StringVal](label V) Elem { return NewElem(schema.LinkButton).Text(label) }
 
 func CheckBox(label ...string) Elem {
 	e := NewElem(schema.CheckBox)

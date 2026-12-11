@@ -56,9 +56,11 @@ type ComponentSig struct {
 	Params            map[string]ParamDecl
 	TypeImports       map[string]string
 	MethodReturns     map[string]string // single-return method types on component or companion state struct
+	KnownMethods      map[string]bool   // all method names declared on component or companion state struct
 	FieldTypes        map[string]string // field types on companion state struct
 	PkgFuncReturns    map[string]string // package-level single-return helper function types
 	KnownPkgSymbols   map[string]bool   // package-level var/const/func/type identifiers in peer .go files
+	KnownInterfaces   map[string]bool   // package-level interface type names declared in peer .go files
 	RootKind          ComponentRootKind
 	HasEmbeddedFields bool
 	rootDelegateTag   string

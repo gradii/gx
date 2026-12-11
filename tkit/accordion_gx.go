@@ -56,6 +56,36 @@ func (_v TAccordion) WithMods(mods runtime.Mods) TAccordion {
 	return _v
 }
 
+func (_v TAccordion) WithTitle[_gxV runtime.StringVal](v _gxV) TAccordion {
+	_v.Title = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TAccordion) WithOpen[_gxM runtime.ModelVal[bool]](m _gxM) TAccordion {
+	_v.Open = runtime.ToModelVal[bool](m)
+	return _v
+}
+
+func (_v TAccordion) WithHeader(views ...runtime.View) TAccordion {
+	_v.Header = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TAccordion) WithChildren(views ...runtime.View) TAccordion {
+	_v.Children = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TAccordion) WithClass(cls ...*style.Class) TAccordion {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TAccordion) WithTestID(id string) TAccordion {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (u TAccordion) Mount(m *runtime.Assembler) {
 //line accordion.gx:4
 	u.Title = u.Title.WithDefault("")

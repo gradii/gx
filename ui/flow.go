@@ -42,10 +42,16 @@ func (cv CompView) Class(cls ...*style.Class) CompView {
 	return cv
 }
 
-func (cv CompView) TestID(id string) CompView               { cv.mods.TestID = id; return cv }
-func (cv CompView) Hidden(h bool) CompView                  { cv.mods.Hidden = runtime.V(h); return cv }
+func (cv CompView) TestID(id string) CompView { cv.mods.TestID = id; return cv }
+func (cv CompView) Hidden[V runtime.BoolVal](h V) CompView {
+	cv.mods.Hidden = runtime.ToInBool(h)
+	return cv
+}
 func (cv CompView) BindHidden(in runtime.In[bool]) CompView { cv.mods.Hidden = in; return cv }
-func (cv CompView) Tooltip(tip string) CompView             { cv.mods.Tooltip = runtime.V(tip); return cv }
+func (cv CompView) Tooltip[V runtime.StringVal](tip V) CompView {
+	cv.mods.Tooltip = runtime.ToInString(tip)
+	return cv
+}
 
 func (cv CompView) Mount(m *runtime.Assembler) {
 	m.MountDynamic(cv.tview, cv.mods, nil, cv.setup)
@@ -60,16 +66,16 @@ type WhenView struct {
 	trans   anim.Transition
 }
 
-func When(cond runtime.In[bool], thenViews ...runtime.View) WhenView {
+func When[V runtime.BoolVal](cond V, thenViews ...runtime.View) WhenView {
 	return WhenView{
-		clauses: []runtime.CondClause{{Cond: cond, Render: runtime.Fragment(thenViews...)}},
+		clauses: []runtime.CondClause{{Cond: runtime.ToInBool(cond), Render: runtime.Fragment(thenViews...)}},
 	}
 }
 
-func (w WhenView) ElseIf(cond runtime.In[bool], views ...runtime.View) WhenView {
+func (w WhenView) ElseIf[V runtime.BoolVal](cond V, views ...runtime.View) WhenView {
 	cp := make([]runtime.CondClause, len(w.clauses)+1)
 	copy(cp, w.clauses)
-	cp[len(w.clauses)] = runtime.CondClause{Cond: cond, Render: runtime.Fragment(views...)}
+	cp[len(w.clauses)] = runtime.CondClause{Cond: runtime.ToInBool(cond), Render: runtime.Fragment(views...)}
 	w.clauses = cp
 	return w
 }
@@ -109,10 +115,10 @@ type ForView[T any, K comparable] struct {
 	cfg runtime.RepeaterConfig[T, K]
 }
 
-func For[T any, K comparable](items runtime.In[[]T], keyFn func(T) K, rowFn func(row *runtime.RowCtx[T, K]) runtime.View) ForView[T, K] {
+func For[T any, K comparable, V runtime.SliceVal[T]](items V, keyFn func(T) K, rowFn func(row *runtime.RowCtx[T, K]) runtime.View) ForView[T, K] {
 	return ForView[T, K]{
 		cfg: runtime.RepeaterConfig[T, K]{
-			Items: items,
+			Items: runtime.ToInSlice[T](items),
 			KeyFn: keyFn,
 			Row:   rowFn,
 		},

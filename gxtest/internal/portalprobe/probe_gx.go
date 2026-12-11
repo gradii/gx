@@ -30,6 +30,21 @@ func (_v PizzaCard) WithMods(mods runtime.Mods) PizzaCard {
 	return _v
 }
 
+func (_v PizzaCard) WithTopping[_gxV runtime.StringVal](v _gxV) PizzaCard {
+	_v.Topping = runtime.ToInString(v)
+	return _v
+}
+
+func (_v PizzaCard) WithClass(cls ...*style.Class) PizzaCard {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v PizzaCard) WithTestID(id string) PizzaCard {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (p PizzaCard) Mount(m *runtime.Assembler) {
 //line probe.gx:4
 	p.Topping = p.Topping.WithDefault("Cheese")
@@ -96,6 +111,31 @@ type PortalWorkbench struct {
 
 func (_v PortalWorkbench) WithMods(mods runtime.Mods) PortalWorkbench {
 	_v.Mods = _v.Mods.Merge(mods)
+	return _v
+}
+
+func (_v PortalWorkbench) WithTitle[_gxV runtime.StringVal](v _gxV) PortalWorkbench {
+	_v.Title = runtime.ToInString(v)
+	return _v
+}
+
+func (_v PortalWorkbench) WithFruit[_gxV runtime.StringVal](v _gxV) PortalWorkbench {
+	_v.Fruit = runtime.ToInString(v)
+	return _v
+}
+
+func (_v PortalWorkbench) WithRows[_gxV runtime.SliceVal[RowItem]](v _gxV) PortalWorkbench {
+	_v.Rows = runtime.ToInSlice[RowItem](v)
+	return _v
+}
+
+func (_v PortalWorkbench) WithClass(cls ...*style.Class) PortalWorkbench {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v PortalWorkbench) WithTestID(id string) PortalWorkbench {
+	_v.Mods.TestID = id
 	return _v
 }
 

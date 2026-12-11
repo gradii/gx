@@ -8,6 +8,7 @@ import (
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
+	"github.com/gradii/signals"
 	"strconv"
 	"time"
 )
@@ -28,6 +29,21 @@ type MiniBadge struct {
 
 func (_v MiniBadge) WithMods(mods runtime.Mods) MiniBadge {
 	_v.Mods = _v.Mods.Merge(mods)
+	return _v
+}
+
+func (_v MiniBadge) WithLabel[_gxV runtime.StringVal](v _gxV) MiniBadge {
+	_v.Label = runtime.ToInString(v)
+	return _v
+}
+
+func (_v MiniBadge) WithClass(cls ...*style.Class) MiniBadge {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v MiniBadge) WithTestID(id string) MiniBadge {
+	_v.Mods.TestID = id
 	return _v
 }
 
@@ -82,6 +98,16 @@ type StatsFourBindings struct {
 
 func (_v StatsFourBindings) WithMods(mods runtime.Mods) StatsFourBindings {
 	_v.Mods = _v.Mods.Merge(mods)
+	return _v
+}
+
+func (_v StatsFourBindings) WithClass(cls ...*style.Class) StatsFourBindings {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v StatsFourBindings) WithTestID(id string) StatsFourBindings {
+	_v.Mods.TestID = id
 	return _v
 }
 
@@ -162,6 +188,16 @@ type CrossScopePanel struct {
 
 func (_v CrossScopePanel) WithMods(mods runtime.Mods) CrossScopePanel {
 	_v.Mods = _v.Mods.Merge(mods)
+	return _v
+}
+
+func (_v CrossScopePanel) WithClass(cls ...*style.Class) CrossScopePanel {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v CrossScopePanel) WithTestID(id string) CrossScopePanel {
+	_v.Mods.TestID = id
 	return _v
 }
 
@@ -273,6 +309,13 @@ func (u CrossScopePanel) Mount(m *runtime.Assembler) {
 	m.LeaveAOT()
 }
 
+type _gxVal_LexicalScopeAndTypedPanel_Timeout interface {
+	time.Duration | func() time.Duration |
+		*signals.Signal[time.Duration] | *signals.Computed[time.Duration] |
+		*signals.LinkedSignal[time.Duration] | signals.ReadonlySignal[time.Duration] |
+		runtime.In[time.Duration]
+}
+
 var _gxTView_LexicalScopeAndTypedPanel = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "LexicalScopeAndTypedPanel", File: "probe.gx", Line: 45}
 
 type _lexicalScopeAndTypedPanelSubBlock1 struct {
@@ -302,6 +345,36 @@ type LexicalScopeAndTypedPanel struct {
 
 func (_v LexicalScopeAndTypedPanel) WithMods(mods runtime.Mods) LexicalScopeAndTypedPanel {
 	_v.Mods = _v.Mods.Merge(mods)
+	return _v
+}
+
+func (_v LexicalScopeAndTypedPanel) WithWidth[_gxV runtime.Float32Val](v _gxV) LexicalScopeAndTypedPanel {
+	_v.Width = runtime.ToInFloat32(v)
+	return _v
+}
+
+func (_v LexicalScopeAndTypedPanel) WithTimeout[_gxV _gxVal_LexicalScopeAndTypedPanel_Timeout](v _gxV) LexicalScopeAndTypedPanel {
+	_v.Timeout = runtime.ToIn[time.Duration](v)
+	return _v
+}
+
+func (_v LexicalScopeAndTypedPanel) WithShift[_gxV runtime.UintVal](v _gxV) LexicalScopeAndTypedPanel {
+	_v.Shift = runtime.ToInUint(v)
+	return _v
+}
+
+func (_v LexicalScopeAndTypedPanel) WithShowInner[_gxV runtime.BoolVal](v _gxV) LexicalScopeAndTypedPanel {
+	_v.ShowInner = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v LexicalScopeAndTypedPanel) WithClass(cls ...*style.Class) LexicalScopeAndTypedPanel {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v LexicalScopeAndTypedPanel) WithTestID(id string) LexicalScopeAndTypedPanel {
+	_v.Mods.TestID = id
 	return _v
 }
 
@@ -466,6 +539,21 @@ type FiveCondFallbackCard struct {
 
 func (_v FiveCondFallbackCard) WithMods(mods runtime.Mods) FiveCondFallbackCard {
 	_v.Mods = _v.Mods.Merge(mods)
+	return _v
+}
+
+func (_v FiveCondFallbackCard) WithMask[_gxV runtime.IntVal](v _gxV) FiveCondFallbackCard {
+	_v.Mask = runtime.ToInInt(v)
+	return _v
+}
+
+func (_v FiveCondFallbackCard) WithClass(cls ...*style.Class) FiveCondFallbackCard {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v FiveCondFallbackCard) WithTestID(id string) FiveCondFallbackCard {
+	_v.Mods.TestID = id
 	return _v
 }
 

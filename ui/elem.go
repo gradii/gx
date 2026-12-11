@@ -108,15 +108,18 @@ func (e Elem) Class(cls ...*style.Class) Elem {
 	return e
 }
 
-func (e Elem) ClassWhen(cls *style.Class, cond runtime.In[bool]) Elem {
+func (e Elem) ClassWhen[V runtime.BoolVal](cls *style.Class, cond V) Elem {
 	cp := make([]runtime.CondClass, len(e.conds)+1)
 	copy(cp, e.conds)
-	cp[len(e.conds)] = runtime.CondClass{Class: cls, When: cond}
+	cp[len(e.conds)] = runtime.CondClass{Class: cls, When: runtime.ToInBool(cond)}
 	e.conds = cp
 	return e
 }
 
-func (e Elem) Hidden(hidden bool) Elem             { e.mods.Hidden = runtime.V(hidden); return e }
+func (e Elem) Hidden[V runtime.BoolVal](hidden V) Elem {
+	e.mods.Hidden = runtime.ToInBool(hidden)
+	return e
+}
 func (e Elem) BindHidden(in runtime.In[bool]) Elem { e.mods.Hidden = in; return e }
 
 func (e Elem) MinSize(w, h float32) Elem {
@@ -190,6 +193,12 @@ func Set[T any](e Elem, prop runtime.PropDesc[T], val T) Elem {
 }
 
 func Bind[T any](e Elem, prop runtime.PropDesc[T], in runtime.In[T]) Elem {
+	if !in.IsSet() {
+		return e
+	}
+	if lit, ok := in.Static(); ok {
+		return Set(e, prop, lit)
+	}
 	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
 		runtime.BindProp(m, id, prop, in)
 	})

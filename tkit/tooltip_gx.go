@@ -8,6 +8,7 @@ import (
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
+	"github.com/gradii/signals"
 )
 
 var _gxStyle_TTooltip_tip = style.NewClass("TTooltip.tip",
@@ -17,6 +18,13 @@ var _gxStyle_TTooltip_tip = style.NewClass("TTooltip.tip",
 	style.FontColorToken(style.TokenTextPrimary),
 	style.BorderToken(1, style.TokenBorderDefault),
 	style.FontSize(12))
+
+type _gxVal_TTooltip_Placement interface {
+	headless.Placement | func() headless.Placement |
+		*signals.Signal[headless.Placement] | *signals.Computed[headless.Placement] |
+		*signals.LinkedSignal[headless.Placement] | signals.ReadonlySignal[headless.Placement] |
+		runtime.In[headless.Placement]
+}
 
 var _gxTView_TTooltip = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TTooltip", File: "tooltip.gx", Line: 5}
 
@@ -45,6 +53,46 @@ type TTooltip struct {
 
 func (_v TTooltip) WithMods(mods runtime.Mods) TTooltip {
 	_v.Mods = _v.Mods.Merge(mods)
+	return _v
+}
+
+func (_v TTooltip) WithText[_gxV runtime.StringVal](v _gxV) TTooltip {
+	_v.Text = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TTooltip) WithOpen[_gxM runtime.ModelVal[bool]](m _gxM) TTooltip {
+	_v.Open = runtime.ToModelVal[bool](m)
+	return _v
+}
+
+func (_v TTooltip) WithPlacement[_gxV _gxVal_TTooltip_Placement](v _gxV) TTooltip {
+	_v.Placement = runtime.ToIn[headless.Placement](v)
+	return _v
+}
+
+func (_v TTooltip) WithGap[_gxV runtime.Float32Val](v _gxV) TTooltip {
+	_v.Gap = runtime.ToInFloat32(v)
+	return _v
+}
+
+func (_v TTooltip) WithContent(views ...runtime.View) TTooltip {
+	_v.Content = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TTooltip) WithChildren(views ...runtime.View) TTooltip {
+	_v.Children = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TTooltip) WithClass(cls ...*style.Class) TTooltip {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TTooltip) WithTestID(id string) TTooltip {
+	_v.Mods.TestID = id
 	return _v
 }
 

@@ -40,6 +40,26 @@ func (_v TVBox) WithMods(mods runtime.Mods) TVBox {
 	return _v
 }
 
+func (_v TVBox) WithGap[_gxV runtime.IntVal](v _gxV) TVBox {
+	_v.Gap = runtime.ToInInt(v)
+	return _v
+}
+
+func (_v TVBox) WithChildren(views ...runtime.View) TVBox {
+	_v.Children = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TVBox) WithClass(cls ...*style.Class) TVBox {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TVBox) WithTestID(id string) TVBox {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (u TVBox) Mount(m *runtime.Assembler) {
 //line box.gx:4
 	u.Gap = u.Gap.WithDefault(8)
@@ -91,6 +111,26 @@ type THBox struct {
 
 func (_v THBox) WithMods(mods runtime.Mods) THBox {
 	_v.Mods = _v.Mods.Merge(mods)
+	return _v
+}
+
+func (_v THBox) WithGap[_gxV runtime.IntVal](v _gxV) THBox {
+	_v.Gap = runtime.ToInInt(v)
+	return _v
+}
+
+func (_v THBox) WithChildren(views ...runtime.View) THBox {
+	_v.Children = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v THBox) WithClass(cls ...*style.Class) THBox {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v THBox) WithTestID(id string) THBox {
+	_v.Mods.TestID = id
 	return _v
 }
 
@@ -155,6 +195,31 @@ type TBox struct {
 
 func (_v TBox) WithMods(mods runtime.Mods) TBox {
 	_v.Mods = _v.Mods.Merge(mods)
+	return _v
+}
+
+func (_v TBox) WithHorizontal[_gxV runtime.BoolVal](v _gxV) TBox {
+	_v.Horizontal = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TBox) WithGap[_gxV runtime.IntVal](v _gxV) TBox {
+	_v.Gap = runtime.ToInInt(v)
+	return _v
+}
+
+func (_v TBox) WithChildren(views ...runtime.View) TBox {
+	_v.Children = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TBox) WithClass(cls ...*style.Class) TBox {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TBox) WithTestID(id string) TBox {
+	_v.Mods.TestID = id
 	return _v
 }
 

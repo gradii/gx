@@ -10,8 +10,8 @@ component (u *TTree) TTree(
 		ref={trackFocus(m, falseIn())}
 		treeSpec={u.Spec.Get()}
 		expand="both"
-		@TreeSelect={u.Select.Emit(nil, $event)}
-		@TreeCollapse={u.Collapse.Emit(nil, $event)}
-		@TreeButton={u.ButtonClick.Emit(nil, $event)}
+		@TreeSelect={u.Select.Emit(m.Runtime(), $event)}
+		@TreeCollapse={u.Collapse.Emit(m.Runtime(), $event)}
+		@TreeButton={u.ButtonClick.Emit(m.Runtime(), $event)}
 	/>
 }

@@ -69,6 +69,51 @@ func (_v TDialog) WithMods(mods runtime.Mods) TDialog {
 	return _v
 }
 
+func (_v TDialog) WithOpen[_gxM runtime.ModelVal[bool]](m _gxM) TDialog {
+	_v.Open = runtime.ToModelVal[bool](m)
+	return _v
+}
+
+func (_v TDialog) WithTitle[_gxV runtime.StringVal](v _gxV) TDialog {
+	_v.Title = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TDialog) WithCloseOnEsc[_gxV runtime.BoolVal](v _gxV) TDialog {
+	_v.CloseOnEsc = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TDialog) WithCloseOnBackdrop[_gxV runtime.BoolVal](v _gxV) TDialog {
+	_v.CloseOnBackdrop = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TDialog) WithRestoreFocus(v runtime.In[runtime.Focusable]) TDialog {
+	_v.RestoreFocus = v
+	return _v
+}
+
+func (_v TDialog) WithHeader(views ...runtime.View) TDialog {
+	_v.Header = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TDialog) WithChildren(views ...runtime.View) TDialog {
+	_v.Children = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TDialog) WithFooter(views ...runtime.View) TDialog {
+	_v.Footer = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TDialog) WithTestID(id string) TDialog {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (u TDialog) Mount(m *runtime.Assembler) {
 //line dialog.gx:5
 	u.Title = u.Title.WithDefault("")

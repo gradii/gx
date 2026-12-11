@@ -13,6 +13,7 @@ import (
 const (
 	gxRuntimeImportPath = "github.com/gradii/gx/runtime"
 	gxPortalImportPath  = "github.com/gradii/gx/portal"
+	gxSignalsImportPath = "github.com/gradii/signals"
 )
 
 // CompileOptions configures .gx AOT compilation (allowing custom widget/token Catalogs
@@ -184,8 +185,10 @@ type genCtx struct {
 	comp            *ComponentDecl
 	cat             *Catalog
 	peers           map[string]ComponentSig
+	baseDir         string
 	rtPkg           string
 	portalPkg       string
+	signalsPkg      string
 	styleVars       map[string]string
 	slotParams      map[string]ParamDecl
 	classPoolIndex  map[string]string
@@ -198,6 +201,7 @@ type genCtx struct {
 	needsAnim       bool
 	needsRichText   bool
 	needsPortal     bool
+	needsSignals    bool
 	extraImports    map[string]bool
 	blockCounter    int
 	forCounter      int
@@ -220,6 +224,8 @@ func (gc *genCtx) recordPkgImport(tagOrPath string) {
 		gc.needsRichText = true
 	case "portal", gxPortalImportPath:
 		gc.needsPortal = true
+	case "signals", gxSignalsImportPath:
+		gc.needsSignals = true
 	case "runtime", gxRuntimeImportPath:
 		// always imported
 	default:
@@ -316,9 +322,11 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 			}
 		}
 		sig.MethodReturns = prev.MethodReturns
+		sig.KnownMethods = prev.KnownMethods
 		sig.FieldTypes = prev.FieldTypes
 		sig.PkgFuncReturns = prev.PkgFuncReturns
 		sig.KnownPkgSymbols = prev.KnownPkgSymbols
+		sig.KnownInterfaces = prev.KnownInterfaces
 		peers[c.Name] = sig
 	}
 	if opts.BaseDir != "" && len(opts.PeerComponents) == 0 {
@@ -329,11 +337,12 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 
 	rtPkg, rtImportLine := resolveRuntimeImportAlias(file.Imports)
 	portalPkg, portalImportLine := resolvePortalImportAlias(file.Imports)
+	signalsPkg, signalsImportLine := resolveSignalsImportAlias(file.Imports)
 
 	var bodyBuf bytes.Buffer
 	var stateBuf bytes.Buffer
 	hasStateful := false
-	needSchema, needStyle, needAnim, needRichText, needPortal := false, false, false, false, false
+	needSchema, needStyle, needAnim, needRichText, needPortal, needSignals := false, false, false, false, false, false
 	extraImportsSet := make(map[string]bool)
 
 	for i := range file.Components {
@@ -343,8 +352,10 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 			comp:            comp,
 			cat:             opts.Catalog,
 			peers:           peers,
+			baseDir:         opts.BaseDir,
 			rtPkg:           rtPkg,
 			portalPkg:       portalPkg,
+			signalsPkg:      signalsPkg,
 			styleVars:       make(map[string]string),
 			slotParams:      make(map[string]ParamDecl),
 			classPoolIndex:  make(map[string]string),
@@ -389,6 +400,7 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 		needAnim = needAnim || gc.needsAnim
 		needRichText = needRichText || gc.needsRichText
 		needPortal = needPortal || gc.needsPortal
+		needSignals = needSignals || gc.needsSignals
 		for impPath := range gc.extraImports {
 			extraImportsSet[impPath] = true
 		}
@@ -420,6 +432,10 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 		header.WriteString(portalImportLine)
 		emittedPaths[gxPortalImportPath] = true
 	}
+	if needSignals {
+		header.WriteString(signalsImportLine)
+		emittedPaths[gxSignalsImportPath] = true
+	}
 	if len(extraImportsSet) > 0 {
 		sortedExtra := make([]string, 0, len(extraImportsSet))
 		for p := range extraImportsSet {
@@ -437,7 +453,9 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 		if emittedPaths[imp.Path] && imp.Alias == "" {
 			continue
 		}
-		if imp.Path == gxRuntimeImportPath || (emittedPaths[gxPortalImportPath] && imp.Path == gxPortalImportPath) {
+		if imp.Path == gxRuntimeImportPath ||
+			(emittedPaths[gxPortalImportPath] && imp.Path == gxPortalImportPath) ||
+			(emittedPaths[gxSignalsImportPath] && imp.Path == gxSignalsImportPath) {
 			continue
 		}
 		if imp.Alias != "" {
@@ -506,6 +524,7 @@ func (gc *genCtx) emitComponent() (string, error) {
 
 	fmt.Fprintf(&b, "func (_v %s%s) WithMods(mods %s.Mods) %s%s {\n\t_v.Mods = _v.Mods.Merge(mods)\n\treturn _v\n}\n\n",
 		c.Name, c.TypeArgs, rt, c.Name, c.TypeArgs)
+	b.WriteString(gc.emitComponentBuilders())
 
 	blockTypeName := fmt.Sprintf("_%sRootBlock%s", lowerFirst(c.Name), c.TypeParams)
 	blockInstType := fmt.Sprintf("_%sRootBlock%s", lowerFirst(c.Name), c.TypeArgs)

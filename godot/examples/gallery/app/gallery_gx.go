@@ -84,6 +84,31 @@ func (_v GalleryView) WithMods(mods runtime.Mods) GalleryView {
 	return _v
 }
 
+func (_v GalleryView) WithVirtualDemo(views ...runtime.View) GalleryView {
+	_v.VirtualDemo = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v GalleryView) WithTableDemo(views ...runtime.View) GalleryView {
+	_v.TableDemo = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v GalleryView) WithCrashDemo(views ...runtime.View) GalleryView {
+	_v.CrashDemo = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v GalleryView) WithClass(cls ...*style.Class) GalleryView {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v GalleryView) WithTestID(id string) GalleryView {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (g GalleryView) Mount(m *runtime.Assembler) {
 	_b := &_galleryViewRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_GalleryView, g.Mods, func(_ctx *runtime.Ctx) {

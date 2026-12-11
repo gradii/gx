@@ -39,6 +39,31 @@ func (_v TTabs) WithMods(mods runtime.Mods) TTabs {
 	return _v
 }
 
+func (_v TTabs) WithActive[_gxM runtime.ModelVal[string]](m _gxM) TTabs {
+	_v.Active = runtime.ToModelVal[string](m)
+	return _v
+}
+
+func (_v TTabs) WithBar(views ...runtime.View) TTabs {
+	_v.Bar = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TTabs) WithChildren(views ...runtime.View) TTabs {
+	_v.Children = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TTabs) WithClass(cls ...*style.Class) TTabs {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TTabs) WithTestID(id string) TTabs {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (u TTabs) Mount(m *runtime.Assembler) {
 	_b := &_tTabsRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TTabs, u.Mods, func(_ctx *runtime.Ctx) {
@@ -104,6 +129,31 @@ func (_v TTab) WithMods(mods runtime.Mods) TTab {
 	return _v
 }
 
+func (_v TTab) WithID[_gxV runtime.StringVal](v _gxV) TTab {
+	_v.ID = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TTab) WithLabel[_gxV runtime.StringVal](v _gxV) TTab {
+	_v.Label = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TTab) WithDisabled[_gxV runtime.BoolVal](v _gxV) TTab {
+	_v.Disabled = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TTab) WithClass(cls ...*style.Class) TTab {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TTab) WithTestID(id string) TTab {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (u TTab) Mount(m *runtime.Assembler) {
 //line tabs.gx:27
 	u.Disabled = u.Disabled.WithDefault(false)
@@ -163,6 +213,26 @@ type TTabPanel struct {
 
 func (_v TTabPanel) WithMods(mods runtime.Mods) TTabPanel {
 	_v.Mods = _v.Mods.Merge(mods)
+	return _v
+}
+
+func (_v TTabPanel) WithID[_gxV runtime.StringVal](v _gxV) TTabPanel {
+	_v.ID = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TTabPanel) WithChildren(views ...runtime.View) TTabPanel {
+	_v.Children = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TTabPanel) WithClass(cls ...*style.Class) TTabPanel {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TTabPanel) WithTestID(id string) TTabPanel {
+	_v.Mods.TestID = id
 	return _v
 }
 

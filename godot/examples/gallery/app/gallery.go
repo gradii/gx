@@ -215,13 +215,13 @@ func BuildGalleryRoot(srt *signals.Runtime) runtime.View {
 		Overscan:       4,
 		Row: func(rc tkit.VirtualRowCtx[VirtualLogRow]) runtime.View {
 			return ui.HBox(
-				ui.Label().BindText(runtime.Fn(func() string {
+				ui.Text(func() string {
 					r := rc.Item.Get()
 					return fmt.Sprintf("#%05d  %-20s", r.Index, r.Subsystem)
-				})).ExpandH(),
-				ui.Label().BindText(runtime.Fn(func() string {
+				}).ExpandH(),
+				ui.Text(func() string {
 					return fmt.Sprintf("%d µs", rc.Item.Get().LatencyUs)
-				})),
+				}),
 			).Gap(8)
 		},
 	}
@@ -237,7 +237,7 @@ func BuildGalleryRoot(srt *signals.Runtime) runtime.View {
 				Width:   160,
 				Compare: func(a, b ServiceMetricRow) int { return cmp.Compare(a.Name, b.Name) },
 				Cell: func(it runtime.In[ServiceMetricRow]) runtime.View {
-					return ui.Label().BindText(runtime.Map(it, func(r ServiceMetricRow) string { return r.Name }))
+					return ui.Text(runtime.Map(it, func(r ServiceMetricRow) string { return r.Name }))
 				},
 			},
 			{
@@ -245,7 +245,7 @@ func BuildGalleryRoot(srt *signals.Runtime) runtime.View {
 				Title: "State",
 				Width: 100,
 				Cell: func(it runtime.In[ServiceMetricRow]) runtime.View {
-					return ui.Label().BindText(runtime.Map(it, func(r ServiceMetricRow) string { return r.Status }))
+					return ui.Text(runtime.Map(it, func(r ServiceMetricRow) string { return r.Status }))
 				},
 			},
 			{
@@ -254,7 +254,7 @@ func BuildGalleryRoot(srt *signals.Runtime) runtime.View {
 				Width:   100,
 				Compare: func(a, b ServiceMetricRow) int { return cmp.Compare(a.CPU, b.CPU) },
 				Cell: func(it runtime.In[ServiceMetricRow]) runtime.View {
-					return ui.Label().BindText(runtime.Map(it, func(r ServiceMetricRow) string { return fmt.Sprintf("%.2f ms", r.CPU) }))
+					return ui.Text(runtime.Map(it, func(r ServiceMetricRow) string { return fmt.Sprintf("%.2f ms", r.CPU) }))
 				},
 			},
 		},
@@ -262,36 +262,33 @@ func BuildGalleryRoot(srt *signals.Runtime) runtime.View {
 
 	crashDemo := ui.VBox(
 		ui.Label("Triggering a panic inside TErrorBoundary isolates and replaces ONLY this widget:"),
-		tkit.TButton{
-			Label:   runtime.V("Trigger Child Watch Panic"),
-			Variant: runtime.V(tkit.VariantDanger),
-			Click:   func() { crashArmed.Set(true) },
-			Mods:    runtime.Mods{TestID: "btn-trigger-crash"},
-		},
+		tkit.TButton{}.
+			WithLabel("Trigger Child Watch Panic").
+			WithVariant(tkit.VariantDanger).
+			WithClick(func() { crashArmed.Set(true) }).
+			WithTestID("btn-trigger-crash"),
 		tkit.TErrorBoundary{
 			Fallback: func(err any, reset func()) runtime.View {
-				return tkit.TCard{
-					Title: runtime.V("Recovered Fault"),
-					Children: ui.VBox(
+				return tkit.TCard{}.
+					WithTitle("Recovered Fault").
+					WithChildren(
 						ui.Label(fmt.Sprintf("Caught panic: %v", err)),
-						tkit.TButton{
-							Label:   runtime.V("Reset & Remount Subtree"),
-							Variant: runtime.V(tkit.VariantPrimary),
-							Click: func() {
+						tkit.TButton{}.
+							WithLabel("Reset & Remount Subtree").
+							WithVariant(tkit.VariantPrimary).
+							WithClick(func() {
 								crashArmed.Set(false)
 								reset()
-							},
-							Mods: runtime.Mods{TestID: "btn-recover-crash"},
-						},
-					).Gap(8),
-				}
+							}).
+							WithTestID("btn-recover-crash"),
+					)
 			},
-			Children: ui.Label().TestID("crashable-label").BindText(runtime.Fn(func() string {
+			Children: ui.Label().TestID("crashable-label").Text(func() string {
 				if crashArmed.Get() {
 					panic("simulated nil-pointer in isolated child widget")
 				}
 				return "Child Subtree Status: Healthy"
-			})),
+			}),
 		},
 	).Gap(10)
 

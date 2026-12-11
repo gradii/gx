@@ -6,6 +6,7 @@ import (
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
+	"github.com/gradii/signals"
 )
 
 var _gxStyle_TButton_base = style.NewClass("TButton.base",
@@ -35,6 +36,13 @@ var _gxStyle_TButton_ghost = style.NewClass("TButton.ghost",
 	style.Bg(style.HexA(0x00000000)),
 	style.BorderToken(0, style.TokenBorderSubtle),
 	style.OnHover(style.StateBgToken(style.TokenSurfaceHover)))
+
+type _gxVal_TButton_Variant interface {
+	ButtonVariant | func() ButtonVariant |
+		*signals.Signal[ButtonVariant] | *signals.Computed[ButtonVariant] |
+		*signals.LinkedSignal[ButtonVariant] | signals.ReadonlySignal[ButtonVariant] |
+		runtime.In[ButtonVariant]
+}
 
 var _gxTView_TButton = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TButton", File: "button.gx", Line: 3}
 
@@ -72,6 +80,51 @@ func (_v TButton) WithMods(mods runtime.Mods) TButton {
 	return _v
 }
 
+func (_v TButton) WithLabel[_gxV runtime.StringVal](v _gxV) TButton {
+	_v.Label = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TButton) WithIcon[_gxV runtime.StringVal](v _gxV) TButton {
+	_v.Icon = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TButton) WithVariant[_gxV _gxVal_TButton_Variant](v _gxV) TButton {
+	_v.Variant = runtime.ToIn[ButtonVariant](v)
+	return _v
+}
+
+func (_v TButton) WithDisabled[_gxV runtime.BoolVal](v _gxV) TButton {
+	_v.Disabled = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TButton) WithTooltip[_gxV runtime.StringVal](v _gxV) TButton {
+	_v.Tooltip = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TButton) WithClick(fn runtime.Action) TButton {
+	_v.Click = fn
+	return _v
+}
+
+func (_v TButton) WithRightClick(fn runtime.Action) TButton {
+	_v.RightClick = fn
+	return _v
+}
+
+func (_v TButton) WithClass(cls ...*style.Class) TButton {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TButton) WithTestID(id string) TButton {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (u TButton) Mount(m *runtime.Assembler) {
 //line button.gx:4
 	u.Label = u.Label.WithDefault("")
@@ -90,11 +143,11 @@ func (u TButton) Mount(m *runtime.Assembler) {
 	m.BindControlRef(trackFocus(m, u.Disabled), _b.n0)
 	runtime.OnAction(m, _b.n0, schema.EvClick, func() {
 //line button.gx:50
-		u.Click.Emit(nil)
+		u.Click.Emit(m.Runtime())
 	})
 	runtime.OnAction(m, _b.n0, schema.EvRightClick, func() {
 //line button.gx:51
-		u.RightClick.Emit(nil)
+		u.RightClick.Emit(m.Runtime())
 	})
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {

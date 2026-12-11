@@ -36,6 +36,41 @@ func (_v TSlider) WithMods(mods runtime.Mods) TSlider {
 	return _v
 }
 
+func (_v TSlider) WithValue[_gxM runtime.ModelVal[float64]](m _gxM) TSlider {
+	_v.Value = runtime.ToModelVal[float64](m)
+	return _v
+}
+
+func (_v TSlider) WithMin[_gxV runtime.FloatVal](v _gxV) TSlider {
+	_v.Min = runtime.ToInFloat(v)
+	return _v
+}
+
+func (_v TSlider) WithMax[_gxV runtime.FloatVal](v _gxV) TSlider {
+	_v.Max = runtime.ToInFloat(v)
+	return _v
+}
+
+func (_v TSlider) WithStep[_gxV runtime.FloatVal](v _gxV) TSlider {
+	_v.Step = runtime.ToInFloat(v)
+	return _v
+}
+
+func (_v TSlider) WithDisabled[_gxV runtime.BoolVal](v _gxV) TSlider {
+	_v.Disabled = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TSlider) WithClass(cls ...*style.Class) TSlider {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TSlider) WithTestID(id string) TSlider {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (u TSlider) Mount(m *runtime.Assembler) {
 //line slider.gx:5
 	u.Min = u.Min.WithDefault(0)

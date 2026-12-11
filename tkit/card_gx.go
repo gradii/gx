@@ -52,6 +52,36 @@ func (_v TCard) WithMods(mods runtime.Mods) TCard {
 	return _v
 }
 
+func (_v TCard) WithTitle[_gxV runtime.StringVal](v _gxV) TCard {
+	_v.Title = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TCard) WithHeader(views ...runtime.View) TCard {
+	_v.Header = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TCard) WithChildren(views ...runtime.View) TCard {
+	_v.Children = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TCard) WithFooter(views ...runtime.View) TCard {
+	_v.Footer = runtime.Fragment(views...)
+	return _v
+}
+
+func (_v TCard) WithClass(cls ...*style.Class) TCard {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TCard) WithTestID(id string) TCard {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (u TCard) Mount(m *runtime.Assembler) {
 //line card.gx:4
 	u.Title = u.Title.WithDefault("")

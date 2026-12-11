@@ -521,3 +521,62 @@ component (u *BadOut) BadOut() {
 		t.Fatalf("expected bad_out.gx:3 error for undeclared cross-file out event, got: %v", err)
 	}
 }
+
+func TestPhase1GeneratedWithBuildersCodegen(t *testing.T) {
+	const src = `package uikit
+
+component (u *Widget[T]) Widget[T any](
+	in Title: string = "",
+	in Selected: T,
+	in Items: []T = nil,
+	in Focus: runtime.Focusable = nil,
+	in Mode: CustomMode,
+	model Open: bool = false,
+	out Pick(item T),
+	out Done(),
+	slot Footer,
+	slot Row(item T),
+) {
+	<VBox>
+		<Button label={u.Title.Get()} @Click={u.Done.Emit(m.Runtime()); u.Open.Set(m.Runtime(), false)} />
+		<slot name="Footer" />
+	</VBox>
+}
+
+component (f *MultiRoot) MultiRoot() {
+	<Label text="A" />
+	<Label text="B" />
+}
+`
+	res, err := CompileFile("widget.gx", []byte(src))
+	if err != nil {
+		t.Fatalf("CompileFile failed: %v", err)
+	}
+	mustParseValidGo(t, "widget_gx.go", res.GoCode)
+	code := string(res.GoCode)
+
+	for _, want := range []string{
+		`func (_v Widget[T]) WithTitle[_gxV runtime.StringVal](v _gxV) Widget[T]`,
+		`func (_v Widget[T]) WithSelected(v runtime.In[T]) Widget[T]`,
+		`func (_v Widget[T]) WithItems[_gxV runtime.SliceVal[T]](v _gxV) Widget[T]`,
+		`func (_v Widget[T]) WithFocus(v runtime.In[runtime.Focusable]) Widget[T]`,
+		`type _gxVal_Widget_Mode[T any] interface`,
+		`func (_v Widget[T]) WithMode[_gxV _gxVal_Widget_Mode[T]](v _gxV) Widget[T]`,
+		`func (_v Widget[T]) WithOpen[_gxM runtime.ModelVal[bool]](m _gxM) Widget[T]`,
+		`func (_v Widget[T]) WithPick(fn runtime.Out[T]) Widget[T]`,
+		`func (_v Widget[T]) WithDone(fn runtime.Action) Widget[T]`,
+		`func (_v Widget[T]) WithFooter(views ...runtime.View) Widget[T]`,
+		`func (_v Widget[T]) WithRow(fn func(T) runtime.View) Widget[T]`,
+		`func (_v Widget[T]) WithClass(cls ...*style.Class) Widget[T]`,
+		`func (_v Widget[T]) WithTestID(id string) Widget[T]`,
+	} {
+		if !strings.Contains(code, want) {
+			t.Fatalf("generated code missing %q:\n%s", want, code)
+		}
+	}
+
+	// Multi-root fragment component MUST NOT expose WithClass (compile-time fragment safety).
+	if strings.Contains(code, "func (_v MultiRoot) WithClass(") {
+		t.Fatalf("multi-root fragment component must not generate WithClass:\n%s", code)
+	}
+}

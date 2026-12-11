@@ -35,6 +35,36 @@ func (_v TProgress) WithMods(mods runtime.Mods) TProgress {
 	return _v
 }
 
+func (_v TProgress) WithValue[_gxV runtime.FloatVal](v _gxV) TProgress {
+	_v.Value = runtime.ToInFloat(v)
+	return _v
+}
+
+func (_v TProgress) WithMin[_gxV runtime.FloatVal](v _gxV) TProgress {
+	_v.Min = runtime.ToInFloat(v)
+	return _v
+}
+
+func (_v TProgress) WithMax[_gxV runtime.FloatVal](v _gxV) TProgress {
+	_v.Max = runtime.ToInFloat(v)
+	return _v
+}
+
+func (_v TProgress) WithShowPercent[_gxV runtime.BoolVal](v _gxV) TProgress {
+	_v.ShowPercent = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TProgress) WithClass(cls ...*style.Class) TProgress {
+	_v.Mods = _v.Mods.Merge(runtime.Mods{Classes: cls})
+	return _v
+}
+
+func (_v TProgress) WithTestID(id string) TProgress {
+	_v.Mods.TestID = id
+	return _v
+}
+
 func (u TProgress) Mount(m *runtime.Assembler) {
 //line progress.gx:4
 	u.Value = u.Value.WithDefault(0)
