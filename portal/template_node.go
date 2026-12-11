@@ -203,6 +203,7 @@ func (p *TemplatePortal[C]) Detach() {
 func (p *TemplatePortal[C]) attachToAnchor(
 	_ Outlet,
 	anchor *runtime.PortalAnchor,
+	extra []runtime.Binding,
 	onExtDestroy func(),
 ) (AttachedRef, func(), bool) {
 	if p == nil || p.Render == nil || anchor == nil {
@@ -217,7 +218,7 @@ func (p *TemplatePortal[C]) attachToAnchor(
 		View:       view,
 		Origin:     p.cfg.origin,
 		Injector:   p.cfg.injector,
-		Bindings:   p.cfg.bindings,
+		Bindings:   mergePortalBindings(p.cfg.bindings, extra),
 		Transition: p.cfg.mods.Transition,
 	})
 	if onExtDestroy != nil {
@@ -330,6 +331,7 @@ func (p *NodePortal) Detach() {
 func (p *NodePortal) attachToAnchor(
 	_ Outlet,
 	anchor *runtime.PortalAnchor,
+	_ []runtime.Binding,
 	_ func(),
 ) (AttachedRef, func(), bool) {
 	if p == nil || anchor == nil {

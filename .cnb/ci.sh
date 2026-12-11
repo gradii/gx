@@ -48,7 +48,7 @@ run_vet() {
   GOWORK=off CGO_ENABLED=0 go run ./cmd/gx check "${gx_packages[@]}"
   echo "==> gx generate freshness check"
   GOWORK=off CGO_ENABLED=0 go run ./cmd/gx generate "${gx_packages[@]}"
-  git diff --exit-code -- tkit godot/examples/gallery/app gxtest/internal/letprobe gxtest/internal/portalprobe
+  git diff --exit-code -- 'tkit/*_gx.go' 'godot/examples/gallery/app/*_gx.go' 'gxtest/internal/letprobe/*_gx.go' 'gxtest/internal/portalprobe/*_gx.go'
 }
 
 run_test() {

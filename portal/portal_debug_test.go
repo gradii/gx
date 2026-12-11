@@ -59,7 +59,7 @@ func (fakeUnknownPortal) AttachedOutlet() Outlet                           { ret
 func (fakeUnknownPortal) setAttachedHost(_ Outlet)                         {}
 func (fakeUnknownPortal) prepareAttach(_ Outlet, _ *runtime.PortalAnchor)  {}
 func (fakeUnknownPortal) isNil() bool                                      { return false }
-func (fakeUnknownPortal) attachToAnchor(_ Outlet, _ *runtime.PortalAnchor, _ func()) (AttachedRef, func(), bool) {
+func (fakeUnknownPortal) attachToAnchor(_ Outlet, _ *runtime.PortalAnchor, _ []runtime.Binding, _ func()) (AttachedRef, func(), bool) {
 	return nil, nil, false
 }
 

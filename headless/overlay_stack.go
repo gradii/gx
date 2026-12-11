@@ -8,19 +8,31 @@ import (
 // OverlayToken provides the root *OverlayStack down the component hierarchy via DI.
 var OverlayToken = runtime.NewTokenWithDefault[*OverlayStack]("gx.OverlayStack", NewOverlayStack)
 
+// OverlayDismissReason classifies why an overlay requested dismissal.
+type OverlayDismissReason uint8
+
+const (
+	DismissProgrammatic OverlayDismissReason = iota
+	DismissEscape
+	DismissOutside
+	DismissBackdrop
+	DismissOwnerDestroy
+)
+
 // OverlayEntry describes one active dismissible floating layer (Dropdown, Popover, Modal).
 type OverlayEntry struct {
-	ID             uint64
-	Kind           string // "dropdown", "popover", "modal"
-	CloseOnEsc     bool
-	CloseOnOutside bool
-	TrapFocus      bool
-	BoundsFn       func() style.Rect
-	TriggerBounds  func() style.Rect
-	OnDismiss      func()
-	Focusables     []runtime.Focusable
-	FocusablesFn   func() []runtime.Focusable
-	RestoreFocus   runtime.Focusable
+	ID                  uint64
+	Kind                string // "dropdown", "popover", "modal"
+	CloseOnEsc          bool
+	CloseOnOutside      bool
+	TrapFocus           bool
+	BoundsFn            func() style.Rect
+	TriggerBounds       func() style.Rect
+	OnDismiss           func()
+	OnDismissWithReason func(OverlayDismissReason) bool
+	Focusables          []runtime.Focusable
+	FocusablesFn        func() []runtime.Focusable
+	RestoreFocus        runtime.Focusable
 }
 
 func (e *OverlayEntry) focusList() []runtime.Focusable {
@@ -76,6 +88,10 @@ func (s *OverlayStack) HandleEscape() bool {
 	if !top.CloseOnEsc {
 		return top.TrapFocus
 	}
+	if top.OnDismissWithReason != nil {
+		_ = top.OnDismissWithReason(DismissEscape)
+		return true
+	}
 	if top.OnDismiss != nil {
 		top.OnDismiss()
 	}
@@ -96,6 +112,9 @@ func (s *OverlayStack) HandlePointerDown(screenPt style.Vec2) bool {
 	}
 	if top.TriggerBounds != nil && top.TriggerBounds().Contains(screenPt) {
 		return false
+	}
+	if top.OnDismissWithReason != nil {
+		return top.OnDismissWithReason(DismissOutside)
 	}
 	if top.OnDismiss != nil {
 		top.OnDismiss()

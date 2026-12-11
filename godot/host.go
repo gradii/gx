@@ -110,8 +110,11 @@ func (h *Host) SetBaseTheme(base Theme.Instance) {
 		if s.alive && s.external && s.ctrl != Control.Nil {
 			s.ctrl.SetTheme(th)
 			if p := s.ctrl.AsNode().GetParent(); p != Node.Nil {
-				if pc, ok := Object.As[Control.Instance](p); ok && (prevTheme == Theme.Nil || pc.Theme() == prevTheme) {
-					pc.SetTheme(th)
+				if pc, ok := Object.As[Control.Instance](p); ok {
+					curTh := pc.Theme()
+					if prevTheme == Theme.Nil || (curTh != Theme.Nil && Object.Instance(curTh.AsObject()).ID() == Object.Instance(prevTheme.AsObject()).ID()) {
+						pc.SetTheme(th)
+					}
 				}
 			}
 		}
@@ -300,7 +303,8 @@ func (h *Host) RemoveAndFree(parent, child runtime.NodeID, subSlot runtime.SubSl
 	if cs.testID != "" && h.byTestID[cs.testID] == child {
 		delete(h.byTestID, cs.testID)
 	}
-	if cs.ctrl != Control.Nil && cs.ctrl == h.rootCtrl {
+	if cs.ctrl != Control.Nil && h.rootCtrl != Control.Nil &&
+		Object.Instance(cs.ctrl.AsObject()).ID() == Object.Instance(h.rootCtrl.AsObject()).ID() {
 		h.rootCtrl = Control.Nil
 	}
 
@@ -330,6 +334,9 @@ func (h *Host) SetVisible(id runtime.NodeID, visible bool) {
 
 func (h *Host) Focus(id runtime.NodeID) {
 	if s := h.resolveSlot(id); s != nil && s.ctrl != Control.Nil {
+		if !s.ctrl.AsNode().IsInsideTree() {
+			return
+		}
 		if s.ctrl.FocusMode() == Control.FocusNone {
 			s.ctrl.SetFocusMode(Control.FocusAll)
 		}
@@ -408,9 +415,10 @@ func (h *Host) FocusedID() runtime.NodeID {
 	if foc == Control.Nil {
 		return 0
 	}
+	focObjID := Object.Instance(foc.AsObject()).ID()
 	for i := 1; i < len(h.slots); i++ {
 		s := &h.slots[i]
-		if s.alive && s.ctrl == foc {
+		if s.alive && s.ctrl != Control.Nil && Object.Instance(s.ctrl.AsObject()).ID() == focObjID {
 			return packNodeID(uint32(i), s.gen)
 		}
 	}

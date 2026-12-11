@@ -30,6 +30,7 @@ func (u *TDialog) Init(c *runtime.Ctx) {
 	u.overlays = headless.OverlayToken.Inject(c)
 	u.focusScope = ui.NewFocusScope(u.onKeyDown)
 	DialogToken.Provide(c, u.dismiss)
+	headless.OverlayRefToken.Provide(c, headless.NewDeclarativeOverlayRef(u.dismiss, u.Open.Get))
 	ui.FocusScopeToken.Provide(c, u.focusScope)
 	c.OnDestroy(u.clearOverlay)
 }

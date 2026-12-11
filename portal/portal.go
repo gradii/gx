@@ -25,7 +25,20 @@ type Any interface {
 	isNil() bool
 	setAttachedHost(host Outlet)
 	prepareAttach(nextHost Outlet, nextAnchor *runtime.PortalAnchor)
-	attachToAnchor(host Outlet, anchor *runtime.PortalAnchor, onExtDestroy func()) (AttachedRef, func(), bool)
+	attachToAnchor(host Outlet, anchor *runtime.PortalAnchor, extra []runtime.Binding, onExtDestroy func()) (AttachedRef, func(), bool)
+}
+
+func mergePortalBindings(base, extra []runtime.Binding) []runtime.Binding {
+	if len(extra) == 0 {
+		return base
+	}
+	if len(base) == 0 {
+		return extra
+	}
+	cp := make([]runtime.Binding, len(base)+len(extra))
+	copy(cp, base)
+	copy(cp[len(base):], extra)
+	return cp
 }
 
 func isNilPortal(p Any) bool {
@@ -187,6 +200,7 @@ func (p *ComponentPortal[T]) Detach() {
 func (p *ComponentPortal[T]) attachToAnchor(
 	_ Outlet,
 	anchor *runtime.PortalAnchor,
+	extra []runtime.Binding,
 	onExtDestroy func(),
 ) (AttachedRef, func(), bool) {
 	if p == nil || p.factory == nil || anchor == nil {
@@ -213,7 +227,7 @@ func (p *ComponentPortal[T]) attachToAnchor(
 		View:       view,
 		Origin:     p.cfg.origin,
 		Injector:   p.cfg.injector,
-		Bindings:   p.cfg.bindings,
+		Bindings:   mergePortalBindings(p.cfg.bindings, extra),
 		Transition: trans,
 	})
 	if onExtDestroy != nil {

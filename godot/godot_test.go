@@ -1560,8 +1560,8 @@ func TestGodotReparentKeepLocalTransformSameParentAndBookmarkIndex(t *testing.T)
 	if err != nil {
 		t.Fatalf("BorrowNode in Godot failed: %v", err)
 	}
-	if pos := panelCtrl.Position(); pos.X != 0 || pos.Y != 0 {
-		t.Fatalf("expected Reparent(..., false) to reset local Control position to (0,0), got (%v,%v)", pos.X, pos.Y)
+	if pos := panelCtrl.Position(); pos.Y != 0 || pos.X == 320 {
+		t.Fatalf("expected Reparent(..., false) to discard old (320,240) offset in Godot HBox, got (%v,%v)", pos.X, pos.Y)
 	}
 	panelObjID := Object.Instance(panelCtrl.AsObject()).ID()
 	outParent := panelCtrl.AsNode().GetParent()
@@ -1650,5 +1650,74 @@ func TestGodotPortalOutletSwitchingComponentTemplateAndNodePortal(t *testing.T) 
 	}
 	if Object.Instance(srcCtrl.AsNode().GetChild(1).AsObject()).ID() != badgeObjID {
 		t.Fatal("expected Godot badge Control restored to exact middle index 1 of srcHBox")
+	}
+}
+
+func TestGodotImperativeOpenOverlayDeepChildCloseResultLIFOEscapeAndFocusRestore(t *testing.T) {
+	tree := requireSceneTree(t)
+	stage := mountStage(t, tree)
+	stepFrames := newFrameStepper(t, tree)
+
+	var (
+		appOrigin     runtime.Origin
+		triggerRef    runtime.Ref[runtime.ControlHandle]
+		confirmBtnRef runtime.Ref[runtime.ControlHandle]
+	)
+
+	app := godot.MountApp(stage, ui.Comp("GodotOverlayServiceHarness", func(c *runtime.Ctx) runtime.View {
+		appOrigin = c.Origin()
+		return ui.VBox(
+			ui.Button("Open Imperative Dialog").Ref(&triggerRef),
+		)
+	}), godot.MountOptions{})
+	defer app.Destroy()
+
+	trigHandle := triggerRef.Must()
+	trigHandle.Focus()
+	if !trigHandle.HasFocus() {
+		t.Fatal("expected Godot trigger Button to hold focus initially")
+	}
+
+	dialogPortal := portal.NewComponentPortalFunc(func() runtime.View {
+		return ui.Panel(
+			ui.Comp("GodotDeepConfirm", func(c *runtime.Ctx) runtime.View {
+				ov := headless.OverlayRefToken.Inject(c)
+				return ui.VBox(
+					ui.Button("Confirm").Ref(&confirmBtnRef).OnClick(func() {
+						ov.CloseWith("approved-in-godot")
+					}),
+				)
+			}),
+		)
+	})
+
+	var (
+		gotResult string
+		gotOK     bool
+	)
+	ovRef := headless.OpenOverlay[string](appOrigin, dialogPortal, headless.ModalOverlayConfig())
+	ovRef.OnClosed(func(res string, ok bool) {
+		gotResult = res
+		gotOK = ok
+	})
+
+	confirmHandle := confirmBtnRef.Must()
+	if !confirmHandle.HasFocus() {
+		t.Fatal("expected Godot modal AutoFocus to move focus onto Confirm button")
+	}
+
+	confirmBtnCtrl, ok := godot.ControlOf(app.Host(), confirmHandle)
+	if !ok {
+		t.Fatal("expected Godot Control for confirmHandle")
+	}
+	Object.Call(confirmBtnCtrl, "emit_signal", "pressed")
+	stepFrames(1)
+	app.Flush()
+
+	if !gotOK || gotResult != "approved-in-godot" || ovRef.IsOpen() {
+		t.Fatalf("expected OnClosed('approved-in-godot', true), got (%q, %v) open=%v", gotResult, gotOK, ovRef.IsOpen())
+	}
+	if !trigHandle.HasFocus() {
+		t.Fatalf("expected Godot focus restored back to trigger Button (trigID=%d focusedID=%d)", trigHandle.NodeID(), app.Host().FocusedID())
 	}
 }

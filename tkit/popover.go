@@ -21,6 +21,9 @@ type tPopoverState struct {
 func (u *TPopover) Init(c *runtime.Ctx) {
 	u.srt = c.Runtime()
 	u.overlays = headless.OverlayToken.Inject(c)
+	headless.OverlayRefToken.Provide(c, headless.NewDeclarativeOverlayRef(func() {
+		u.Open.Set(u.srt, false)
+	}, u.Open.Get))
 	if cfg, ok := headless.AnchorConfigToken.TryInject(c); ok {
 		u.baseAnchor = cfg
 	} else {

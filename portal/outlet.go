@@ -6,6 +6,7 @@ import "github.com/gradii/gx/runtime"
 // (1:1 with Angular CDK PortalOutlet).
 type Outlet interface {
 	Attach(p Any) AttachedRef
+	AttachWithBindings(p Any, extraBindings ...runtime.Binding) AttachedRef
 	Detach()
 	Dispose()
 	HasAttached() bool
@@ -28,6 +29,7 @@ type baseOutlet struct {
 	attachedRef    AttachedRef
 	disposeFn      func()
 	onAttached     func(AttachedRef)
+	onExtDetach    func()
 	attachGen      uint64
 	disposed       bool
 }
@@ -63,6 +65,14 @@ func (o *baseOutlet) SetDisposeFn(fn func()) {
 	}
 }
 
+// OnExternalDetach registers a callback invoked if the attached portal's logical
+// Origin tears down while still attached to this Outlet.
+func (o *baseOutlet) OnExternalDetach(fn func()) {
+	if o != nil {
+		o.onExtDetach = fn
+	}
+}
+
 func (o *baseOutlet) invokeDisposeFn() {
 	if o != nil && o.disposeFn != nil {
 		fn := o.disposeFn
@@ -75,6 +85,13 @@ func (o *baseOutlet) invokeDisposeFn() {
 // If p is currently attached to another Outlet, p automatically detaches (or hands off
 // in a single Reparent for NodePortal) before attaching to this Outlet.
 func (o *baseOutlet) Attach(p Any) AttachedRef {
+	return o.AttachWithBindings(p)
+}
+
+// AttachWithBindings mounts p into this Outlet with additional per-attachment DI bindings
+// scoped strictly to this mount (used by OverlayService to inject OverlayRefToken/FocusScopeToken
+// regardless of whether p uses WithInjector, WithOrigin, or Outlet fallback DI).
+func (o *baseOutlet) AttachWithBindings(p Any, extraBindings ...runtime.Binding) AttachedRef {
 	if o == nil {
 		checkNotNilOutlet(nil)
 		return nil
@@ -90,12 +107,15 @@ func (o *baseOutlet) Attach(p Any) AttachedRef {
 
 	o.attachGen++
 	gen := o.attachGen
-	ref, cleanup, known := p.attachToAnchor(o.outer(), o.anchor, func() {
+	ref, cleanup, known := p.attachToAnchor(o.outer(), o.anchor, extraBindings, func() {
 		if o.attachGen == gen && o.attachedPortal == p {
 			p.setAttachedHost(nil)
 			o.attachedPortal = nil
 			o.attachedRef = nil
 			o.disposeFn = nil
+			if o.onExtDetach != nil {
+				o.onExtDetach()
+			}
 		}
 	})
 	if !known {
@@ -183,4 +203,17 @@ func AttachNode(host Outlet, p *NodePortal) *NodeRef {
 		return nil
 	}
 	return p.Attach(host)
+}
+
+// AttachWithBindings attaches p to host with extra per-mount DI bindings.
+func AttachWithBindings(host Outlet, p Any, extraBindings ...runtime.Binding) AttachedRef {
+	if isNilOutlet(host) {
+		checkNotNilOutlet(nil)
+		return nil
+	}
+	if isNilPortal(p) {
+		checkNotNilPortal(nil)
+		return nil
+	}
+	return host.AttachWithBindings(p, extraBindings...)
 }
