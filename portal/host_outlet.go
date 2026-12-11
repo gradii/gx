@@ -91,6 +91,52 @@ type OutletView struct {
 	Portal     runtime.In[Any]
 	Ref        *runtime.Ref[*InlineOutlet]
 	OnAttached func(AttachedRef)
+	bindOut    func(*InlineOutlet)
+	clearOut   func(*InlineOutlet)
+}
+
+// OutletRefTarget constrains compile-time valid ref={...} targets on <PortalOutlet>.
+type OutletRefTarget interface {
+	**InlineOutlet | *Outlet | *runtime.Ref[*InlineOutlet] | *runtime.Ref[Outlet] | func(*InlineOutlet)
+}
+
+// BindOutletRef binds an InlineOutlet reference on v to target and clears target
+// automatically when the outlet's enclosing block unmounts.
+func BindOutletRef[R OutletRefTarget](v OutletView, target R) OutletView {
+	switch dst := any(target).(type) {
+	case **InlineOutlet:
+		if dst != nil {
+			v.bindOut = func(o *InlineOutlet) { *dst = o }
+			v.clearOut = func(o *InlineOutlet) {
+				if *dst == o {
+					*dst = nil
+				}
+			}
+		}
+	case *Outlet:
+		if dst != nil {
+			v.bindOut = func(o *InlineOutlet) { *dst = o }
+			v.clearOut = func(o *InlineOutlet) {
+				if *dst == Outlet(o) {
+					*dst = nil
+				}
+			}
+		}
+	case *runtime.Ref[*InlineOutlet]:
+		v.Ref = dst
+	case *runtime.Ref[Outlet]:
+		if dst != nil {
+			v.bindOut = func(o *InlineOutlet) { dst.Set(o) }
+			v.clearOut = func(o *InlineOutlet) {
+				if cur, ok := dst.Get(); ok && cur == Outlet(o) {
+					dst.Clear()
+				}
+			}
+		}
+	case func(*InlineOutlet):
+		v.bindOut = dst
+	}
+	return v
 }
 
 // NewOutletView creates a declarative inline PortalOutlet bound to an optional reactive In[Any].
@@ -118,6 +164,9 @@ func (v OutletView) Mount(m *runtime.Assembler) {
 		if v.Ref != nil {
 			v.Ref.Clear()
 		}
+		if v.clearOut != nil {
+			v.clearOut(out)
+		}
 		out.Dispose()
 	})
 	out.initBase(out, anchor)
@@ -125,6 +174,9 @@ func (v OutletView) Mount(m *runtime.Assembler) {
 
 	if v.Ref != nil {
 		v.Ref.Set(out)
+	}
+	if v.bindOut != nil {
+		v.bindOut(out)
 	}
 
 	if !v.Portal.IsSet() {

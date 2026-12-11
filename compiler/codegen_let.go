@@ -379,7 +379,17 @@ func (sb *subBlockBuilder) planViewLets(nodes []Node) error {
 					}
 					collectChildViewExprs(ns.Content, scope, openPending, nsShadow)
 				}
-				collectChildViewExprs(tn.Children, scope, openPending, curShadow)
+				childShadow := curShadow
+				if tn.Tag == "PortalTemplate" {
+					if lv := extractPortalTemplateLetVar(tn); lv != "" {
+						childShadow = cloneBoolMap(curShadow)
+						if childShadow == nil {
+							childShadow = make(map[string]bool)
+						}
+						childShadow[lv] = true
+					}
+				}
+				collectChildViewExprs(tn.Children, scope, openPending, childShadow)
 			case *IfNode:
 				for _, br := range tn.Branches {
 					recordExpr(br.Cond, br.Pos.Line, false, scope, nil, openPending, curShadow)
@@ -523,13 +533,19 @@ func (sb *subBlockBuilder) planViewLets(nodes []Node) error {
 					collectChildViewExprs(tn.Children, curScope, op, nil)
 					continue
 				}
-				if tn.Tag == "Portal" {
+				if tn.Tag == "Portal" || tn.Tag == "PortalTemplate" || tn.Tag == "PortalOutlet" {
 					for _, a := range tn.Attrs {
 						if isGoExprAttr(a) {
 							recordExpr(a.Value, a.Pos.Line, false, curScope, innerPending, op, nil)
 						}
 					}
-					collectChildViewExprs(tn.Children, curScope, op, nil)
+					var sh map[string]bool
+					if tn.Tag == "PortalTemplate" {
+						if lv := extractPortalTemplateLetVar(tn); lv != "" {
+							sh = map[string]bool{lv: true}
+						}
+					}
+					collectChildViewExprs(tn.Children, curScope, op, sh)
 					continue
 				}
 				_, isNative := sb.gc.cat.LookupWidget(tn.Tag)
@@ -838,12 +854,28 @@ type inheritedLetScope struct {
 	scopedSlotVar string
 }
 
-func (sb *subBlockBuilder) childLetScope(shadowVar string) inheritedLetScope {
+func extractPortalTemplateLetVar(el *ElementNode) string {
+	for _, a := range el.Attrs {
+		if strings.HasPrefix(a.Name, "let:") {
+			return strings.TrimPrefix(a.Name, "let:")
+		}
+	}
+	return ""
+}
+
+func (sb *subBlockBuilder) childLetScope(shadowVar string, shadowType ...string) inheritedLetScope {
 	repls := cloneStringMap(sb.mountLets)
 	types := cloneStringMap(sb.letTypes)
 	if shadowVar != "" {
 		delete(repls, shadowVar)
-		delete(types, shadowVar)
+		if len(shadowType) > 0 && shadowType[0] != "" {
+			if types == nil {
+				types = make(map[string]string)
+			}
+			types[shadowVar] = shadowType[0]
+		} else {
+			delete(types, shadowVar)
+		}
 	}
 	return inheritedLetScope{
 		repls:         repls,

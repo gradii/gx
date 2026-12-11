@@ -12,6 +12,7 @@ import (
 	"github.com/gradii/gx/anim"
 	"github.com/gradii/gx/godot"
 	"github.com/gradii/gx/headless"
+	"github.com/gradii/gx/portal"
 	"github.com/gradii/gx/richtext"
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
@@ -1579,5 +1580,75 @@ func TestGodotReparentKeepLocalTransformSameParentAndBookmarkIndex(t *testing.T)
 	app.Host().Reparent(panelID, srcHBoxID, runtime.SubSlotDefault, 0)
 	if Object.Instance(srcParent.AsNode().GetChild(0).AsObject()).ID() != panelObjID {
 		t.Fatalf("expected same-parent Reparent to move Control to index 0")
+	}
+}
+
+func TestGodotPortalOutletSwitchingComponentTemplateAndNodePortal(t *testing.T) {
+	tree := requireSceneTree(t)
+	stage := mountStage(t, tree)
+
+	var (
+		selectedSig *signals.Signal[portal.Any]
+		msgSig      *signals.Signal[string]
+		appOrigin   runtime.Origin
+		srcHBoxRef  runtime.Ref[runtime.ControlHandle]
+		badgeRef    runtime.Ref[runtime.ControlHandle]
+		outHBoxRef  runtime.Ref[runtime.ControlHandle]
+		outletRef   runtime.Ref[*portal.InlineOutlet]
+	)
+
+	app := godot.MountApp(stage, ui.Comp("GodotPortalHarness", func(c *runtime.Ctx) runtime.View {
+		appOrigin = c.Origin()
+		selectedSig = c.Runtime().NewSignal[portal.Any](nil)
+		msgSig = c.Runtime().NewSignal("Live-1")
+		return ui.VBox(
+			ui.HBox(
+				ui.Label("SrcBefore"),
+				ui.Panel(ui.Label("").BindText(runtime.S(msgSig))).Ref(&badgeRef),
+				ui.Label("SrcAfter"),
+			).Ref(&srcHBoxRef),
+			ui.HBox(
+				ui.Label("OutBefore"),
+				portal.NewOutletView(runtime.S(selectedSig)).BindRef(&outletRef),
+				ui.Label("OutAfter"),
+			).Ref(&outHBoxRef),
+		)
+	}), godot.MountOptions{})
+	defer app.Destroy()
+
+	srcCtrl, _ := godot.ControlOf(app.Host(), srcHBoxRef.Must())
+	outCtrl, _ := godot.ControlOf(app.Host(), outHBoxRef.Must())
+	badgeCtrl, _ := godot.ControlOf(app.Host(), badgeRef.Must())
+	badgeObjID := Object.Instance(badgeCtrl.AsObject()).ID()
+
+	// 1. Attach TemplatePortal into InlineOutlet between OutBefore and OutAfter:
+	tmplP := portal.NewViewPortal(ui.Label("FromTemplate"), appOrigin)
+	selectedSig.Set(tmplP)
+	app.Flush()
+	if outCtrl.AsNode().GetChildCount() != 3 {
+		t.Fatalf("expected 3 children in Godot outHBox with TemplatePortal attached, got %d", outCtrl.AsNode().GetChildCount())
+	}
+
+	// 2. Switch to NodePortal: real Godot Panel moves from srcHBox index 1 to outHBox index 1!
+	nodeP := portal.NewNodePortal(&badgeRef)
+	selectedSig.Set(nodeP)
+	app.Flush()
+	if srcCtrl.AsNode().GetChildCount() != 2 || outCtrl.AsNode().GetChildCount() != 3 {
+		t.Fatalf("expected src=2 out=3 children while NodePortal attached, got src=%d out=%d",
+			srcCtrl.AsNode().GetChildCount(), outCtrl.AsNode().GetChildCount())
+	}
+	if Object.Instance(outCtrl.AsNode().GetChild(1).AsObject()).ID() != badgeObjID {
+		t.Fatal("expected Godot badge Control at middle index 1 of outHBox")
+	}
+
+	// 3. Detach -> Godot Panel restores strictly to middle index 1 of srcHBox!
+	selectedSig.Set(nil)
+	app.Flush()
+	if srcCtrl.AsNode().GetChildCount() != 3 || outCtrl.AsNode().GetChildCount() != 2 {
+		t.Fatalf("expected src=3 out=2 children after detach, got src=%d out=%d",
+			srcCtrl.AsNode().GetChildCount(), outCtrl.AsNode().GetChildCount())
+	}
+	if Object.Instance(srcCtrl.AsNode().GetChild(1).AsObject()).ID() != badgeObjID {
+		t.Fatal("expected Godot badge Control restored to exact middle index 1 of srcHBox")
 	}
 }

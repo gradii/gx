@@ -26,31 +26,15 @@ func (sb *subBlockBuilder) emitNode(n Node) error {
 }
 
 func (sb *subBlockBuilder) emitElement(el *ElementNode) error {
-	if el.Tag == "slot" {
+	switch el.Tag {
+	case "slot":
 		return sb.emitSlotOutlet(el)
-	}
-
-	if el.Tag == "Portal" {
-		layer := "overlay"
-		transExpr := "anim.Transition{}"
-		sb.gc.needsAnim = true
-		for _, a := range el.Attrs {
-			if a.Name == "layer" {
-				layer = a.Value
-			} else if a.Kind == AttrTransition {
-				te, err := sb.gc.compileTransitionAttr(a)
-				if err != nil {
-					return err
-				}
-				transExpr = te
-			}
-		}
-		childView, err := sb.gc.emitSubBlockView(el.Children, sb.loops, sb.childLetScope(""), true, sb.subDecls)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(&sb.buf, "\tm.MountPortal(%q, %s, %s)\n", layer, childView, transExpr)
-		return nil
+	case "Portal":
+		return sb.emitPortal(el)
+	case "PortalTemplate":
+		return sb.emitPortalTemplate(el)
+	case "PortalOutlet":
+		return sb.emitPortalOutlet(el)
 	}
 
 	if wSpec, isNative := sb.gc.cat.LookupWidget(el.Tag); isNative {
@@ -635,7 +619,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 				if !ok {
 					argType = substituteTypeParams(pDecl.SlotArgType, peerSig.TypeParamNames, el.TypeArgs)
 				}
-				nsView, err := sb.gc.emitSubBlockView(ns.Content, sb.loops, sb.childLetScope(ns.LetVar), false, sb.subDecls)
+				nsView, err := sb.gc.emitSubBlockView(ns.Content, filterShadowedLoops(sb.loops, ns.LetVar), sb.childLetScope(ns.LetVar), false, sb.subDecls)
 				if err != nil {
 					return err
 				}

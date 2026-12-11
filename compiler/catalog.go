@@ -482,9 +482,13 @@ func parseTypeArgIdentList(typeArgs string) []string {
 func filterVisualRootNodes(nodes []Node) []Node {
 	var out []Node
 	for _, n := range nodes {
-		if _, isLet := n.(*LetNode); !isLet {
-			out = append(out, n)
+		if _, isLet := n.(*LetNode); isLet {
+			continue
 		}
+		if el, ok := n.(*ElementNode); ok && el.Tag == "PortalTemplate" {
+			continue
+		}
+		out = append(out, n)
 	}
 	return out
 }
@@ -496,7 +500,7 @@ func classifyRootNodes(nodes []Node, cat *Catalog) (ComponentRootKind, string) {
 	}
 	switch root := visual[0].(type) {
 	case *ElementNode:
-		if root.Tag == "slot" || root.Tag == "Portal" {
+		if root.Tag == "slot" || root.Tag == "Portal" || root.Tag == "PortalOutlet" || root.Tag == "PortalTemplate" {
 			return RootMultiFragment, ""
 		}
 		if _, isNative := cat.LookupWidget(root.Tag); isNative {

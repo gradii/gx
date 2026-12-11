@@ -278,6 +278,9 @@ func formatAttr(a AttrDecl) string {
 	case AttrExpr:
 		return fmt.Sprintf("%s={%s}", a.Name, a.Value)
 	case AttrStaticInt, AttrStaticFloat, AttrStaticBool:
+		if a.Kind == AttrStaticBool && strings.HasPrefix(a.Name, "let:") && a.Value == "true" {
+			return a.Name
+		}
 		return fmt.Sprintf("%s=%s", a.Name, a.Value)
 	default:
 		return fmt.Sprintf("%s=%s", a.Name, strconv.Quote(a.Value))

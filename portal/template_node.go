@@ -76,6 +76,58 @@ func NewViewPortal(view runtime.View, origin runtime.OriginSource, opts ...Optio
 	return NewTemplatePortal(func(struct{}) runtime.View { return view }, origin, opts...)
 }
 
+// TemplateRefTarget constrains compile-time valid ref={...} targets on <PortalTemplate[C]>.
+type TemplateRefTarget[C any] interface {
+	**TemplatePortal[C] | *Any | *runtime.Ref[*TemplatePortal[C]] | *runtime.Ref[Any] | func(*TemplatePortal[C])
+}
+
+// BindTemplateRef assigns tpl into target during component Mount and automatically
+// clears target when m's current block unmounts.
+func BindTemplateRef[C any, R TemplateRefTarget[C]](m *runtime.Assembler, target R, tpl *TemplatePortal[C]) {
+	switch dst := any(target).(type) {
+	case **TemplatePortal[C]:
+		if dst != nil {
+			*dst = tpl
+			m.OnDestroy(func() {
+				if *dst == tpl {
+					*dst = nil
+				}
+			})
+		}
+	case *Any:
+		if dst != nil {
+			*dst = tpl
+			m.OnDestroy(func() {
+				if *dst == Any(tpl) {
+					*dst = nil
+				}
+			})
+		}
+	case *runtime.Ref[*TemplatePortal[C]]:
+		if dst != nil {
+			dst.Set(tpl)
+			m.OnDestroy(func() {
+				if cur, ok := dst.Get(); ok && cur == tpl {
+					dst.Clear()
+				}
+			})
+		}
+	case *runtime.Ref[Any]:
+		if dst != nil {
+			dst.Set(tpl)
+			m.OnDestroy(func() {
+				if cur, ok := dst.Get(); ok && cur == Any(tpl) {
+					dst.Clear()
+				}
+			})
+		}
+	case func(*TemplatePortal[C]):
+		if dst != nil {
+			dst(tpl)
+		}
+	}
+}
+
 func (p *TemplatePortal[C]) clearOverride() {
 	p.hasOverride = false
 	var zero C

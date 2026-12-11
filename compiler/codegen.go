@@ -10,7 +10,10 @@ import (
 	"strings"
 )
 
-const gxRuntimeImportPath = "github.com/gradii/gx/runtime"
+const (
+	gxRuntimeImportPath = "github.com/gradii/gx/runtime"
+	gxPortalImportPath  = "github.com/gradii/gx/portal"
+)
 
 // CompileOptions configures .gx AOT compilation (allowing custom widget/token Catalogs
 // and cross-file peer component signature awareness without global hardcoding).
@@ -182,6 +185,7 @@ type genCtx struct {
 	cat             *Catalog
 	peers           map[string]ComponentSig
 	rtPkg           string
+	portalPkg       string
 	styleVars       map[string]string
 	slotParams      map[string]ParamDecl
 	classPoolIndex  map[string]string
@@ -193,6 +197,7 @@ type genCtx struct {
 	needsStyle      bool
 	needsAnim       bool
 	needsRichText   bool
+	needsPortal     bool
 	extraImports    map[string]bool
 	blockCounter    int
 	forCounter      int
@@ -213,6 +218,8 @@ func (gc *genCtx) recordPkgImport(tagOrPath string) {
 		gc.needsAnim = true
 	case "richtext", "github.com/gradii/gx/richtext":
 		gc.needsRichText = true
+	case "portal", gxPortalImportPath:
+		gc.needsPortal = true
 	case "runtime", gxRuntimeImportPath:
 		// always imported
 	default:
@@ -260,6 +267,33 @@ func resolveRuntimeImportAlias(imps []ImportDecl) (rtAlias string, rtImportLine 
 	return "runtime", fmt.Sprintf("\t%q\n", gxRuntimeImportPath)
 }
 
+func resolvePortalImportAlias(imps []ImportDecl) (portalAlias string, portalImportLine string) {
+	hasPortalCollision := false
+	for _, imp := range imps {
+		if imp.Path == gxPortalImportPath {
+			if imp.Alias != "" && imp.Alias != "_" && imp.Alias != "." {
+				return imp.Alias, fmt.Sprintf("\t%s %q\n", imp.Alias, gxPortalImportPath)
+			}
+			return "portal", fmt.Sprintf("\t%q\n", gxPortalImportPath)
+		}
+		localName := imp.Alias
+		if localName == "" {
+			if slash := strings.LastIndexByte(imp.Path, '/'); slash >= 0 {
+				localName = imp.Path[slash+1:]
+			} else {
+				localName = imp.Path
+			}
+		}
+		if localName == "portal" {
+			hasPortalCollision = true
+		}
+	}
+	if hasPortalCollision {
+		return "_gxportal", fmt.Sprintf("\t_gxportal %q\n", gxPortalImportPath)
+	}
+	return "portal", fmt.Sprintf("\t%q\n", gxPortalImportPath)
+}
+
 // Generate lowers a parsed FileAST using DefaultCatalog.
 func Generate(file *FileAST) (*CompileResult, error) {
 	return GenerateWithOptions(file, CompileOptions{})
@@ -294,11 +328,12 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 	resolveTransitiveRootKinds(peers)
 
 	rtPkg, rtImportLine := resolveRuntimeImportAlias(file.Imports)
+	portalPkg, portalImportLine := resolvePortalImportAlias(file.Imports)
 
 	var bodyBuf bytes.Buffer
 	var stateBuf bytes.Buffer
 	hasStateful := false
-	needSchema, needStyle, needAnim, needRichText := false, false, false, false
+	needSchema, needStyle, needAnim, needRichText, needPortal := false, false, false, false, false
 	extraImportsSet := make(map[string]bool)
 
 	for i := range file.Components {
@@ -309,6 +344,7 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 			cat:             opts.Catalog,
 			peers:           peers,
 			rtPkg:           rtPkg,
+			portalPkg:       portalPkg,
 			styleVars:       make(map[string]string),
 			slotParams:      make(map[string]ParamDecl),
 			classPoolIndex:  make(map[string]string),
@@ -352,6 +388,7 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 		needStyle = needStyle || gc.needsStyle
 		needAnim = needAnim || gc.needsAnim
 		needRichText = needRichText || gc.needsRichText
+		needPortal = needPortal || gc.needsPortal
 		for impPath := range gc.extraImports {
 			extraImportsSet[impPath] = true
 		}
@@ -379,6 +416,10 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 		header.WriteString("\t\"github.com/gradii/gx/richtext\"\n")
 		emittedPaths["github.com/gradii/gx/richtext"] = true
 	}
+	if needPortal {
+		header.WriteString(portalImportLine)
+		emittedPaths[gxPortalImportPath] = true
+	}
 	if len(extraImportsSet) > 0 {
 		sortedExtra := make([]string, 0, len(extraImportsSet))
 		for p := range extraImportsSet {
@@ -396,7 +437,7 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 		if emittedPaths[imp.Path] && imp.Alias == "" {
 			continue
 		}
-		if imp.Path == gxRuntimeImportPath {
+		if imp.Path == gxRuntimeImportPath || (emittedPaths[gxPortalImportPath] && imp.Path == gxPortalImportPath) {
 			continue
 		}
 		if imp.Alias != "" {
@@ -472,7 +513,8 @@ func (gc *genCtx) emitComponent() (string, error) {
 	var singleRootElem *ElementNode
 	visualRoots := filterVisualRootNodes(c.Body)
 	if len(visualRoots) == 1 {
-		if rootEl, ok := visualRoots[0].(*ElementNode); ok && rootEl.Tag != "slot" && rootEl.Tag != "Portal" {
+		if rootEl, ok := visualRoots[0].(*ElementNode); ok &&
+			rootEl.Tag != "slot" && rootEl.Tag != "Portal" && rootEl.Tag != "PortalOutlet" && rootEl.Tag != "PortalTemplate" {
 			if _, isNative := gc.cat.LookupWidget(rootEl.Tag); isNative {
 				singleRootElem = rootEl
 			}

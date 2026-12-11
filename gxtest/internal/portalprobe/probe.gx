@@ -1,0 +1,52 @@
+package portalprobe
+
+component (p *PizzaCard) PizzaCard(
+	in Topping: string = "Cheese",
+) state {
+	<VBox testID="pizza-card">
+		<Label text={"Pizza:" + p.Topping.Get() + ":" + p.injectedFlavor} />
+	</VBox>
+}
+
+component (u *PortalWorkbench) PortalWorkbench(
+	in Title: string = "Lab",
+	in Fruit: string = "Banana",
+	in Rows: []RowItem,
+) state {
+	<style>
+		.workbench { gap: 6; }
+	</style>
+
+	@let titlePrefix = "[" + u.Title.Get() + "]"
+	<PortalTemplate ref={&u.CakePortal}>
+		<Label text={titlePrefix + " " + u.Fruit.Get() + " Cake"} />
+	</PortalTemplate>
+	<PortalTemplate[SnackCtx] ref={&u.SnackPortal} context={SnackCtx{Status: "fresh"}} let:data>
+		@let line = u.Fruit.Get() + " - " + data.Status
+		<VBox>
+			<Label text={line} />
+			<PizzaCard />
+		</VBox>
+	</PortalTemplate>
+	<VBox class="workbench" testID="workbench-root">
+		<VBox testID="main-outlet-box">
+			<PortalOutlet ref={&u.MainOutlet} portal={u.Selected.Get()} @Attached={u.onAttached($event)} />
+		</VBox>
+		<VBox testID="alt-outlet-box">
+			<PortalOutlet ref={&u.AltOutletRef} />
+		</VBox>
+		<HBox testID="badge-home">
+			<Label text="Left" testID="badge-left" />
+			<HBox ref={&u.BadgeRef} testID="movable-badge">
+				<Label text={"Badge:" + u.badgeText()} />
+				<Button label="+1" testID="badge-inc-btn" @Click={u.incBadge()} />
+			</HBox>
+			<Label text="Right" testID="badge-right" />
+		</HBox>
+		@for (row of u.Rows.Get(); track row.ID) {
+			<PortalTemplate[SnackCtx] ref={u.bindRowPortal(row.ID)} let:data>
+				<Label text={"Row:" + row.Name + ":" + data.Status} />
+			</PortalTemplate>
+		}
+	</VBox>
+}

@@ -22,13 +22,13 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$script_dir/.." && pwd)
 cd "$repo_root"
 
-gx_packages=("./tkit" "./godot/examples/gallery/app" "./gxtest/internal/letprobe")
+gx_packages=("./tkit" "./godot/examples/gallery/app" "./gxtest/internal/letprobe" "./gxtest/internal/portalprobe")
 
 run_vet() {
   echo "==> go version"
   go version
-  echo "==> verify runtime/*.go <= 400 lines"
-  awk 'FNR == 1 { if (lines > 400) { printf "file exceeds 400 lines (%d): %s\n", lines, prev; bad = 1 } prev = FILENAME; lines = 0 } { lines++ } END { if (lines > 400) { printf "file exceeds 400 lines (%d): %s\n", lines, prev; bad = 1 } exit bad }' runtime/*.go
+  echo "==> verify runtime/*.go and portal/*[!_test].go <= 400 lines"
+  awk 'FNR == 1 { if (lines > 400) { printf "file exceeds 400 lines (%d): %s\n", lines, prev; bad = 1 } prev = FILENAME; lines = 0 } { lines++ } END { if (lines > 400) { printf "file exceeds 400 lines (%d): %s\n", lines, prev; bad = 1 } exit bad }' runtime/*.go portal/errors.go portal/errors_debug.go portal/portal.go portal/template_node.go portal/outlet.go portal/host_outlet.go
   echo "==> CGO_ENABLED=0 go vet ./..."
   GOWORK=off CGO_ENABLED=0 go vet ./...
   echo "==> CGO_ENABLED=0 go vet -tags=sigdebug ./..."
@@ -48,7 +48,7 @@ run_vet() {
   GOWORK=off CGO_ENABLED=0 go run ./cmd/gx check "${gx_packages[@]}"
   echo "==> gx generate freshness check"
   GOWORK=off CGO_ENABLED=0 go run ./cmd/gx generate "${gx_packages[@]}"
-  git diff --exit-code -- tkit godot/examples/gallery/app gxtest/internal/letprobe
+  git diff --exit-code -- tkit godot/examples/gallery/app gxtest/internal/letprobe gxtest/internal/portalprobe
 }
 
 run_test() {
