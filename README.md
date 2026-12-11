@@ -2,6 +2,8 @@
 
 `github.com/gradii/gx` is a zero-VDOM, zero-reflection, fine-grained Signal UI framework and component library for **Go 1.27+** and **Godot 4.8 (`graphics.gd`)**.
 
+> **AI / LLM Reference**: See [`llms.txt`](./llms.txt) for the complete AI coding assistant, `.gx` template grammar, static `GX1001`–`GX1008` analyzer, and Godot 4.8 host integration guide.
+
 ## Highlights
 
 - **Dual-Track Isomorphic Target (`runtime.View` + 104-Byte `runtime.BlockHead`)**: Author UI either in **100% Pure Go (`gx/ui`)** or in **AOT-compiled `.gx` single-file templates (`cmd/gx`)** — both compile to the exact same zero-VDOM `BlockHead` + `CreateWatch` instruction kernel and interoperate seamlessly.
@@ -64,7 +66,7 @@ component (u *MeterCard) MeterCard(
 	<VBox class="card" class:warn={danger} gap=8>
 		<Label text={fmt.Sprintf("%s: %.0f%%", u.Title.Get(), u.Level.Get())} />
 		<ProgressBar value={u.Level.Get()} @tween:value="180ms cubic" ariaLabel={u.Title.Get()} expand="h" />
-		<HSlider model:Value={u.Level} min=0 max=100 step=1 />
+		<HSlider model:Value={u.Level} minValue=0 maxValue=100 step=1 />
 		@if danger {
 			<Button text="Vent Pressure" @transition:fade=140ms @Click={u.Triggered.Emit(m.Runtime(), u.Level.Get())} />
 		}

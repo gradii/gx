@@ -1,0 +1,389 @@
+# github.com/gradii/gx — AI Coding Assistant, Authoring & Debug Guide (llms.txt)
+
+> Zero-VDOM, zero-reflection, fine-grained Signal UI framework and component library for **Go 1.27+** and **Godot 4.8 (`graphics.gd`)**, powered by `github.com/gradii/signals` (`0 allocs/op` steady-state flushes, 104-byte `runtime.BlockHead`, dual-track Pure-Go `gx/ui` + AOT `.gx` templates, Angular CDK `gx/portal`, multi-overlay `FocusTrap`, native Godot 4.8 C++ `Tween` choreography, and built-in `gx check` static role-flow analysis).
+
+---
+
+## 1. Module Isolation & Package Map (Never Violate)
+
+`gx` is split into **two strictly isolated Go modules**:
+
+1. **`github.com/gradii/gx` (repo root, `CGO_ENABLED=0`)**:
+   - **100% pure Go**, depending **ONLY** on `github.com/gradii/signals` + Go 1.27 standard library.
+   - Compiles and tests cleanly on native platforms and `GOOS=js GOARCH=wasm` without Godot or CGo.
+   - Packages:
+     - `gx/runtime`: Instruction kernel (`BlockHead`, `Assembler`, `Tree`, `Ctx`, `In[T]`, `Model[T]`, `Out[T]`, `Token[T]`/`Injector`, `Host`, `ControlHandle`, `Ref[T]`).
+     - `gx/style`: Semantic design tokens (`Tokens`, `DarkTokens`, `LightTokens`, `TokenID`), `Class` rules (`Padding*`, `Bg*`, `Border*`, `Radius`, `FontSize`, `Bold`, `OnHover`/`OnPressed`/`OnFocused`/`OnDisabled`/`OnSelected`), and layout geometry (`LayoutSpec`, `AnchorPreset`, `SizeFlags`).
+     - `gx/schema`: 1:1 Godot 4 widget descriptors (`VBox`, `HBox`, `Panel`, `Button`, `Label`, `LineEdit`, `ProgressBar`, `Tree`, ...), typed props (`Prop*`), events (`Ev*`), two-way models (`Model*`), `KeyEvent`, and `ThemeToken`.
+     - `gx/anim`: 1:1 Godot 4.8 C++ `Tween` descriptors (`ValueTo`, `OpacityTo`, `ScaleTo`, `PositionTo`, `MoveBy`, `MinSizeTo`, `Chain`, `Parallel`, `Pulse`, `Shake`) and two-phase Enter/Leave `Transition` specs (`Fade`, `Scale`, `Slide`, `Asymmetric`). Zero Go-side per-frame curve math.
+     - `gx/ui`: Pure-Go (Option A) declarative builders (`ui.Comp`, `ui.VBox`, `ui.HBox`, `ui.Panel`, `ui.Button`, `ui.Text`, `ui.Show`, `ui.If`, `ui.Switch`, `ui.Keyed`, `ui.For`, `ui.Portal`).
+     - `gx/portal`: 1:1 port of `@angular/cdk/portal` (`ComponentPortal[T]`, `TemplatePortal[C]`, `NodePortal`, `HostOutlet`, `InlineOutlet`, `NewOutletView`).
+     - `gx/headless`: Zero-style behavioral controllers (`OverlayStack`, `OpenOverlay[R]`, `ModalOverlayConfig`, `PopoverOverlayConfig`, `AlertOverlayConfig`, `ShortcutRegistry`/`BindShortcut`, `HeightTree` 100k-row virtualizer, 4-edge auto-flip `ComputePlacement`, roving tabindex & typeahead).
+     - `gx/richtext`: Structured immutable rich-text AST (`Doc`, `Heading`, `Paragraph`, `Bold`, `Code`, `Colored`, `Link`, `BulletList`, `OrderedList`, `Table`, `SanitizePolicy`).
+     - `gx/tkit`: Standard 1:1 Godot 4 UI component toolkit (`TButton`, `TInput`, `TNumberInput`, `TCheckbox`, `TSwitch`, `TSlider`, `TSelect`, `TCard`, `TDialog`, `TPopover`, `TMenu`, `TTooltip`, `TTabs`/`TTab`/`TTabPanel`, `TAccordion`, `TSplitPane`, `TProgress`, `TTree`, `TRichText`, `TToastViewport`, `TVirtualList[T]`, `TTable[T]`, `TErrorBoundary`).
+     - `gx/compiler` & `gx/compiler/vet` & `gx/cmd/gx`: AOT `.gx` -> `*_gx.go` compiler, formatter (`gx fmt`), and zero-dependency static role-flow analyzer (`gx check`).
+     - `gx/gxtest`: Deterministic pure-Go headless `Host`, simulated transition clock, CJK IME composition simulator, and zero-alloc / zero-leak test harness.
+
+2. **`github.com/gradii/gx/godot` (`./godot` sub-module, `CGO_ENABLED=1`)**:
+   - Godot 4.8 + `graphics.gd` host backend (`godot.NewRuntime`, `godot.RegisterClasses`, `godot.MountApp`, `UIRootNode` 4-stage input funnel, generational slot pool, `ThemeCache` $O(K)$ live token hot-swap, native C++ `Tween` driver, `godot.ControlOf`, `godot.CreateTween`, and open custom widget/prop/event registries).
+
+---
+
+## 2. MANDATORY Verification & Debug Workflow for AI Agents
+
+Always validate `.gx` templates, static role-flow rules (`GX1001`–`GX1008`), and `-tags=sigdebug` / `-race` runtime contracts whenever writing or modifying `gx` code:
+
+```bash
+# 1. Format, Static Role-Flow Analysis (in-memory .gx + Go typecheck), and AOT Codegen
+CGO_ENABLED=0 go run github.com/gradii/gx/cmd/gx fmt -w ./...
+CGO_ENABLED=0 go run github.com/gradii/gx/cmd/gx check -tests ./...
+CGO_ENABLED=0 go run github.com/gradii/gx/cmd/gx generate ./...
+
+# 2. Pure-Go Headless Tests (ALWAYS run with -tags=sigdebug and -race!)
+CGO_ENABLED=0 go test -tags=sigdebug ./...
+go test -race ./...
+GOOS=js GOARCH=wasm go test -tags=sigdebug ./...
+
+# 3. Godot 4.8 Headless Integration Tests (inside gx repository)
+bash ./godot/scripts/gd-test.sh
+
+# 4. Interactive Godot 4.8 Component Gallery (run from gallery directory with `gd run`)
+cd ./godot/examples/gallery && go tool gd run
+```
+
+> **Note on Godot 4.8 & `graphics.gd` (`gd`) CLI**:
+> - Always run `go tool gd run` (or `gd run`) from the directory containing `package main` and `graphics/project.godot` (e.g. `godot/examples/gallery`).
+> - Do **not** pass Go package arguments or `-v` directly to `gd test` (which forwards raw CLI args to the `godot` binary before `--headless`); compile `c-shared` test libraries via `go test -c -buildmode=c-shared` as shown in `godot/scripts/gd-test.sh`, syncing both the release library and `*.editor.*` library referenced by `graphics/go.gdextension`.
+
+---
+
+## 3. Hard Reactive, DI & Concurrency Rules (`gx check` `GX1001`–`GX1008`)
+
+`gx check` compiles `.gx` files **in memory** (even before `gx generate` runs!) and maps diagnostics back to `.gx:line:col` and `.go:line:col` across 7 deterministic rules:
+
+| Code | Violation Caught | Canonical Fix |
+| --- | --- | --- |
+| `GX1001` | Calling `.Get()` (or `fmt.Sprint*`/`Printf` on a reactive value) directly inside one-time component setup (`Init(c *runtime.Ctx)` or `ui.Comp` body) where reads are untracked snapshots. | Read inside reactive closures (`func() T { return sig.Get() }`, `runtime.Computed(c, ...)`, `.gx` `{expr}` / `@let`), or wrap intentional one-time snapshots in `c.Runtime().UntrackDo(func() { v = sig.Get() })`. |
+| `GX1002` | Mutating a `Signal`/`LinkedSignal`/`Model` (`.Set`/`.Update`) or emitting `Out`/`Action` inside a tracked read-only computation (`Computed`, `LinkedSignal`, `ui.Text(func()...)`, `.gx` `{expr}` / `@let`, `ui.Show`/`@if` condition) (`NG0600`). | Keep tracked reads 100% pure; perform mutations only in `@Event` handlers, `Effect`, or `AfterRender`. |
+| `GX1003` | Calling constructor-only `Token.Provide*`, `Token.Inject*`, `c.OnDestroy`, or `c.After*Render` outside component setup (`Init` / `ui.Comp` setup) (`NG0203`). | Capture injected services, `c.Origin()`, or `c.Injector()` into component state fields during `Init(c)` / `ui.Comp` setup, and use the captured values inside event handlers. |
+| `GX1004` | Allocating `runtime.Signal`, `SliceSignal`, `Computed`, `LinkedSignal`, `Effect`, or `NewResource` inside a tracked read-only closure (`Computed`, property getter, `@if`/`@for` expression). | Allocate signals and effects once in `Init(c)` / `ui.Comp` setup (or inside component/row setup scopes). |
+| `GX1006` | Using a constant repeater key (`NG0955` duplicate key) or taking the loop variable address `&item` as a key in `ui.For` / `@for (...; track ...)`. | Track a unique domain field or key (`track item.ID`, `func(it Item, _ int) string { return it.ID }`). |
+| `GX1007` | Creating a slice or map `Signal` via `runtime.Signal(c, slice)` or `rt.NewSignal(slice)` without an explicit `Equal` policy (`[]T` and `map[K]V` are uncomparable in Go). | Use `runtime.SliceSignal(c, initial)` (or `signals.SignalOptions[[]T]{Equal: runtime.AlwaysUpdate[[]T]}`). |
+| `GX1008` | Accessing main-thread `Signal`, `Computed`, `In`, `Model`, `Out`, `Ctx`, `Tree`, `Host`, `ControlHandle`, or `Ref` from a `go func()` background goroutine. | Snapshot plain Go inputs on the UI thread before spawning the goroutine, and marshal UI mutations back via `srt.ScheduleAsync(func() { sig.Set(res) })` (where `srt := c.Runtime()`). |
+
+- **Explicit Per-Line Suppression (for intentional negative panic tests only)**:
+  Requires an explicit rule code on the same or immediately preceding line: `//gx:ignore GX1002`. Bare `//gx:ignore` is ignored.
+
+---
+
+## 4. Dual-Track Authoring Reference
+
+### Track A — Pure Go (`gx/ui` + `gx/tkit`)
+
+- **Zero-Alloc Generic Value & Model Type Unions**:
+  - Single-method setters (`Elem.Text(v)`, `Elem.Disabled(v)`, `Elem.Value(v)`, `TButton{}.WithLabel(v)`, `TInput{}.WithValue(m)`) accept **any** of:
+    1. Static Go literals (`"Save"`, `true`, `42.0`) -> **`0` closures, `0` `Watch` allocations**!
+    2. `*signals.Signal[T]`, `*signals.Computed[T]`, `*signals.LinkedSignal[T]`, `signals.ReadonlySignal[T]`
+    3. `runtime.In[T]` (`runtime.V(lit)`, `runtime.S(sig)`, `runtime.Fn(fn)`, `runtime.Map(in, proj)`)
+    4. `func() T` reactive getter closures
+  - Two-way `Model[T]` setters (`Elem.ModelText(sig)`, `Elem.ModelValue(sig)`, `TInput{}.WithValue(sig)`, `TDialog{}.WithOpen(sig)`) accept `*signals.Signal[T]`, `*signals.LinkedSignal[T]`, or `runtime.Model[T]` (`runtime.M(sig, srt)`).
+
+```go
+package hud
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/gradii/gx/anim"
+	"github.com/gradii/gx/headless"
+	"github.com/gradii/gx/runtime"
+	"github.com/gradii/gx/tkit"
+	"github.com/gradii/gx/ui"
+)
+
+type Task struct {
+	ID    string
+	Title string
+}
+
+func TaskPanel() runtime.View {
+	return ui.Comp("TaskPanel", func(c *runtime.Ctx) runtime.View {
+		count := runtime.Signal(c, 0)
+		query := runtime.Signal(c, "")
+		tasks := runtime.SliceSignal(c, []Task{{ID: "t1", Title: "Calibrate O2"}})
+
+		// Component-scoped keyboard shortcut (auto-disposed on unmount, isolated under active modals).
+		headless.BindShortcut(c, "CmdOrCtrl+K", func() { count.Set(0) })
+
+		return tkit.TCard{}.
+			WithTitle("Colony Tasks").
+			WithChildren(
+				tkit.TInput{}.
+					WithValue(query).
+					WithPlaceholder("Filter tasks...").
+					WithClearable(true),
+				ui.ProgressBar().
+					Value(func() float64 { return float64(count.Get() % 100) }).
+					TweenValue(180*time.Millisecond, anim.TransCubic, anim.EaseOut).
+					AriaLabel("Completion progress").
+					ExpandH(),
+				ui.Show(func() bool { return count.Get() > 0 }, func() runtime.View {
+					return ui.Text(func() string { return fmt.Sprintf("Completed: %d", count.Get()) })
+				}).Transition(anim.Fade(140*time.Millisecond)),
+				ui.For(tasks,
+					func(it Task, _ int) string { return it.ID }, // GX1006: stable domain key!
+					func(item runtime.In[Task], idx runtime.In[int]) runtime.View {
+						return ui.Text(func() string {
+							return fmt.Sprintf("#%d %s", idx.Get()+1, item.Get().Title)
+						})
+					},
+				),
+				tkit.TButton{}.
+					WithLabel("Increment").
+					WithVariant(tkit.VariantPrimary).
+					WithClick(func() { count.Set(count.Get() + 1) }),
+			).
+			WithMods(ui.Mods().ExpandBoth())
+	})
+}
+```
+
+---
+
+### Track B — AOT `.gx` Single-File Templates (`cmd/gx`)
+
+Each `.gx` file compiles to a zero-reflection `<name>_gx.go` file in the same Go package, generating a typed component struct, fluent `With*` builder methods, static `style.NewClass` descriptors, and flat `BlockHead` + `WatchBlock` instructions.
+
+#### 1. Component Signature & Companion State Struct (`.gx` + `.go`)
+
+- Add `state` after `)` in `.gx` when the component has private state/methods in a companion `.go` file:
+  - Component `FooBar` embeds unexported `fooBarState` (camelCase of component name + `State`).
+  - If `(u *FooBar) Init(c *runtime.Ctx)` is defined in `.go`, `gx` calls it automatically during `roleSetup` before mounting template nodes.
+- Parameter kinds:
+  - `in Name: Type = defaultExpr` -> `runtime.In[Type]` (read via `u.Name.Get()`) + generated `WithName(...)`
+  - `model Name: Type = defaultExpr` -> `runtime.Model[Type]` (read via `u.Name.Get()`, write via `u.Name.Set(u.srt, val)`) + generated `WithName(...)`
+  - `out Saved(arg Type)` -> `runtime.Out[Type]` (emit via `u.Saved.Emit(m.Runtime(), val)` or `u.Saved.Emit(u.srt, val)`) + generated `WithOnSaved(func(Type))` (zero-arg `out Click()` -> `runtime.Action` + `WithClick(func())`)
+  - `slot Header`, `slot Children` -> `runtime.View` projection slots (`<slot name="Header" />`, default `<slot />`; callers pass `<:Header>...</:Header>` or child elements)
+
+```html
+// meter_card.gx
+package hud
+
+import "fmt"
+
+component (u *MeterCard) MeterCard(
+	in Title: string = "Reactor",
+	model Level: float64 = 50.0,
+	out Triggered(level float64),
+	slot Footer,
+) state {
+	<style>
+		.card {
+			padding: 12 16;
+			radius: 8;
+			bg: $surface.card;
+			border: 1 $border.default;
+			&:hover { border-color: $border.focus; }
+		}
+		.danger { border: 1 $danger; }
+		.heading { font-size: 16; bold: true; color: $text.primary; }
+	</style>
+
+	@let isDanger = u.Level.Get() >= 85.0
+	<Panel class="card" class:danger={isDanger} expand="h">
+		<VBox gap=8 expand="h">
+			<Label class="heading" text={fmt.Sprintf("%s: %.0f%%", u.Title.Get(), u.Level.Get())} />
+			<ProgressBar
+				value={u.Level.Get()}
+				@tween:value="180ms cubic out"
+				ariaLabel={u.Title.Get()}
+				expand="h"
+			/>
+			<HSlider model:Value={u.Level} minValue=0 maxValue=100 step=1 expand="h" />
+			@if isDanger {
+				<Button
+					label="Vent Pressure"
+					@transition:fade=140ms
+					@Click={u.onVent()}
+				/>
+			}
+			@if u.Footer != nil {
+				<slot name="Footer" />
+			}
+		</VBox>
+	</Panel>
+}
+```
+
+```go
+// meter_card.go
+package hud
+
+import (
+	"github.com/gradii/gx/runtime"
+	"github.com/gradii/signals"
+)
+
+type meterCardState struct {
+	srt *signals.Runtime
+}
+
+func (u *MeterCard) Init(c *runtime.Ctx) {
+	u.srt = c.Runtime()
+}
+
+func (u *MeterCard) onVent() {
+	lvl := u.Level.Get()
+	u.Level.Set(u.srt, 40.0)
+	u.Triggered.Emit(u.srt, lvl)
+}
+```
+
+#### 2. `.gx` Directives, Attributes & `<style>` Reference
+
+- **Control Flow & Local Derivations**:
+  - `@let name = expr` or `@let name: GoType = expr` — strictly scoped to its enclosing `{ ... }` block (reactive `Computed` when referencing signals/inputs, zero-overhead local variable when static).
+  - `@if cond { ... } @else if cond2 { ... } @else { ... }`
+  - `@for (item of sliceExpr; track item.ID) { ... }` or `@for (item, idx of sliceExpr; track item.ID) { ... } @empty { ... }`
+  - `@switch expr { @case val1: ... @case val2: ... @default: ... }`
+  - `@key expr { ... }` — tears down and remounts subtree whenever `expr` changes.
+- **Element Attributes**:
+  - Styling: `class="a b"`, conditional `class:active={boolExpr}`
+  - Layout: `expand="h" | "v" | "both"`, `flex={1.5}`, `preset="full" | "center" | "top-left" | "top-right" | "bottom-left" | "bottom-right" | "center-left" | "center-right" | "center-top" | "center-bottom" | "left-wide" | "right-wide" | "top-wide" | "bottom-wide"`, `minWidth={120}`, `minHeight={36}`, `clip=true`, `mouseFilter="stop" | "pass" | "ignore"`, `focusMode="all" | "click" | "none"`, `hidden={boolExpr}`, `testID="my-id"`
+  - Accessibility & Focus: `ariaLabel="Close"`, `ariaDescription="..."`, `ariaLive="off" | "polite" | "assertive"`, `autofocus=true`
+  - Refs: `ref={&u.panelRef}` (binds `runtime.Ref[runtime.ControlHandle]` on native widgets, or typed component/outlet/template refs)
+  - Two-Way Native Models: `model:Text`, `model:Pressed`, `model:Value`, `model:Folded`, `model:Tab`, `model:Selected`, `model:ScrollX`, `model:ScrollY` (on child components: `model:ParamName={u.sig}`)
+  - Native Events: `@Click`, `@DoubleClick`, `@RightClick`, `@PointerEnter`, `@PointerExit`, `@Resized` (zero-arg), `@Toggle` (`bool`), `@FoldChange` (`bool`), `@FocusChange` (`bool`), `@ValueChange` (`float64`), `@TextChange` (`string`), `@Submit` / `@TextSubmit` (`string`), `@TabSelect` (`int`), `@ItemSelect` (`int`), `@ScrollX` / `@ScrollY` (`int`), `@KeyDown` / `@KeyUp` (`schema.KeyEvent` via `$event`), `@MetaClick` (`schema.MetaLinkEvent`), `@TreeSelect` (`string`), `@TreeCollapse`, `@TreeButton`
+  - Raw Go Struct Field Escape Hatch: `raw:FieldName={goExpr}`
+- **Built-In 1:1 Godot 4 Widget Tags**:
+  - Containers: `<VBox>`, `<HBox>`, `<Flow>`, `<Grid>` (`columns=N`), `<Margin>` (`margins={...}`), `<Center>`, `<Panel>`, `<Scroll>`, `<HSplit>` / `<VSplit>` (`splitOffset=N`), `<Foldable>` (`folded`, `title`, `<:Header>`), `<AspectRatio>` (`ratio=F`), `<Control>`
+  - Display: `<Label>` (`text`), `<RichText>` (`doc={richtext.Doc}`), `<TextureRect>` (`texture`), `<NinePatchRect>`, `<ColorRect>` (`color`), `<HSeparator>`, `<VSeparator>`, `<ProgressBar>` (`value`, `minValue`, `maxValue`, `showPercentage`), `<TextureProgressBar>`
+  - Interactive: `<Button>` (`label`/`text`, `icon`, `disabled`, `flat`, `toggleMode`, `pressed`), `<TextureButton>`, `<LinkButton>` (`uri`), `<CheckBox>`, `<CheckButton>`, `<TabBar>`, `<TabContainer>`, `<SpinBox>` (`value`, `minValue`, `maxValue`, `step`), `<HSlider>`, `<VSlider>`, `<LineEdit>` (`placeholder`, `editable`, `maxLength`, `secret`), `<TextEdit>`, `<OptionButton>`, `<Tree>` (`treeSpec`), `<ItemList>`
+- **Scoped `<style>` Properties, Pseudo-States & Semantic Color Tokens**:
+  - Properties: `padding: 12` / `padding: 8 16` (`Y X`) / `padding: 4 8 4 8` (`L T R B`), `padding-x`, `padding-y`, `radius: 8`, `bg: $surface.card` (or `#RRGGBB` / `#RRGGBBAA`), `border: 1 $border.default`, `color: $text.primary`, `font-size: 14`, `bold: true`, `gap: 8`, `expand: h | v | both`, `min-size: 240 40`
+  - Pseudo-states: `&:hover`, `&:pressed` (`&:active`), `&:focus` (`&:focused`), `&:disabled`, `&:selected` (supporting `bg`, `border-color`, `color`)
+  - Built-in `$tokens`: `$surface.canvas`, `$surface.card`, `$surface.elevated`, `$surface.input`, `$surface.hover`, `$surface.active`, `$text.primary`, `$text.secondary`, `$text.muted`, `$text.inverse`, `$border.subtle`, `$border.default`, `$border.focus`, `$accent.primary`, `$accent.hover`, `$success`, `$warning`, `$danger`
+
+---
+
+## 5. Native Godot 4.8 C++ Animations (`gx/anim`), Portals (`gx/portal`) & Overlays (`gx/headless`)
+
+### 1. Animations (`0` Per-Frame CGo Callbacks)
+- **Structural Enter/Leave Transitions** (supported on widgets, `@if`, `@for` items, `@switch`, `@key`, `<Portal>`, `<PortalOutlet>`):
+  - `.gx`: `@transition:fade=150ms`, `@transition:scale="150ms cubic out"`, `@transition:slide="120ms quad out"`, or `@transition={customTransitionExpr}`
+  - Go: `.Transition(anim.Fade(150*time.Millisecond))`, `anim.Scale(150*time.Millisecond, 0.95).Trans(anim.TransCubic).Ease(anim.EaseOut)`, `anim.Asymmetric(enterSpec, leaveSpec)`
+- **Zero-Flush Live Property Interpolation (`@tween:<prop>`)**:
+  - `.gx`: `@tween:value="180ms cubic"`, `@tween:minWidth="200ms spring"`, `@tween:color=150ms`, `@tween:modulate=150ms`, `@tween:splitOffset=160ms`, `@tween:scrollY=160ms`, `@tween:ratio=150ms`
+  - Go: `Elem.TweenValue(dur, trans...)`, `Elem.TweenMinSize(dur, trans...)`, `Elem.TweenModulate(dur, trans...)`
+- **Imperative Choreography**:
+  - `if h, ok := u.cardRef.Get(); ok { h.Tween(anim.Pulse(1.03, 160*time.Millisecond)) }` (or `anim.Shake(6, 220*time.Millisecond)`, `anim.Chain(...)`, `anim.Parallel(...)`)
+  - Escape hatch for custom Godot shader uniforms: `tw, ok := godot.CreateTween(host, handle)` (auto-killed if the `gx` node unmounts mid-tween).
+
+### 2. Portals, Imperative Overlays & Multi-Overlay `FocusTrap`
+- **Stacked Portal Layers in `gx/godot`**:
+  `GXContent` -> `GXModals` (`layer="modal"`) -> `GXPopovers` (`layer="popover"` / `"overlay"`) -> `GXTooltips` (`layer="tooltip"`) -> `GXToasts` (`layer="toast"`), ensuring dropdowns/popovers opened *inside* a modal render above the modal and participate cleanly in `FocusTrap` + LIFO `Escape`.
+- **Declarative `.gx` Portals**:
+  - Layer teleportation: `<Portal layer="modal" @transition:fade=150ms>...</Portal>`
+  - Reusable zero-node template portal + dynamic outlet:
+    ```html
+    <PortalTemplate[User] ref={&u.badgeTpl} let:user>
+        <Label text={user.Name} />
+    </PortalTemplate>
+    <PortalOutlet portal={u.activePortal.Get()} context={u.currentUser.Get()} />
+    ```
+- **Imperative Typed Overlays (`headless.OpenOverlay[R]`)**:
+  - Capture `u.origin = c.Origin()` during `Init(c)` (`GX1003` safe!).
+  - When rendering a full-screen dim backdrop around a centered modal card, bind `headless.OverlayRefToken.Inject(c).SetPanelRef(&cardRef)` so outside-click hit-testing targets the inner card bounds:
+    ```go
+    content := portal.NewComponentPortal(ui.Comp("ConfirmModal", func(c *runtime.Ctx) runtime.View {
+        inj := c.Injector()
+        var cardRef runtime.Ref[runtime.ControlHandle]
+        headless.OverlayRefToken.Inject(c).SetPanelRef(&cardRef)
+        return ui.Panel(
+            ui.Center(
+                ui.VBox(
+                    tkit.TCard{}.WithTitle("Confirm?").WithChildren(
+                        tkit.TButton{}.WithLabel("Cancel").WithClick(func() { headless.CloseOverlay(inj) }),
+                        tkit.TButton{}.WithLabel("OK").WithVariant(tkit.VariantPrimary).
+                            WithClick(func() { headless.CloseOverlayWith(inj, "confirmed") }),
+                    ),
+                ).Ref(&cardRef).Transition(anim.Scale(140*time.Millisecond, 0.95)),
+            ).ExpandBoth(),
+        ).Class(backdropClass).ExpandBoth()
+    }), portal.WithTransition(anim.Fade(140*time.Millisecond)))
+
+    ref := headless.OpenOverlay[string](u.origin, content, headless.ModalOverlayConfig())
+    ref.OnClosed(func(res string, ok bool) { /* ok == false on Esc / backdrop dismiss */ })
+    ```
+
+---
+
+## 6. Headless Unit Testing (`gx/gxtest`) & Godot 4.8 Host (`gx/godot`)
+
+### Pure-Go Sub-Millisecond Unit Test (`gx/gxtest`, `CGO_ENABLED=0`)
+
+```go
+func TestCounterComponent(t *testing.T) {
+	app := gxtest.Mount(CounterView())
+	defer app.Destroy()
+
+	app.Click("btn-inc") // automatically flushes reactive tree
+	if got := app.Text("lbl-count"); got != "Count: 1" {
+		t.Fatalf("got %q, want 'Count: 1'", got)
+	}
+
+	// Advance simulated clock when testing two-phase Leave transitions:
+	app.AdvanceTime(200 * time.Millisecond)
+	app.AssertNoLeaks(t)
+}
+```
+
+### Standalone Godot 4.8 `main.go` Entrypoint (`gx/godot`)
+
+```go
+package main
+
+import (
+	"github.com/gradii/gx/godot"
+	"github.com/gradii/gx/runtime"
+	"github.com/gradii/gx/schema"
+	"github.com/gradii/gx/style"
+	"github.com/gradii/gx/tkit"
+	"graphics.gd/classdb/Control"
+	"graphics.gd/classdb/SceneTree"
+	"graphics.gd/startup"
+)
+
+func main() {
+	godot.RegisterClasses()
+	startup.LoadingScene()
+
+	srt := godot.NewRuntime() // SerialGoroutines + frame-coalesced scheduler
+	themeSig := schema.NewThemeSignal(srt, style.DarkTokens())
+	toasts := tkit.NewToastService(srt)
+
+	gxApp := godot.MountApp(Control.Nil, RootView(), godot.MountOptions{
+		Runtime:  srt,
+		ThemeSig: themeSig,
+		Bindings: []runtime.Binding{
+			tkit.ToastToken.Bind(toasts),
+		},
+	})
+	SceneTree.Add(gxApp.RootNode())
+
+	startup.Scene()
+	gxApp.Destroy()
+}
+```
+
+---
+
+## 7. Snippet to Paste into Downstream Project `AGENTS.md` / `CLAUDE.md`
+
+```markdown
+### UI Framework (`github.com/gradii/gx` & `github.com/gradii/gx/godot`)
+- Keep pure UI logic, components, and `gxtest` unit tests in `CGO_ENABLED=0` packages importing `github.com/gradii/gx/{runtime,ui,style,schema,anim,portal,headless,richtext,tkit,gxtest}`; isolate Godot 4.8 `graphics.gd` mounting to the host entrypoint (`github.com/gradii/gx/godot`).
+- After editing `.gx` or UI `.go` files, always run `gx fmt -w`, `gx check -tests ./...` (enforcing `GX1001`–`GX1008`), `gx generate ./...`, and `go test -tags=sigdebug ./...` / `go test -race ./...`.
+- Never read `.Get()` directly in one-time `Init(c)` setup without `c.Runtime().UntrackDo(...)` (`GX1001`), never mutate signals inside tracked getters/`@let`/`Computed` (`GX1002`), use `runtime.SliceSignal` for slice signals (`GX1007`), always provide stable domain track keys in `ui.For`/`@for` (`GX1006`), and marshal background goroutine updates via `srt.ScheduleAsync` (`GX1008`).
+```
