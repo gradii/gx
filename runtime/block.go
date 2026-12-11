@@ -24,10 +24,38 @@ const (
 	flagStandaloneInjector
 )
 
+type portalTether struct {
+	origin *BlockHead
+	fn     func()
+}
+
+func (t *portalTether) unlink() {
+	if t == nil || t.origin == nil {
+		return
+	}
+	orig := t.origin
+	t.origin = nil
+	t.fn = nil
+	if orig.hooks == nil {
+		return
+	}
+	list := orig.hooks.onDestroy
+	for i, cur := range list {
+		if cur == t {
+			last := len(list) - 1
+			list[i] = list[last]
+			list[last] = nil
+			orig.hooks.onDestroy = list[:last]
+			return
+		}
+	}
+}
+
 type blockHooks struct {
-	onMount []func()
-	onShow  []func()
-	onHide  []func()
+	onMount   []func()
+	onShow    []func()
+	onHide    []func()
+	onDestroy []*portalTether
 }
 
 // BlockHead is the universal 104-byte (64-bit) scheduling, DI, visibility-suspension,
@@ -75,6 +103,18 @@ func (b *BlockHead) init(tview *TView, tree *Tree, parent *BlockHead, slot *Slot
 		if b.watch != nil {
 			b.watch.Destroy()
 			b.watch = nil
+		}
+		if b.hooks != nil && len(b.hooks.onDestroy) > 0 {
+			tethers := b.hooks.onDestroy
+			b.hooks.onDestroy = nil
+			for _, t := range tethers {
+				if t != nil && t.fn != nil {
+					fn := t.fn
+					t.origin = nil
+					t.fn = nil
+					fn()
+				}
+			}
 		}
 		willHoldVisuals := !leaveSpec.IsZero() && tree.forceImmediate == 0
 		if willHoldVisuals {
@@ -140,6 +180,16 @@ func (b *BlockHead) ensureHooks() *blockHooks {
 		b.hooks = &blockHooks{}
 	}
 	return b.hooks
+}
+
+func (b *BlockHead) addDestroyTether(fn func()) *portalTether {
+	if b == nil || fn == nil || (b.flags&flagDestroyed) != 0 {
+		return nil
+	}
+	t := &portalTether{origin: b, fn: fn}
+	h := b.ensureHooks()
+	h.onDestroy = append(h.onDestroy, t)
+	return t
 }
 
 func (b *BlockHead) fireOnMount() {

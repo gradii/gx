@@ -1,14 +1,8 @@
 package runtime
 
 import (
-	"errors"
-
 	"github.com/gradii/gx/anim"
 )
-
-// ErrNodePortalNoParent indicates that a NodePortal target NodeID is not currently
-// attached to any mounted parent slot in the UI tree.
-var ErrNodePortalNoParent = errors.New("gx/runtime: portal target node must be attached to a parent node")
 
 // Origin identifies a logical parent frame in a mounted Tree (modeled on Angular
 // ViewContainerRef for ComponentPortal / TemplatePortal logical ownership).
@@ -41,6 +35,7 @@ type PortalAnchor struct {
 	ownerBlock   *BlockHead
 	inlineSlot   *Slot
 	hostRootSlot *Slot
+	fixedSlot    *Slot
 	defaultInj   Injector
 }
 
@@ -83,7 +78,10 @@ func (a *PortalAnchor) Tree() *Tree {
 	return a.tree
 }
 
-func (a *PortalAnchor) allocChildSlot(lifecycleParent *BlockHead) *Slot {
+func (a *PortalAnchor) allocChildSlot(_ *BlockHead) *Slot {
+	if a.fixedSlot != nil {
+		return a.fixedSlot
+	}
 	if a.inlineSlot != nil {
 		return a.inlineSlot.newChildSlot()
 	}
@@ -149,18 +147,27 @@ func (r *PortalMountRef) Unmount() {
 	}
 }
 
-// MountView mounts cfg.View physically at a's placement site while setting logical
-// lifecycle ownership to Origin (or Outlet) and DI lookup chain strictly along
-// ExplicitInjector > Origin > Outlet (1:1 with Angular CDK Portal).
+// MountView mounts cfg.View physically at a's placement site:
+//   - For inline outlets (a.inlineSlot != nil), visibility suspension (effHidden) and
+//     scheduling depth follow the outlet's enclosing ownerBlock while an unlinkable
+//     Origin destroy tether automatically tears down the view if Origin unmounts.
+//   - For top-level host/layer outlets, lifecycle & effHidden follow Origin (or Tree.root).
+//   - DI lookup chain strictly follows ExplicitInjector > Origin > Outlet (1:1 Angular CDK).
 func (a *PortalAnchor) MountView(cfg PortalMountConfig) *PortalMountRef {
 	if a == nil || a.tree == nil || cfg.View == nil {
 		return &PortalMountRef{unmounted: true}
 	}
 	tr := a.tree
 
-	// 1. Lifecycle parent: Origin (when valid on same Tree) > Outlet ownerBlock > Tree.root.
+	// 1. Physical/visibility scheduling parent:
 	var lifecycleParent *BlockHead
-	if cfg.Origin.IsValid() && cfg.Origin.block.tree == tr {
+	var originTetherTarget *BlockHead
+	if a.inlineSlot != nil && a.ownerBlock != nil && (a.ownerBlock.flags&flagDestroyed) == 0 {
+		lifecycleParent = a.ownerBlock
+		if cfg.Origin.IsValid() && cfg.Origin.block.tree == tr && cfg.Origin.block != lifecycleParent {
+			originTetherTarget = cfg.Origin.block
+		}
+	} else if cfg.Origin.IsValid() && cfg.Origin.block.tree == tr {
 		lifecycleParent = cfg.Origin.block
 	} else if a.ownerBlock != nil && (a.ownerBlock.flags&flagDestroyed) == 0 {
 		lifecycleParent = a.ownerBlock
@@ -195,8 +202,21 @@ func (a *PortalAnchor) MountView(cfg PortalMountConfig) *PortalMountRef {
 		populateBindings(pHead.ensureProviders(), cfg.Bindings)
 	}
 
+	var tether *portalTether
+	if originTetherTarget != nil {
+		tether = originTetherTarget.addDestroyTether(func() {
+			if (pHead.flags & flagDestroyed) == 0 {
+				pHead.scope.Destroy()
+			}
+		})
+	}
+
 	ref := &PortalMountRef{head: pHead, slot: physSlot}
 	pHead.scope.OnDestroy(func() {
+		if tether != nil {
+			tether.unlink()
+			tether = nil
+		}
 		if ref.unmounted {
 			return
 		}
@@ -234,100 +254,6 @@ func (a *PortalAnchor) MountView(cfg PortalMountConfig) *PortalMountRef {
 	return ref
 }
 
-// PortalBorrowedNode tracks a live physical NodeID temporarily moved into a PortalAnchor
-// via BorrowNode (backing NodePortal / Angular DomPortal) and restores it to its exact
-// bookmarked home sibling index on Restore().
-type PortalBorrowedNode struct {
-	tree     *Tree
-	id       NodeID
-	homeSlot *Slot
-	dstSlot  *Slot
-	restored bool
-}
-
-func (b *PortalBorrowedNode) NodeID() NodeID {
-	if b == nil {
-		return 0
-	}
-	return b.id
-}
-
-// BorrowNode physically reparents an already-mounted live NodeID into a's placement
-// site while leaving homeSlot in place as a 0-realCount sibling bookmark.
-func (a *PortalAnchor) BorrowNode(id NodeID) (*PortalBorrowedNode, error) {
-	if a == nil || a.tree == nil || a.tree.root == nil || a.tree.root.slot == nil || id == 0 {
-		return nil, ErrNodePortalNoParent
-	}
-	tr := a.tree
-	homeSlot := tr.root.slot.findMountedLeafSlot(id)
-	if homeSlot == nil || homeSlot.parent == nil || homeSlot.hostParent == 0 {
-		return nil, ErrNodePortalNoParent
-	}
-
-	homeSlot.node = 0
-	homeSlot.borrowed = true
-	homeSlot.addRealCount(-1)
-
-	dstSlot := a.allocChildSlot(a.ownerBlock)
-	dstIdx := dstSlot.startIndex()
-	tr.host.Reparent(id, dstSlot.hostParent, dstSlot.subSlot, dstIdx)
-	dstSlot.node = id
-	dstSlot.addRealCount(1)
-
-	return &PortalBorrowedNode{
-		tree:     tr,
-		id:       id,
-		homeSlot: homeSlot,
-		dstSlot:  dstSlot,
-	}, nil
-}
-
-// Restore returns the borrowed physical NodeID back to its original parent container
-// at its exact bookmarked sibling index (safely tolerating an already-destroyed source
-// parent or cleared outlet without panicking, 1:1 with Angular DomPortal).
-func (b *PortalBorrowedNode) Restore() {
-	if b == nil || b.restored {
-		return
-	}
-	b.restored = true
-	tr := b.tree
-	if tr == nil {
-		return
-	}
-
-	dst := b.dstSlot
-	dstHadParent := false
-	var dstHostParent NodeID
-	var dstSubSlot SubSlotID
-	if dst != nil {
-		dstHostParent = dst.hostParent
-		dstSubSlot = dst.subSlot
-		dstHadParent = dst.parent != nil && !dst.leaving && !dst.retired
-		dst.node = 0
-		if dst.parent != nil {
-			dst.addRealCount(-1)
-			dst.detachEmptyFromParent()
-		}
-	}
-
-	home := b.homeSlot
-	if home != nil && home.parent != nil && !home.leaving && !home.retired && tr.forceImmediate == 0 {
-		backIdx := home.startIndex()
-		tr.host.Reparent(b.id, home.hostParent, home.subSlot, backIdx)
-		home.node = b.id
-		home.borrowed = false
-		home.addRealCount(1)
-		return
-	}
-
-	if home != nil {
-		home.borrowed = false
-	}
-	if dstHadParent && dstHostParent != 0 {
-		tr.host.RemoveAndFree(dstHostParent, b.id, dstSubSlot)
-	}
-}
-
 // MountPortal mounts child physically under the named overlay layer (escaping
 // ScrollContainer clipping and z-index stacking) while keeping its logical
 // BlockHead.parent tethered to m.curBlock for DI Inject, effHidden suspension,
@@ -344,21 +270,16 @@ func (m *Assembler) MountPortal(layer string, child View, trans anim.Transition)
 	physSlot.parent = portalAnchor
 	portalAnchor.children = append(portalAnchor.children, physSlot)
 
-	pHead := &BlockHead{}
-	pHead.init(portalTView(layer), m.tree, m.curBlock, physSlot, trans.Leave)
-
-	func() {
-		subAsm, saved := m.tree.enterSubtree(pHead, physSlot)
-		defer m.tree.leaveSubtree(saved)
-		child.Mount(subAsm)
-	}()
-	if !trans.Enter.IsZero() {
-		var buf [4]NodeID
-		for _, id := range physSlot.collectTopRealNodes(buf[:0]) {
-			m.tree.host.StartTransition(id, anim.Enter, trans.Enter, func() {})
-		}
+	anchor := PortalAnchor{
+		tree:       m.tree,
+		ownerBlock: m.curBlock,
+		fixedSlot:  physSlot,
+		defaultInj: Injector{block: m.curBlock},
 	}
-	if (pHead.flags & flagEffHidden) != 0 {
-		physSlot.setSubtreeVisible(m.tree.host, false)
-	}
+	anchor.MountView(PortalMountConfig{
+		TView:      portalTView(layer),
+		View:       child,
+		Origin:     Origin{block: m.curBlock},
+		Transition: trans,
+	})
 }
