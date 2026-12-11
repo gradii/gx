@@ -220,7 +220,7 @@ func (u *TMenu) anchorTrigger() *runtime.Ref[runtime.ControlHandle] {
 }
 
 func (u *TMenu) anchorCfg() headless.AnchorConfig {
-	return resolveAnchorConfig(u.baseAnchor, u.Placement, u.Gap)
+	return resolveAnchorConfig(u.srt, u.baseAnchor, u.Placement, u.Gap)
 }
 
 func (u *TMenu) onPopupMount() {

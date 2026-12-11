@@ -52,7 +52,7 @@ func (u *TPopover) anchorTrigger() *runtime.Ref[runtime.ControlHandle] {
 }
 
 func (u *TPopover) anchorCfg() headless.AnchorConfig {
-	return resolveAnchorConfig(u.baseAnchor, u.Placement, u.Gap)
+	return resolveAnchorConfig(u.srt, u.baseAnchor, u.Placement, u.Gap)
 }
 
 func (u *TPopover) onPopupMount() {
@@ -140,14 +140,19 @@ func (u *TPopover) clearOverlay() {
 
 // --- Shared Zero-Node Popup Anchor Lifecycle Helper ---
 
-func resolveAnchorConfig(base headless.AnchorConfig, placement runtime.In[headless.Placement], gap runtime.In[float32]) headless.AnchorConfig {
+func resolveAnchorConfig(srt *signals.Runtime, base headless.AnchorConfig, placement runtime.In[headless.Placement], gap runtime.In[float32]) headless.AnchorConfig {
 	cfg := base
-	if placement.IsSet() {
-		cfg.Placement = placement.Get()
+	if srt == nil {
+		return cfg
 	}
-	if gap.IsSet() {
-		cfg.Gap = gap.Get()
-	}
+	srt.UntrackDo(func() {
+		if placement.IsSet() {
+			cfg.Placement = placement.Get()
+		}
+		if gap.IsSet() {
+			cfg.Gap = gap.Get()
+		}
+	})
 	return cfg
 }
 
@@ -291,6 +296,6 @@ func (a popupAnchor) Mount(m *runtime.Assembler) {
 		m.OnDestroy(a.OnUnmount)
 	}
 	if a.OnMount != nil {
-		a.OnMount()
+		m.Runtime().UntrackDo(a.OnMount)
 	}
 }

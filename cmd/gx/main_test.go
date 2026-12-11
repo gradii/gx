@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	stdruntime "runtime"
 	"strings"
 	"testing"
 )
@@ -157,10 +158,17 @@ component (u *Page) Page() {
 	if err := os.WriteFile(pagePath, []byte(goodPage), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "page.go"), []byte("package demo\n\nfunc (u *Page) onSaved(string) {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	out.Reset()
 	errBuf.Reset()
-	if code := run([]string{"check", dir}, strings.NewReader(""), &out, &errBuf); code != 0 {
+	checkArgs := []string{"check", dir}
+	if stdruntime.GOOS == "js" || stdruntime.GOOS == "wasip1" {
+		checkArgs = []string{"check", "-no-vet", dir}
+	}
+	if code := run(checkArgs, strings.NewReader(""), &out, &errBuf); code != 0 {
 		t.Fatalf("gx check failed on valid cross-file dir: %s", errBuf.String())
 	}
 
@@ -186,5 +194,61 @@ component (u *Page) Page() {
 	errBuf.Reset()
 	if code := run([]string{"unknown-subcmd"}, strings.NewReader(""), &out, &errBuf); code != 2 {
 		t.Fatalf("expected exit 2 for unknown command, got %d", code)
+	}
+}
+
+func TestCLICheckVetDiagnosticsAndNoVetFlag(t *testing.T) {
+	if stdruntime.GOOS == "js" || stdruntime.GOOS == "wasip1" {
+		t.Skip("go list subprocess unavailable under wasm test runner")
+	}
+	dir := t.TempDir()
+	gxPath := filepath.Join(dir, "bad_list.gx")
+	goPath := filepath.Join(dir, "bad_list.go")
+
+	if err := os.WriteFile(gxPath, []byte(`package demo
+
+component (u *BadList) BadList(in Items: []string) state {
+	<VBox>
+		@for (it of u.Items.Get(); track "dup") {
+			<Label text={it} />
+		}
+	</VBox>
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(goPath, []byte(`package demo
+
+import "github.com/gradii/gx/runtime"
+
+type badListState struct{}
+
+func (u *BadList) Init(c *runtime.Ctx) {
+	_ = u.Items.Get()
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"check", dir}, strings.NewReader(""), &out, &errBuf); code != 1 {
+		t.Fatalf("expected gx check exit 1 on vet findings, got %d (stderr=%s)", code, errBuf.String())
+	}
+	gotErr := errBuf.String()
+	if !strings.Contains(gotErr, "bad_list.go:8:6: [GX1001]") {
+		t.Fatalf("expected bad_list.go:8:6: [GX1001] in stderr, got:\n%s", gotErr)
+	}
+	if !strings.Contains(gotErr, "bad_list.gx:5:") || !strings.Contains(gotErr, "[GX1006]") {
+		t.Fatalf("expected bad_list.gx:5: [GX1006] in stderr, got:\n%s", gotErr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "bad_list_gx.go")); !os.IsNotExist(err) {
+		t.Fatal("gx check must never write *_gx.go files")
+	}
+
+	// `-no-vet` skips static role-flow analysis and validates only .gx template contracts.
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"check", "-no-vet", dir}, strings.NewReader(""), &out, &errBuf); code != 0 {
+		t.Fatalf("expected gx check -no-vet exit 0, got %d: %s", code, errBuf.String())
 	}
 }

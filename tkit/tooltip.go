@@ -34,5 +34,5 @@ func (u *TTooltip) shouldShow() bool {
 }
 
 func (u *TTooltip) anchorCfg() headless.AnchorConfig {
-	return resolveAnchorConfig(u.baseAnchor, u.Placement, u.Gap)
+	return resolveAnchorConfig(u.srt, u.baseAnchor, u.Placement, u.Gap)
 }

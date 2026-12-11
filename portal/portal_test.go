@@ -24,7 +24,7 @@ type pizzaMsg struct {
 	Children runtime.View
 	Mods     runtime.Mods
 
-	InjectedSnack string
+	InjectedSnack  string
 	ObservedFlavor string
 }
 
@@ -159,7 +159,9 @@ func TestOutletViewComponentTemplateAndContextPrecedence(t *testing.T) {
 
 	fruitSig.Set("Banana")
 	tmplDefaultFresh := portal.NewTemplatePortalWithContext(func(ctx snackCtx) runtime.View {
-		return ui.Label(fmt.Sprintf("%s - %s!", fruitSig.Get(), ctx.Status))
+		return ui.Text(func() string {
+			return fmt.Sprintf("%s - %s!", fruitSig.Get(), ctx.Status)
+		})
 	}, appOrigin, snackCtx{Status: "fresh"})
 
 	selectedSig.Set(tmplDefaultFresh)

@@ -148,6 +148,9 @@ func (d dialogMountSync) Mount(m *runtime.Assembler) {
 	if d.Dialog == nil {
 		return
 	}
-	d.Dialog.onPortalMount(m.Host())
+	host := m.Host()
+	m.Runtime().UntrackDo(func() {
+		d.Dialog.onPortalMount(host)
+	})
 	m.OnDestroy(d.Dialog.clearOverlay)
 }

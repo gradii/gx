@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gradii/gx/compiler"
+	"github.com/gradii/gx/compiler/vet"
 )
 
 func main() {
@@ -47,6 +48,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "check":
 		fs := flag.NewFlagSet("check", flag.ContinueOnError)
 		fs.SetOutput(stderr)
+		noVet := fs.Bool("no-vet", false, "skip static role-flow vet analysis")
+		includeTests := fs.Bool("tests", false, "include *_test.go files in static vet analysis")
 		if err := fs.Parse(args[1:]); err != nil {
 			return 2
 		}
@@ -54,8 +57,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if len(roots) == 0 {
 			roots = []string{"."}
 		}
-		if err := runCheck(roots); err != nil {
+		hasDiags, err := runCheck(roots, *noVet, *includeTests, stderr)
+		if err != nil {
 			fmt.Fprintf(stderr, "gx check: %v\n", err)
+			return 1
+		}
+		if hasDiags {
 			return 1
 		}
 		return 0
@@ -82,31 +89,77 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "Usage: gx <generate [--watch] | check | fmt [-w] [-l]> [paths...]")
+	fmt.Fprintln(w, "Usage: gx <generate [--watch] | check [-no-vet] [-tests] | fmt [-w] [-l]> [paths...]")
+}
+
+func normalizeRootPattern(raw string) (dir string, wildcard bool) {
+	switch {
+	case raw == "...", raw == "./...":
+		return ".", true
+	case strings.HasSuffix(raw, "/..."):
+		trimmed := strings.TrimSuffix(raw, "/...")
+		if trimmed == "" {
+			trimmed = "."
+		}
+		return trimmed, true
+	case strings.HasSuffix(raw, string(filepath.Separator)+"..."):
+		trimmed := strings.TrimSuffix(raw, string(filepath.Separator)+"...")
+		if trimmed == "" {
+			trimmed = "."
+		}
+		return trimmed, true
+	default:
+		return raw, false
+	}
 }
 
 func collectGXFiles(roots []string) ([]string, error) {
 	var files []string
-	for _, root := range roots {
+	seen := make(map[string]bool)
+	for _, rawRoot := range roots {
+		root, wildcard := normalizeRootPattern(rawRoot)
 		info, err := os.Stat(root)
 		if err != nil {
 			return nil, err
 		}
 		if !info.IsDir() {
 			if strings.HasSuffix(root, ".gx") {
-				files = append(files, root)
+				clean := filepath.Clean(root)
+				if !seen[clean] {
+					seen[clean] = true
+					files = append(files, root)
+				}
 			}
 			continue
 		}
+		cleanRoot := filepath.Clean(root)
 		err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
-			if d.IsDir() && strings.HasPrefix(d.Name(), ".") && d.Name() != "." && d.Name() != ".." {
-				return filepath.SkipDir
+			if d.IsDir() {
+				name := d.Name()
+				if strings.HasPrefix(name, ".") && name != "." && name != ".." {
+					return filepath.SkipDir
+				}
+				if filepath.Clean(path) != cleanRoot {
+					if name == "testdata" || name == "vendor" || name == "node_modules" {
+						return filepath.SkipDir
+					}
+					if wildcard {
+						if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
+							return filepath.SkipDir
+						}
+					}
+				}
+				return nil
 			}
-			if !d.IsDir() && strings.HasSuffix(d.Name(), ".gx") {
-				files = append(files, path)
+			if strings.HasSuffix(d.Name(), ".gx") {
+				clean := filepath.Clean(path)
+				if !seen[clean] {
+					seen[clean] = true
+					files = append(files, path)
+				}
 			}
 			return nil
 		})
@@ -170,36 +223,50 @@ func runGenerate(roots []string, watch bool, stdout, stderr io.Writer) error {
 	}
 }
 
-func runCheck(roots []string) error {
-	files, err := collectGXFiles(roots)
-	if err != nil {
-		return err
-	}
-	peersByDir := make(map[string]map[string]compiler.ComponentSig)
+func runCheck(roots []string, noVet, includeTests bool, stderr io.Writer) (bool, error) {
 	cat := compiler.DefaultCatalog()
-	for _, f := range files {
-		dir := filepath.Dir(f)
-		peers, ok := peersByDir[dir]
-		if !ok {
-			peers, err = compiler.IndexDirectoryPeers(dir, cat)
-			if err != nil {
-				return err
-			}
-			peersByDir[dir] = peers
-		}
-		raw, err := os.ReadFile(f)
+	if noVet {
+		files, err := collectGXFiles(roots)
 		if err != nil {
-			return err
+			return false, err
 		}
-		baseName := filepath.Base(f)
-		if _, err := compiler.CompileFileWithOptions(baseName, raw, compiler.CompileOptions{
-			Catalog:        cat,
-			PeerComponents: peers,
-		}); err != nil {
-			return compiler.QualifyFileError(f, baseName, err)
+		peersByDir := make(map[string]map[string]compiler.ComponentSig)
+		for _, f := range files {
+			dir := filepath.Dir(f)
+			peers, ok := peersByDir[dir]
+			if !ok {
+				peers, err = compiler.IndexDirectoryPeers(dir, cat)
+				if err != nil {
+					return false, err
+				}
+				peersByDir[dir] = peers
+			}
+			raw, err := os.ReadFile(f)
+			if err != nil {
+				return false, err
+			}
+			baseName := filepath.Base(f)
+			if _, err := compiler.CompileFileWithOptions(baseName, raw, compiler.CompileOptions{
+				Catalog:        cat,
+				PeerComponents: peers,
+				BaseDir:        dir,
+			}); err != nil {
+				return false, compiler.QualifyFileError(f, baseName, err)
+			}
 		}
+		return false, nil
 	}
-	return nil
+	diags, err := vet.Check(roots, vet.Options{
+		IncludeTests: includeTests,
+		Catalog:      cat,
+	})
+	if err != nil {
+		return false, err
+	}
+	for _, d := range diags {
+		fmt.Fprintln(stderr, d.String())
+	}
+	return len(diags) > 0, nil
 }
 
 func runFmt(roots []string, write, list bool, stdin io.Reader, stdout io.Writer) error {

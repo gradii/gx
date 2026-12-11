@@ -167,7 +167,7 @@ func TestPerRowDynamicLeaveTransitionWithNestedComponentAndZeroDoubleEval(t *tes
 	items := srt.NewSignal([]rowItem{
 		{ID: "fast", LeaveDur: 100 * time.Millisecond},
 		{ID: "slow", LeaveDur: 250 * time.Millisecond},
-	})
+	}, signals.SignalOptions[[]rowItem]{Equal: runtime.AlwaysUpdate[[]rowItem]})
 	showCond := srt.NewSignal(false)
 	condEvalCount := 0
 	childDestroyed := 0

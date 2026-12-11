@@ -44,8 +44,9 @@ run_vet() {
     printf 'Unformatted .gx files:\n%s\n' "$unformatted" >&2
     exit 1
   fi
-  echo "==> gx check"
-  GOWORK=off CGO_ENABLED=0 go run ./cmd/gx check "${gx_packages[@]}"
+  echo "==> gx check -tests (./... + gx_packages)"
+  GOWORK=off CGO_ENABLED=0 go run ./cmd/gx check -tests ./...
+  GOWORK=off CGO_ENABLED=0 go run ./cmd/gx check -tests "${gx_packages[@]}"
   echo "==> gx generate freshness check"
   GOWORK=off CGO_ENABLED=0 go run ./cmd/gx generate "${gx_packages[@]}"
   git diff --exit-code -- 'tkit/*_gx.go' 'godot/examples/gallery/app/*_gx.go' 'gxtest/internal/letprobe/*_gx.go' 'gxtest/internal/portalprobe/*_gx.go'

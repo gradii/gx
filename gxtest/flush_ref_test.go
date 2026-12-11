@@ -181,7 +181,7 @@ func TestFlushCycleCircuitBreakerNG0103AndErrorBoundaryIsolation(t *testing.T) {
 						runtime.BindProp(m, lid, schema.PropText, runtime.Fn(func() string {
 							v := sigUI.Get()
 							if armed {
-								srt.UntrackDo(func() { sigFx.Set(v + 1) })
+								srt.UntrackDo(func() { sigFx.Set(v + 1) }) //gx:ignore GX1002 -- intentional NG0103 cycle test
 							}
 							return fmt.Sprintf("%d", v)
 						}))
@@ -249,7 +249,7 @@ func TestFlushCycleCircuitBreakerNG0103AndErrorBoundaryIsolation(t *testing.T) {
 							runtime.BindProp(m, lid, schema.PropText, runtime.Fn(func() string {
 								v := sigUI.Get()
 								if armed {
-									srt.UntrackDo(func() { sigFx.Set(v + 1) })
+									srt.UntrackDo(func() { sigFx.Set(v + 1) }) //gx:ignore GX1002 -- intentional NG0103 cycle test
 								}
 								return fmt.Sprintf("v=%d", v)
 							}))

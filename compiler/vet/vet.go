@@ -1,0 +1,280 @@
+// Package vet implements gx's zero-dependency static role-flow analyzer for Go
+// and in-memory AOT-compiled .gx components.
+//
+// It relies exclusively on Go's standard library (go/parser, go/ast, go/token,
+// go/types, go/importer, and `go list -export`) and reports only deterministic,
+// zero-false-positive reactive, DI, repeater-key, slice-signal, and concurrency
+// violations (GX1001, GX1002, GX1003, GX1004, GX1006, GX1007, GX1008).
+package vet
+
+import (
+	"fmt"
+	"go/token"
+	"os"
+	"sort"
+	"strings"
+
+	"github.com/gradii/gx/compiler"
+)
+
+const (
+	CodeSetupRead      = "GX1001"
+	CodeTrackedWrite   = "GX1002"
+	CodeDIOutsideSetup = "GX1003"
+	CodeTrackedAlloc   = "GX1004"
+	CodeBadRepeaterKey = "GX1006"
+	CodeSliceNoEqual   = "GX1007"
+	CodeGoroutineUI    = "GX1008"
+)
+
+// Diagnostic represents one static finding mapped to a .go or .gx source coordinate.
+type Diagnostic struct {
+	File    string
+	Line    int
+	Col     int
+	Code    string
+	Message string
+}
+
+func (d Diagnostic) String() string {
+	return fmt.Sprintf("%s:%d:%d: [%s] %s", d.File, d.Line, d.Col, d.Code, d.Message)
+}
+
+// Options configures a static vet pass.
+type Options struct {
+	IncludeTests bool
+	Catalog      *compiler.Catalog
+}
+
+// Check loads, type-checks, and analyzes all Go and .gx packages matched by roots.
+// In-memory .gx compilation overlays any on-disk *_gx.go files without writing to disk,
+// and diagnostics inside generated .gx expressions map back to .gx:line:col.
+func Check(roots []string, opts ...Options) ([]Diagnostic, error) {
+	var opt Options
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	if opt.Catalog == nil {
+		opt.Catalog = compiler.DefaultCatalog()
+	}
+	if len(roots) == 0 {
+		roots = []string{"."}
+	}
+
+	diags, err := loadAndAnalyze(roots, opt)
+	if err != nil {
+		return nil, err
+	}
+	sortDiagnostics(diags)
+	return diags, nil
+}
+
+func sortDiagnostics(diags []Diagnostic) {
+	sort.Slice(diags, func(i, j int) bool {
+		a, b := diags[i], diags[j]
+		if a.File != b.File {
+			return a.File < b.File
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		if a.Col != b.Col {
+			return a.Col < b.Col
+		}
+		if a.Code != b.Code {
+			return a.Code < b.Code
+		}
+		return a.Message < b.Message
+	})
+}
+
+type gxOverlay struct {
+	displayGXPath string
+	absGXPath     string
+	sourceMap     compiler.SourceMap
+}
+
+type posMapper struct {
+	fset        *token.FileSet
+	overlays    map[string]gxOverlay        // abs synthetic *_gx.go path -> gxOverlay
+	displayPath map[string]string           // abs .go path -> user-facing display path
+	ignoreCache map[string]map[int][]string // abs .go/.gx path -> 1-based line -> ignored GX100X codes
+}
+
+func (m *posMapper) isIgnored(absFile string, line int, code string) bool {
+	if absFile == "" || line < 1 || code == "" {
+		return false
+	}
+	if m.ignoreCache == nil {
+		m.ignoreCache = make(map[string]map[int][]string)
+	}
+	byLine, ok := m.ignoreCache[absFile]
+	if !ok {
+		byLine = parseIgnoreDirectives(absFile)
+		m.ignoreCache[absFile] = byLine
+	}
+	for _, c := range byLine[line] {
+		if c == code {
+			return true
+		}
+	}
+	return false
+}
+
+func parseIgnoreDirectives(absFile string) map[int][]string {
+	raw, err := os.ReadFile(absFile)
+	if err != nil || len(raw) == 0 {
+		return nil
+	}
+	lines := strings.Split(string(raw), "\n")
+	var out map[int][]string
+
+	addCodes := func(line1Based int, codes []string) {
+		if len(codes) == 0 || line1Based < 1 {
+			return
+		}
+		if out == nil {
+			out = make(map[int][]string)
+		}
+		out[line1Based] = append(out[line1Based], codes...)
+	}
+
+	for idx, line := range lines {
+		commentOff := findLineCommentOffset(line)
+		if commentOff < 0 {
+			continue
+		}
+		codes := extractGXIgnoreCodes(line[commentOff+2:])
+		if len(codes) == 0 {
+			continue
+		}
+		if strings.TrimSpace(line[:commentOff]) != "" {
+			// Inline trailing comment: `victim.Set(1) //gx:ignore GX1002`
+			addCodes(idx+1, codes)
+			continue
+		}
+		// Standalone preceding comment line: attaches to the next non-comment line.
+		target := idx + 1
+		for target < len(lines) {
+			trimmed := strings.TrimSpace(lines[target])
+			if strings.HasPrefix(trimmed, "//") {
+				target++
+				continue
+			}
+			break
+		}
+		if target < len(lines) {
+			addCodes(target+1, codes)
+		}
+	}
+	return out
+}
+
+func findLineCommentOffset(line string) int {
+	inDouble := false
+	inBacktick := false
+	for i := 0; i < len(line); i++ {
+		ch := line[i]
+		if inDouble {
+			if ch == '\\' {
+				i++
+				continue
+			}
+			if ch == '"' {
+				inDouble = false
+			}
+			continue
+		}
+		if inBacktick {
+			if ch == '`' {
+				inBacktick = false
+			}
+			continue
+		}
+		switch ch {
+		case '"':
+			inDouble = true
+		case '`':
+			inBacktick = true
+		case '/':
+			if i+1 < len(line) && line[i+1] == '/' {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func extractGXIgnoreCodes(commentBody string) []string {
+	trimmed := strings.TrimSpace(commentBody)
+	if !strings.HasPrefix(trimmed, "gx:ignore") {
+		return nil
+	}
+	rest := trimmed[len("gx:ignore"):]
+	if len(rest) == 0 || (rest[0] != ' ' && rest[0] != '\t') {
+		return nil
+	}
+	tokens := strings.FieldsFunc(strings.TrimSpace(rest), func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\t' || r == '\r'
+	})
+	var codes []string
+	for _, tok := range tokens {
+		if !isGXRuleCode(tok) {
+			break
+		}
+		codes = append(codes, tok)
+	}
+	return codes
+}
+
+func isGXRuleCode(tok string) bool {
+	if len(tok) != 6 || !strings.HasPrefix(tok, "GX100") {
+		return false
+	}
+	d := tok[5]
+	return d >= '1' && d <= '9'
+}
+
+func (m *posMapper) resolve(pos token.Pos) (absFile, displayFile string, line, col int) {
+	raw := m.fset.PositionFor(pos, false)
+	if ov, ok := m.overlays[raw.Filename]; ok {
+		if gxPos, ok := ov.sourceMap.MapGoPosToGX(raw.Line, raw.Column); ok {
+			return ov.absGXPath, ov.displayGXPath, gxPos.Line, gxPos.Col
+		}
+		bestLine, bestCol := 0, 1
+		bestGoLine := -1
+		for _, sp := range ov.sourceMap.Mappings {
+			if sp.GoStart.Line <= raw.Line && sp.GoStart.Line > bestGoLine {
+				bestGoLine = sp.GoStart.Line
+				bestLine = sp.GXStart.Line
+				bestCol = sp.GXStart.Col
+			}
+		}
+		if bestLine > 0 {
+			return ov.absGXPath, ov.displayGXPath, bestLine, bestCol
+		}
+		adj := m.fset.PositionFor(pos, true)
+		if adj.Line > 0 {
+			c := adj.Column
+			if c < 1 {
+				c = 1
+			}
+			return ov.absGXPath, ov.displayGXPath, adj.Line, c
+		}
+		return ov.absGXPath, ov.displayGXPath, 1, 1
+	}
+
+	disp := raw.Filename
+	if d, ok := m.displayPath[raw.Filename]; ok {
+		disp = d
+	}
+	ln := raw.Line
+	if ln < 1 {
+		ln = 1
+	}
+	cl := raw.Column
+	if cl < 1 {
+		cl = 1
+	}
+	return raw.Filename, disp, ln, cl
+}

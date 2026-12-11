@@ -40,7 +40,7 @@ func TestNG0600TemplateAndStructuralDirectivesForbidSignalWrites(t *testing.T) {
 		return runtime.ViewFunc(func(m *runtime.Assembler) {
 			m.MountConditional([]runtime.CondClause{{
 				Cond: runtime.Fn(func() bool {
-					victim.Set(1)
+					victim.Set(1) //gx:ignore GX1002 -- intentional NG0600 panic test
 					return true
 				}),
 				Render: runtime.ViewFunc(func(m *runtime.Assembler) {
@@ -54,7 +54,7 @@ func TestNG0600TemplateAndStructuralDirectivesForbidSignalWrites(t *testing.T) {
 	expectWritePanic(t, "SwitchKey", func(_ *signals.Runtime, victim *signals.Signal[int]) runtime.View {
 		return runtime.ViewFunc(func(m *runtime.Assembler) {
 			runtime.MountSwitch(m, runtime.Fn(func() int {
-				victim.Set(2)
+				victim.Set(2) //gx:ignore GX1002 -- intentional NG0600 panic test
 				return 1
 			}), nil, nil, anim.Transition{})
 		})
@@ -64,7 +64,7 @@ func TestNG0600TemplateAndStructuralDirectivesForbidSignalWrites(t *testing.T) {
 		return runtime.ViewFunc(func(m *runtime.Assembler) {
 			runtime.MountRepeater(m, runtime.RepeaterConfig[int, int]{
 				Items: runtime.Fn(func() []int {
-					victim.Set(3)
+					victim.Set(3) //gx:ignore GX1002 -- intentional NG0600 panic test
 					return []int{1}
 				}),
 				KeyFn: func(v int) int { return v },
@@ -80,7 +80,7 @@ func TestNG0600TemplateAndStructuralDirectivesForbidSignalWrites(t *testing.T) {
 			runtime.MountRepeater(m, runtime.RepeaterConfig[int, int]{
 				Items: runtime.V([]int{1}),
 				KeyFn: func(v int) int {
-					victim.Set(33)
+					victim.Set(33) //gx:ignore GX1002 -- intentional NG0600 panic test
 					return v
 				},
 				Row: func(_ *runtime.RowCtx[int, int]) runtime.View {
@@ -93,7 +93,7 @@ func TestNG0600TemplateAndStructuralDirectivesForbidSignalWrites(t *testing.T) {
 	expectWritePanic(t, "KeyedExpr", func(_ *signals.Runtime, victim *signals.Signal[int]) runtime.View {
 		return runtime.ViewFunc(func(m *runtime.Assembler) {
 			runtime.MountKeyed(m, runtime.Fn(func() int {
-				victim.Set(4)
+				victim.Set(4) //gx:ignore GX1002 -- intentional NG0600 panic test
 				return 1
 			}), nil, anim.Transition{})
 		})
@@ -104,7 +104,7 @@ func TestNG0600TemplateAndStructuralDirectivesForbidSignalWrites(t *testing.T) {
 			m.MountDynamic(
 				&runtime.TView{Kind: "Comp", Name: "BadHidden"},
 				runtime.Mods{Hidden: runtime.Fn(func() bool {
-					victim.Set(5)
+					victim.Set(5) //gx:ignore GX1002 -- intentional NG0600 panic test
 					return false
 				})},
 				nil,
@@ -127,7 +127,7 @@ func TestNG0600TemplateAndStructuralDirectivesForbidSignalWrites(t *testing.T) {
 			runtime.BindProp(m, lbl, schema.PropText, runtime.S(childProp))
 			m.ElemEnd()
 			m.WatchBlock(&head, false, func() {
-				victim.Set(6) // Illegal user write inside parent template expression!
+				victim.Set(6) //gx:ignore GX1002 -- intentional NG0600 panic test
 				m.Runtime().UntrackDo(func() {
 					childProp.Set("updated")
 				})

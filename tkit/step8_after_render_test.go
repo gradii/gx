@@ -173,11 +173,11 @@ func TestStep8AfterRenderEffectSignalTrackingCascadeCutoffAndNG0600(t *testing.T
 				a2 := gxtest.MountWithRuntime(rt2, ui.Comp("BadPhase", func(c *runtime.Ctx) runtime.View {
 					if badPhase == "EarlyRead" {
 						c.AfterRenderEffect(runtime.AfterRenderSpec{
-							EarlyRead: func() { illegal.Set(1) },
+							EarlyRead: func() { illegal.Set(1) }, //gx:ignore GX1002 -- intentional NG0600 panic test
 						})
 					} else {
 						c.AfterRenderEffect(runtime.AfterRenderSpec{
-							Read: func() { illegal.Set(1) },
+							Read: func() { illegal.Set(1) }, //gx:ignore GX1002 -- intentional NG0600 panic test
 						})
 					}
 					return ui.Label().Text("x")

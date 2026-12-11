@@ -51,7 +51,7 @@ func (u *TSelect) anchorTrigger() *runtime.Ref[runtime.ControlHandle] {
 }
 
 func (u *TSelect) anchorCfg() headless.AnchorConfig {
-	return resolveAnchorConfig(u.baseAnchor, u.Placement, u.Gap)
+	return resolveAnchorConfig(u.srt, u.baseAnchor, u.Placement, u.Gap)
 }
 
 func (u *TSelect) onPopupMount() {

@@ -446,7 +446,10 @@ func TestPhase3AngularCDKMultiOverlayPopoverSelectMenuInDialogAndDynamicTabsOrde
 
 	// 5. Dynamic @for <TTab> prepended at index 0 in visual order:
 	type tabSpec struct{ id, label string }
-	tabsSig := srt.NewSignal([]tabSpec{{id: "b", label: "B"}, {id: "c", label: "C"}})
+	tabsSig := srt.NewSignal(
+		[]tabSpec{{id: "b", label: "B"}, {id: "c", label: "C"}},
+		signals.SignalOptions[[]tabSpec]{Equal: runtime.AlwaysUpdate[[]tabSpec]},
+	)
 	activeTab := srt.NewSignal("")
 	tabsApp := gxtest.MountWithRuntime(srt, tkit.TTabs{}.
 		WithActive(activeTab).
