@@ -18,6 +18,7 @@ import (
 	_ "graphics.gd/startup"
 	"graphics.gd/variant/Callable"
 	"graphics.gd/variant/Object"
+	"graphics.gd/variant/Vector2"
 )
 
 type galleryFatalSentinel struct{}
@@ -66,6 +67,7 @@ func TestGalleryFullMountThemeSwitchTabsPortalVisibilityCrashRecoveryAndCleanTea
 		stage := Control.New()
 		stage.SetAnchorsAndOffsetsPreset(Control.PresetFullRect)
 		tree.Root().AsNode().AddChild(stage.AsNode())
+		stage.SetSize(Vector2.XY{X: 1440, Y: 860})
 		defer func() {
 			tree.Root().AsNode().RemoveChild(stage.AsNode())
 			stage.AsNode().QueueFree()
@@ -89,6 +91,58 @@ func TestGalleryFullMountThemeSwitchTabsPortalVisibilityCrashRecoveryAndCleanTea
 		if live := gxApp.Host().LiveNodes(); live == 0 || live > 250 {
 			t.Fatalf("unexpected live Godot node count for 100k-row Gallery: got %d (want 1..250)", live)
 		}
+
+		// Gallery root shell (<Panel expand="both"> inside non-Container GXContent) MUST stretch
+		// to the full 1440x860 viewport rather than shrinking to minimum size at (0, 0).
+		shellID, ok := gxApp.Host().FindByTestID("gallery-root")
+		if !ok {
+			t.Fatal("missing gallery-root")
+		}
+		shellRect := gxApp.Host().GlobalRect(shellID)
+		if shellRect.Size.X < 1400 || shellRect.Size.Y < 800 {
+			t.Fatalf("expected gallery-root to fill 1440x860 viewport, got rect=%+v", shellRect)
+		}
+
+		// Open Settings Modal (TDialog) and verify tdialog-backdrop fills the viewport.
+		openModalBtnID, ok := gxApp.Host().FindByTestID("btn-open-modal")
+		if !ok {
+			t.Fatal("missing btn-open-modal")
+		}
+		openModalBtnNode, _ := gxApp.Host().NodeOf(openModalBtnID)
+		Object.Call(openModalBtnNode, "emit_signal", "pressed")
+		gxApp.Flush()
+
+		backdropID, ok := gxApp.Host().FindByTestID("tdialog-backdrop")
+		if !ok {
+			t.Fatal("missing tdialog-backdrop")
+		}
+		backdropRect := gxApp.Host().GlobalRect(backdropID)
+		if backdropRect.Size.X < 1400 || backdropRect.Size.Y < 800 {
+			t.Fatalf("expected tdialog-backdrop to fill 1440x860 viewport, got rect=%+v", backdropRect)
+		}
+		// Force synchronous C++ Container child sorting on backdrop -> CenterContainer so we can
+		// verify tdialog-card is centered in the viewport rather than stuck at (0, 0) top-left.
+		if backdropNode, ok := gxApp.Host().NodeOf(backdropID); ok {
+			Object.Call(backdropNode, "notification", 51) // Container.NOTIFICATION_SORT_CHILDREN
+			if backdropNode.GetChildCount() > 0 {
+				Object.Call(backdropNode.GetChild(0), "notification", 51)
+			}
+		}
+		dlgCardID, ok := gxApp.Host().FindByTestID("tdialog-card")
+		if !ok {
+			t.Fatal("missing tdialog-card")
+		}
+		dlgRect := gxApp.Host().GlobalRect(dlgCardID)
+		if dlgRect.Pos.X < 200 || dlgRect.Pos.Y < 150 {
+			t.Fatalf("expected centered tdialog-card inside 1440x860 viewport, got top-left pos=%+v (rect=%+v)", dlgRect.Pos, dlgRect)
+		}
+		closeModalBtnID, ok := gxApp.Host().FindByTestID("tdialog-close")
+		if !ok {
+			t.Fatal("missing tdialog-close")
+		}
+		closeModalBtnNode, _ := gxApp.Host().NodeOf(closeModalBtnID)
+		Object.Call(closeModalBtnNode, "emit_signal", "pressed")
+		gxApp.Flush()
 
 		// Open the TSelect <Portal> dropdown inside the "controls" tab, then switch tabs to verify
 		// Gap A: hiding the owning tab panel immediately marks the physical portal node in OverlayRoot invisible!

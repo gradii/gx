@@ -22,6 +22,10 @@ import (
 // ThemeControllerToken exposes the writable root Theme signal to gallery controls via DI.
 var ThemeControllerToken = runtime.NewToken[*signals.Signal[style.Tokens]]("gallery.ThemeController")
 
+var confirmBackdropClass = style.NewClass("gallery.confirmBackdrop",
+	style.Bg(style.HexA(0x00000099)),
+)
+
 type VirtualLogRow struct {
 	Index     int
 	Subsystem string
@@ -195,30 +199,37 @@ func (g *GalleryView) overlayResultText() string {
 func (g *GalleryView) openConfirmOverlay() {
 	content := portal.NewComponentPortal(ui.Comp("ConfirmDeployModal", func(c *runtime.Ctx) runtime.View {
 		inj := c.Injector()
+		ovRef := headless.OverlayRefToken.Inject(c)
+		var cardRef runtime.Ref[runtime.ControlHandle]
+		ovRef.SetPanelRef(&cardRef)
 		proj := ""
 		c.Runtime().UntrackDo(func() {
 			proj = g.projectName.Get()
 		})
-		return ui.Center(
-			tkit.TCard{}.
-				WithTitle("Confirm Colony Deployment").
-				WithTestID("confirm-overlay-card").
-				WithChildren(
-					ui.Label(fmt.Sprintf("Deploy configuration for %q with Godot 4.8 FocusTrap?", proj)),
-					ui.HBox(
-						tkit.TButton{}.
-							WithLabel("Cancel").
-							WithClick(func() { headless.CloseOverlay(inj) }).
-							WithTestID("confirm-overlay-cancel"),
-						tkit.TButton{}.
-							WithLabel("Deploy").
-							WithVariant(tkit.VariantPrimary).
-							WithClick(func() { headless.CloseOverlayWith(inj, "deployed:"+proj) }).
-							WithTestID("confirm-overlay-accept"),
-					).Gap(8),
-				),
-		).ExpandBoth()
-	}), portal.WithTransition(anim.Scale(140*time.Millisecond, 0.95)))
+		return ui.Panel(
+			ui.Center(
+				ui.VBox(
+					tkit.TCard{}.
+						WithTitle("Confirm Colony Deployment").
+						WithTestID("confirm-overlay-card").
+						WithChildren(
+							ui.Label(fmt.Sprintf("Deploy configuration for %q with Godot 4.8 FocusTrap?", proj)),
+							ui.HBox(
+								tkit.TButton{}.
+									WithLabel("Cancel").
+									WithClick(func() { headless.CloseOverlay(inj) }).
+									WithTestID("confirm-overlay-cancel"),
+								tkit.TButton{}.
+									WithLabel("Deploy").
+									WithVariant(tkit.VariantPrimary).
+									WithClick(func() { headless.CloseOverlayWith(inj, "deployed:"+proj) }).
+									WithTestID("confirm-overlay-accept"),
+							).Gap(8),
+						),
+				).Ref(&cardRef).Transition(anim.Scale(140*time.Millisecond, 0.95)),
+			).ExpandBoth(),
+		).Class(confirmBackdropClass).ExpandBoth()
+	}), portal.WithTransition(anim.Fade(140*time.Millisecond)))
 
 	ref := headless.OpenOverlay[string](g.origin, content, headless.ModalOverlayConfig())
 	ref.OnClosed(func(res string, ok bool) {

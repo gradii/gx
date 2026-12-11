@@ -29,17 +29,21 @@ fi
 GOARCH=$(go env GOARCH)
 OS_NAME=$(uname -s)
 UNIVERSAL_LIB=""
+EDITOR_LIB=""
 
 case "$OS_NAME" in
     Darwin)
         ARCH_LIB="$gallery_dir/graphics/darwin_${GOARCH}.dylib"
         UNIVERSAL_LIB="$gallery_dir/graphics/darwin_universal.dylib"
+        EDITOR_LIB="$gallery_dir/graphics/darwin_universal.editor.dylib"
         ;;
     Linux)
         ARCH_LIB="$gallery_dir/graphics/linux_${GOARCH}.so"
+        EDITOR_LIB="$gallery_dir/graphics/linux_${GOARCH}.editor.so"
         ;;
     MINGW*|MSYS*|CYGWIN*)
         ARCH_LIB="$gallery_dir/graphics/windows_${GOARCH}.dll"
+        EDITOR_LIB="$gallery_dir/graphics/windows_${GOARCH}.editor.dll"
         ;;
     *)
         printf 'error: unsupported host OS %s\n' "$OS_NAME" >&2
@@ -47,10 +51,14 @@ case "$OS_NAME" in
         ;;
 esac
 
-sync_universal() {
+sync_targets() {
     if [ -n "$UNIVERSAL_LIB" ]; then
         rm -f "$UNIVERSAL_LIB"
         cp "$ARCH_LIB" "$UNIVERSAL_LIB"
+    fi
+    if [ -n "$EDITOR_LIB" ]; then
+        rm -f "$EDITOR_LIB"
+        cp "$ARCH_LIB" "$EDITOR_LIB"
     fi
 }
 
@@ -59,7 +67,7 @@ restore_gallery() {
     trap - EXIT HUP INT TERM
     rm -f "$ARCH_LIB"
     CGO_ENABLED=1 go build -buildmode=c-shared -o "$ARCH_LIB" .
-    sync_universal
+    sync_targets
     exit "$test_status"
 }
 trap restore_gallery EXIT
@@ -72,7 +80,7 @@ run_pkg_headless() {
     printf '=== gd-headless-test: %s ===\n' "$pkg"
     rm -f "$ARCH_LIB"
     CGO_ENABLED=1 go test -c -buildmode=c-shared -o "$ARCH_LIB" "$pkg"
-    sync_universal
+    sync_targets
     (cd "$gallery_dir/graphics" && "$GODOT_BIN" --headless -test.v)
 }
 

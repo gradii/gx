@@ -16,6 +16,7 @@ import (
 	"graphics.gd/classdb/BoxContainer"
 	"graphics.gd/classdb/Button"
 	"graphics.gd/classdb/ColorRect"
+	"graphics.gd/classdb/Container"
 	"graphics.gd/classdb/Control"
 	"graphics.gd/classdb/FoldableContainer"
 	"graphics.gd/classdb/GridContainer"
@@ -184,24 +185,37 @@ func (h *Host) SetLayout(id runtime.NodeID, spec style.LayoutSpec) {
 		c.SetCustomMinimumSize(cur)
 	}
 	if (m & style.LayoutHasSizeFlagsH) != 0 {
+		if (spec.SizeFlagsH & style.SizeExpand) != 0 {
+			s.expandAxes |= slotExpandH
+		} else {
+			s.expandAxes &^= slotExpandH
+		}
 		c.SetSizeFlagsHorizontal(Control.SizeFlags(spec.SizeFlagsH))
 	}
 	if (m & style.LayoutHasSizeFlagsV) != 0 {
+		if (spec.SizeFlagsV & style.SizeExpand) != 0 {
+			s.expandAxes |= slotExpandV
+		} else {
+			s.expandAxes &^= slotExpandV
+		}
 		c.SetSizeFlagsVertical(Control.SizeFlags(spec.SizeFlagsV))
 	}
 	if (m & style.LayoutHasStretchRatio) != 0 {
 		c.SetSizeFlagsStretchRatio(Float.X(spec.StretchRatio))
 	}
 	if (m&style.LayoutHasPreset) != 0 && spec.Preset != style.PresetNone {
-		c.SetAnchorsAndOffsetsPreset(toGDPreset(spec.Preset))
+		s.hasExplicitAnchors = true
+		applyGDPreset(c, spec.Preset)
 	}
 	if (m & style.LayoutHasAnchors) != 0 {
+		s.hasExplicitAnchors = true
 		c.SetAnchor(Rect2.SideLeft, Float.X(spec.Anchors.Left))
 		c.SetAnchor(Rect2.SideTop, Float.X(spec.Anchors.Top))
 		c.SetAnchor(Rect2.SideRight, Float.X(spec.Anchors.Right))
 		c.SetAnchor(Rect2.SideBottom, Float.X(spec.Anchors.Bottom))
 	}
 	if (m & style.LayoutHasOffsets) != 0 {
+		s.hasExplicitAnchors = true
 		c.SetOffsetLeft(Float.X(spec.Offsets.Left))
 		c.SetOffsetTop(Float.X(spec.Offsets.Top))
 		c.SetOffsetRight(Float.X(spec.Offsets.Right))
@@ -237,6 +251,79 @@ func (h *Host) SetLayout(id runtime.NodeID, spec style.LayoutSpec) {
 		s.hasExplicitFocusMode = true
 		s.explicitFocusMode = spec.FocusMode
 		c.SetFocusMode(Control.FocusMode(spec.FocusMode))
+	}
+	h.syncNonContainerExpand(s)
+}
+
+// syncNonContainerExpand translates SizeExpand flags on direct children of plain
+// non-Container Controls (such as GXContent, GXModals, GXToasts, or artist root stages)
+// into matching 0..1 anchors with zeroed offsets so `expand="both"` / `.ExpandBoth()`
+// fills its parent Control identically whether mounted inside a Container or at a layer root,
+// without corrupting offsets when mounted detached prior to SceneTree attachment.
+func (h *Host) syncNonContainerExpand(s *nodeSlot) {
+	if s == nil || s.ctrl == Control.Nil || s.titleBar || s.hasExplicitAnchors || s.expandAxes == 0 {
+		return
+	}
+	parent := s.ctrl.AsNode().GetParent()
+	if parent == Node.Nil {
+		return
+	}
+	if _, isContainer := Object.As[Container.Instance](parent); isContainer {
+		return
+	}
+	c := s.ctrl
+	expH := (s.expandAxes & slotExpandH) != 0
+	expV := (s.expandAxes & slotExpandV) != 0
+	c.SetAnchor(Rect2.SideLeft, 0)
+	c.SetAnchor(Rect2.SideTop, 0)
+	if expH {
+		c.SetAnchor(Rect2.SideRight, 1)
+		c.SetOffsetLeft(0)
+		c.SetOffsetRight(0)
+		c.SetGrowHorizontal(Control.GrowDirectionBoth)
+	} else {
+		c.SetAnchor(Rect2.SideRight, 0)
+	}
+	if expV {
+		c.SetAnchor(Rect2.SideBottom, 1)
+		c.SetOffsetTop(0)
+		c.SetOffsetBottom(0)
+		c.SetGrowVertical(Control.GrowDirectionBoth)
+	} else {
+		c.SetAnchor(Rect2.SideBottom, 0)
+	}
+}
+
+func applyGDPreset(c Control.Instance, p style.AnchorPreset) {
+	if p == style.PresetFullRect {
+		c.SetAnchor(Rect2.SideLeft, 0)
+		c.SetAnchor(Rect2.SideTop, 0)
+		c.SetAnchor(Rect2.SideRight, 1)
+		c.SetAnchor(Rect2.SideBottom, 1)
+		c.SetOffsetLeft(0)
+		c.SetOffsetTop(0)
+		c.SetOffsetRight(0)
+		c.SetOffsetBottom(0)
+		c.SetGrowHorizontal(Control.GrowDirectionBoth)
+		c.SetGrowVertical(Control.GrowDirectionBoth)
+		return
+	}
+	c.SetAnchorsAndOffsetsPreset(toGDPreset(p))
+	switch p {
+	case style.PresetTopRight, style.PresetCenterRight, style.PresetBottomRight, style.PresetRightWide:
+		c.SetGrowHorizontal(Control.GrowDirectionBegin)
+	case style.PresetCenter, style.PresetCenterTop, style.PresetCenterBottom, style.PresetTopWide, style.PresetBottomWide, style.PresetHCenterWide:
+		c.SetGrowHorizontal(Control.GrowDirectionBoth)
+	default:
+		c.SetGrowHorizontal(Control.GrowDirectionEnd)
+	}
+	switch p {
+	case style.PresetBottomLeft, style.PresetCenterBottom, style.PresetBottomRight, style.PresetBottomWide:
+		c.SetGrowVertical(Control.GrowDirectionBegin)
+	case style.PresetCenter, style.PresetCenterLeft, style.PresetCenterRight, style.PresetLeftWide, style.PresetRightWide, style.PresetVCenterWide:
+		c.SetGrowVertical(Control.GrowDirectionBoth)
+	default:
+		c.SetGrowVertical(Control.GrowDirectionEnd)
 	}
 }
 

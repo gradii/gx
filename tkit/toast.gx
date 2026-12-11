@@ -14,7 +14,7 @@ component (u *TToastViewport) TToastViewport() state {
 	</style>
 
 	<Portal layer="toast">
-		<VBox gap=8 testID="ttoast-viewport">
+		<VBox gap=8 preset="bottom-right" mouseFilter="ignore" testID="ttoast-viewport">
 			@for (item of u.svc.Items.Get(); track item.ID) {
 				<Panel
 					class="toast"

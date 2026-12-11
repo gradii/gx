@@ -34,11 +34,13 @@ var _gxStyle_TDialog_closeBtn = style.NewClass("TDialog.closeBtn",
 var _gxTView_TDialog = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TDialog", File: "dialog.gx", Line: 3}
 
 var (
-	_gxLayout_TDialog_0  = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}
-	_gxClasses_TDialog_0 = []*style.Class{_gxStyle_TDialog_dialog}
-	_gxLayout_TDialog_1  = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}
-	_gxClasses_TDialog_1 = []*style.Class{_gxStyle_TDialog_title}
-	_gxClasses_TDialog_2 = []*style.Class{_gxStyle_TDialog_closeBtn}
+	_gxClasses_TDialog_0 = []*style.Class{_gxStyle_TDialog_backdrop}
+	_gxLayout_TDialog_0  = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV | style.LayoutHasPreset, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill, Preset: style.PresetFullRect}
+	_gxLayout_TDialog_1  = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}
+	_gxClasses_TDialog_1 = []*style.Class{_gxStyle_TDialog_dialog}
+	_gxLayout_TDialog_2  = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}
+	_gxClasses_TDialog_2 = []*style.Class{_gxStyle_TDialog_title}
+	_gxClasses_TDialog_3 = []*style.Class{_gxStyle_TDialog_closeBtn}
 )
 
 type _tDialogSubBlock1 struct {
@@ -152,38 +154,40 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			m.MountPortal("modal", runtime.ViewFunc(func(m *runtime.Assembler) {
 				_sb := &_tDialogSubBlock2{}
-				_n0 := m.ElemBeginStyled(schema.Center, nil, _gxLayout_TDialog_0)
+				_n0 := m.ElemBeginStyled(schema.Panel, _gxClasses_TDialog_0, _gxLayout_TDialog_0)
 				m.Host().SetTestID(_n0, "tdialog-backdrop")
-				_sb.n0 = m.ElemBeginStyled(schema.Panel, _gxClasses_TDialog_0, style.LayoutSpec{})
+				m.ElemBeginStyled(schema.Center, nil, _gxLayout_TDialog_1)
+				_sb.n0 = m.ElemBeginStyled(schema.Panel, _gxClasses_TDialog_1, style.LayoutSpec{})
 				m.Host().SetTestID(_sb.n0, "tdialog-card")
-//line dialog.gx:37
+				m.BindTransition(_sb.n0, anim.Scale(150*1_000_000, 0.95))
+//line dialog.gx:38
 				m.BindControlRef(&u.dialogRef, _sb.n0)
 				runtime.On(m, _sb.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 					_ = _ev
-//line dialog.gx:42
+//line dialog.gx:44
 					u.onKeyDown(_ev)
 				})
-				_n1 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TDialog_0)
+				_n1 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TDialog_1)
 				runtime.SetStatic(m, _n1, schema.PropGap, 12)
-				_n2 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TDialog_1)
+				_n2 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TDialog_2)
 				runtime.SetStatic(m, _n2, schema.PropGap, 8)
 				m.MountConditional([]runtime.CondClause{{
 					Cond: runtime.Fn(func() bool {
-//line dialog.gx:46
+//line dialog.gx:48
 						return u.Header != nil
 					}),
 					Render: runtime.ViewFunc(func(m *runtime.Assembler) {
-						_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TDialog_1)
+						_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TDialog_2)
 						runtime.SetStatic(m, _n0, schema.PropGap, 6)
 						m.Project(u.Header)
 						m.ElemEnd()
 					}),
 				}}, runtime.ViewFunc(func(m *runtime.Assembler) {
 					_sb := &_tDialogSubBlock1{}
-					_sb.n0 = m.ElemLeaf(schema.Label, _gxClasses_TDialog_1, _gxLayout_TDialog_1)
+					_sb.n0 = m.ElemLeaf(schema.Label, _gxClasses_TDialog_2, _gxLayout_TDialog_2)
 					_host := m.Host()
 					m.WatchBlock(m.CurrentBlock(), false, func() {
-//line dialog.gx:51
+//line dialog.gx:53
 						_v0 := u.Title.Get()
 						if !_sb.init || _v0 != _sb.prev0 {
 							_sb.prev0 = _v0
@@ -192,46 +196,47 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 						_sb.init = true
 					})
 				}), anim.Transition{})
-				_n3 := m.ElemLeaf(schema.Button, _gxClasses_TDialog_2, style.LayoutSpec{})
+				_n3 := m.ElemLeaf(schema.Button, _gxClasses_TDialog_3, style.LayoutSpec{})
 				m.Host().SetTestID(_n3, "tdialog-close")
-//line dialog.gx:54
+//line dialog.gx:56
 				m.BindControlRef(&u.closeBtnRef, _n3)
 				runtime.SetStatic(m, _n3, schema.PropText, "×")
 				runtime.SetStatic(m, _n3, schema.PropAriaLabel, "Close dialog")
 				runtime.OnAction(m, _n3, schema.EvClick, func() {
-//line dialog.gx:59
+//line dialog.gx:61
 					u.dismiss()
 				})
 				m.ElemEnd()
-				_n4 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TDialog_0)
+				_n4 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TDialog_1)
 				runtime.SetStatic(m, _n4, schema.PropGap, 8)
 				m.Project(u.Children)
 				m.ElemEnd()
 				m.MountConditional([]runtime.CondClause{{
 					Cond: runtime.Fn(func() bool {
-//line dialog.gx:65
+//line dialog.gx:67
 						return u.Footer != nil
 					}),
 					Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 						m.ElemLeaf(schema.HSeparator, nil, style.LayoutSpec{})
-						_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TDialog_1)
+						_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TDialog_2)
 						runtime.SetStatic(m, _n0, schema.PropGap, 8)
 						m.Project(u.Footer)
 						m.ElemEnd()
 					}),
 				}}, nil, anim.Transition{})
 				m.ElemEnd()
-//line dialog.gx:72
+//line dialog.gx:74
 				(dialogMountSync{
-//line dialog.gx:72
+//line dialog.gx:74
 					Dialog: &u}).Mount(m)
+				m.ElemEnd()
 				m.ElemEnd()
 				m.ElemEnd()
 				_host := m.Host()
 				m.WatchBlock(m.CurrentBlock(), false, func() {
-//line dialog.gx:40
+//line dialog.gx:42
 					_v0 := u.Title.Get()
-//line dialog.gx:41
+//line dialog.gx:43
 					_v1 := u.AriaLive.Get()
 					if !_sb.init || _v0 != _sb.prev0 {
 						_sb.prev0 = _v0
@@ -243,7 +248,7 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 					}
 					_sb.init = true
 				})
-			}), anim.Scale(150*1_000_000, 0.95))
+			}), anim.Fade(150*1_000_000))
 		}),
 	}}, nil, anim.Transition{})
 	m.LeaveAOT()

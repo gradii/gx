@@ -14,6 +14,11 @@ const (
 	slotGenMask   = (1 << (32 - slotIndexBits)) - 1
 )
 
+const (
+	slotExpandH uint8 = 1 << iota
+	slotExpandV
+)
+
 func packNodeID(idx uint32, gen uint16) runtime.NodeID {
 	return runtime.NodeID((uint32(gen)&slotGenMask)<<slotIndexBits | (idx & slotIndexMask))
 }
@@ -41,6 +46,8 @@ type nodeSlot struct {
 	autoFocus            bool
 	leaving              bool
 	hasExplicitFocusMode bool
+	hasExplicitAnchors   bool
+	expandAxes           uint8
 	explicitFocusMode    style.FocusMode
 	widget               runtime.WidgetDesc
 	node                 Node.Instance

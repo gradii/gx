@@ -25,8 +25,9 @@ var _gxStyle_TToastViewport_success = style.NewClass("TToastViewport.success",
 var _gxTView_TToastViewport = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TToastViewport", File: "toast.gx", Line: 3}
 
 var (
+	_gxLayout_TToastViewport_0      = style.LayoutSpec{Mask: style.LayoutHasPreset | style.LayoutHasMouseFilter, Preset: style.PresetBottomRight, MouseFilter: style.MouseIgnore}
 	_gxClassCombos_TToastViewport_0 = [4][]*style.Class{{_gxStyle_TToastViewport_toast}, {_gxStyle_TToastViewport_toast, _gxStyle_TToastViewport_danger}, {_gxStyle_TToastViewport_toast, _gxStyle_TToastViewport_success}, {_gxStyle_TToastViewport_toast, _gxStyle_TToastViewport_danger, _gxStyle_TToastViewport_success}}
-	_gxLayout_TToastViewport_0      = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}
+	_gxLayout_TToastViewport_1      = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH, SizeFlagsH: style.SizeExpandFill}
 )
 
 type _tToastViewportSubBlock1 struct {
@@ -62,7 +63,7 @@ func (u TToastViewport) Mount(m *runtime.Assembler) {
 		u.Init(_ctx)
 	})
 	m.MountPortal("toast", runtime.ViewFunc(func(m *runtime.Assembler) {
-		_n0 := m.ElemBegin(schema.VBox)
+		_n0 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TToastViewport_0)
 		m.Host().SetTestID(_n0, "ttoast-viewport")
 		runtime.SetStatic(m, _n0, schema.PropGap, 8)
 		{
@@ -94,7 +95,7 @@ func (u TToastViewport) Mount(m *runtime.Assembler) {
 					runtime.SetStatic(m, _sb.n0, schema.PropAriaLive, "polite")
 					_n0 := m.ElemBegin(schema.HBox)
 					runtime.SetStatic(m, _n0, schema.PropGap, 8)
-					_sb.n1 = m.ElemLeaf(schema.Label, nil, _gxLayout_TToastViewport_0)
+					_sb.n1 = m.ElemLeaf(schema.Label, nil, _gxLayout_TToastViewport_1)
 					_n1 := m.ElemLeaf(schema.Button, nil, style.LayoutSpec{})
 					runtime.SetStatic(m, _n1, schema.PropText, "×")
 					runtime.SetStatic(m, _n1, schema.PropFlat, true)

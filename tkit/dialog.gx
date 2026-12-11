@@ -31,47 +31,50 @@ component (u *TDialog) TDialog(
 	</style>
 
 	@if u.Open.Get() {
-		<Portal layer="modal" @transition:scale=150ms>
-			<Center testID="tdialog-backdrop" expand="both">
-				<Panel
-					ref={&u.dialogRef}
-					class="dialog"
-					testID="tdialog-card"
-					ariaLabel={u.Title.Get()}
-					ariaLive={u.AriaLive.Get()}
-					@KeyDown={u.onKeyDown($event)}
-				>
-					<VBox gap=12 expand="both">
-						<HBox gap=8 expand="h">
-							@if u.Header != nil {
-								<HBox gap=6 expand="h">
-									<slot name="Header" />
-								</HBox>
-							} @else {
-								<Label class="title" text={u.Title.Get()} expand="h" />
-							}
-							<Button
-								ref={&u.closeBtnRef}
-								class="closeBtn"
-								label="×"
-								ariaLabel="Close dialog"
-								testID="tdialog-close"
-								@Click={u.dismiss()}
-							/>
-						</HBox>
-						<VBox gap=8 expand="both">
-							<slot />
-						</VBox>
-						@if u.Footer != nil {
-							<HSeparator />
+		<Portal layer="modal" @transition:fade=150ms>
+			<Panel class="backdrop" preset="full" expand="both" testID="tdialog-backdrop">
+				<Center expand="both">
+					<Panel
+						ref={&u.dialogRef}
+						class="dialog"
+						testID="tdialog-card"
+						@transition:scale=150ms
+						ariaLabel={u.Title.Get()}
+						ariaLive={u.AriaLive.Get()}
+						@KeyDown={u.onKeyDown($event)}
+					>
+						<VBox gap=12 expand="both">
 							<HBox gap=8 expand="h">
-								<slot name="Footer" />
+								@if u.Header != nil {
+									<HBox gap=6 expand="h">
+										<slot name="Header" />
+									</HBox>
+								} @else {
+									<Label class="title" text={u.Title.Get()} expand="h" />
+								}
+								<Button
+									ref={&u.closeBtnRef}
+									class="closeBtn"
+									label="×"
+									ariaLabel="Close dialog"
+									testID="tdialog-close"
+									@Click={u.dismiss()}
+								/>
 							</HBox>
-						}
-					</VBox>
-					<dialogMountSync raw:Dialog={&u} />
-				</Panel>
-			</Center>
+							<VBox gap=8 expand="both">
+								<slot />
+							</VBox>
+							@if u.Footer != nil {
+								<HSeparator />
+								<HBox gap=8 expand="h">
+									<slot name="Footer" />
+								</HBox>
+							}
+						</VBox>
+						<dialogMountSync raw:Dialog={&u} />
+					</Panel>
+				</Center>
+			</Panel>
 		</Portal>
 	}
 }
