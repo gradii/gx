@@ -74,26 +74,24 @@ func (u TTree) Mount(m *runtime.Assembler) {
 	_b := &_tTreeRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TTree, u.Mods, nil)
 	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.Tree, nil, _gxLayout_TTree_0, u.Mods, false)
-//line tree.gx:10
-	m.BindControlRef(trackFocus(m, falseIn()), _b.n0)
 	runtime.On(m, _b.n0, schema.EvTreeSelect, func(_ev string) {
 		_ = _ev
-//line tree.gx:13
+//line tree.gx:12
 		u.Select.Emit(m.Runtime(), _ev)
 	})
 	runtime.On(m, _b.n0, schema.EvTreeCollapse, func(_ev schema.TreeCollapseEvent) {
 		_ = _ev
-//line tree.gx:14
+//line tree.gx:13
 		u.Collapse.Emit(m.Runtime(), _ev)
 	})
 	runtime.On(m, _b.n0, schema.EvTreeButton, func(_ev schema.TreeButtonEvent) {
 		_ = _ev
-//line tree.gx:15
+//line tree.gx:14
 		u.ButtonClick.Emit(m.Runtime(), _ev)
 	})
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
-//line tree.gx:11
+//line tree.gx:10
 		_v0 := u.Spec.Get()
 		if !_b.init || !schema.EqualTreeSpec(_v0, _b.prev0) {
 			_b.prev0 = _v0

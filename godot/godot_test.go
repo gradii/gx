@@ -20,6 +20,7 @@ import (
 	"github.com/gradii/gx/tkit"
 	"github.com/gradii/gx/ui"
 	"github.com/gradii/signals"
+	"graphics.gd/classdb/AccessibilityServer"
 	"graphics.gd/classdb/Button"
 	"graphics.gd/classdb/CanvasLayer"
 	"graphics.gd/classdb/Control"
@@ -1935,6 +1936,236 @@ func TestGodotPhase2NativeCppTweenZeroGoFlushesPreemptionAndCreateTweenEscapeHat
 		app.Flush()
 		if rawTween.IsValid() && rawTween.IsRunning() {
 			t.Fatal("expected unmounting node to automatically Kill() escape-hatch Tween.Instance")
+		}
+	})
+}
+
+// Phase 3 Godot 4.8 C++ verification:
+//   - Portal layer order: GXContent < GXModals < GXPopovers < GXTooltips < GXToasts
+//   - AccessibilityServer properties: SetAccessibilityName / Description / Live
+//   - FocusBehaviorRecursive (SetInert & PropDisabled) + GetFocusModeWithOverride + AutoFocus + dynamic FocusablesIn
+//   - Stage-3 UIRootNode.ShortcutInput (CmdOrCtrl+K, F5, isTyping guard, modal isolation, LIFO Escape)
+func TestGodot48Phase3FocusBehaviorAccessibilityPortalZOrderAndShortcuts(t *testing.T) {
+	runOnMain(t, func(t testing.TB) {
+		tree := requireSceneTree(t)
+		stage := mountStage(t, tree)
+
+		srt := godot.NewRuntime()
+		dlgOpen := srt.NewSignal(false)
+		selOpen := srt.NewSignal(false)
+		showDyn := srt.NewSignal(false)
+		nameSig := srt.NewSignal("")
+		langSig := srt.NewSignal("go")
+		toastSvc := tkit.NewToastService(srt)
+
+		var (
+			bgHits    int
+			modalHits int
+			slashHits int
+			keyUps    int
+		)
+
+		app := godot.MountApp(stage, ui.VBox(
+			tkit.TToastViewport{},
+			ui.Shortcut("CmdOrCtrl+K", func() { bgHits++ }),
+			ui.Shortcut("/", func() { slashHits++ }),
+			ui.Button("Launch Modal").
+				TestID("p3-bg-btn").
+				AriaLabel("Launch Colony Dialog").
+				AriaDescription("Opens colony creation modal").
+				OnClick(func() { dlgOpen.Set(true) }).
+				OnKeyUp(func(ev schema.KeyEvent) {
+					if ev.Key == "F5" {
+						keyUps++
+						ev.Consume()
+					}
+				}),
+			tkit.TDialog{}.
+				WithOpen(dlgOpen).
+				WithTitle("New Colony").
+				WithAriaLive("assertive").
+				WithChildren(
+					ui.Shortcut("CmdOrCtrl+K", func() { modalHits++ }),
+					tkit.TInput{}.WithValue(nameSig).WithAutoFocus(true).WithTestID("p3-dlg-input"),
+					ui.When(showDyn,
+						tkit.TButton{}.WithLabel("Dynamic Extra").WithTestID("p3-dlg-dyn"),
+					),
+					tkit.TSelect{}.
+						WithOpen(selOpen).
+						WithValue(langSig).
+						WithOptions([]tkit.SelectOption{
+							{Value: "go", Label: "Go"},
+							{Value: "gd", Label: "GDScript"},
+						}).
+						WithTestID("p3-dlg-select"),
+				).
+				WithFooter(
+					tkit.TButton{}.WithLabel("Create").WithVariant(tkit.VariantPrimary).WithTestID("p3-dlg-create"),
+				),
+		), godot.MountOptions{
+			Runtime:  srt,
+			Bindings: []runtime.Binding{tkit.ToastToken.Bind(toastSvc)},
+		})
+		app.Shortcuts().SetOS("darwin")
+
+		// 1. Verify portal layer child order under GXUIRoot: GXContent(0) < GXModals(1) < GXPopovers(2) < GXTooltips(3) < GXToasts(4).
+		rootNode := app.Control().AsNode()
+		wantLayers := []string{"GXContent", "GXModals", "GXPopovers", "GXTooltips", "GXToasts"}
+		if got := rootNode.GetChildCount(); got != len(wantLayers) {
+			t.Fatalf("expected %d portal layers under GXUIRoot, got %d", len(wantLayers), got)
+		}
+		for i, want := range wantLayers {
+			if got := rootNode.GetChild(i).Name(); got != want {
+				t.Fatalf("portal layer[%d] = %q, want %q (GXPopovers MUST sit above GXModals)", i, got, want)
+			}
+		}
+
+		// 2. Verify Godot 4.8 native AccessibilityServer properties on Control & Toast live region:
+		bgBtnID, ok := app.Host().FindByTestID("p3-bg-btn")
+		if !ok {
+			t.Fatal("missing p3-bg-btn")
+		}
+		bgNode, _ := app.Host().NodeOf(bgBtnID)
+		bgCtrl, _ := Object.As[Control.Instance](bgNode)
+		if bgCtrl.AccessibilityName() != "Launch Colony Dialog" {
+			t.Fatalf("AccessibilityName = %q, want 'Launch Colony Dialog'", bgCtrl.AccessibilityName())
+		}
+		if bgCtrl.AccessibilityDescription() != "Opens colony creation modal" {
+			t.Fatalf("AccessibilityDescription = %q, want 'Opens colony creation modal'", bgCtrl.AccessibilityDescription())
+		}
+		toastSvc.Info("Colony ready")
+		app.Flush()
+		toastVPID, _ := app.Host().FindByTestID("ttoast-viewport")
+		toastVPNode, _ := app.Host().NodeOf(toastVPID)
+		toastCardCtrl, _ := Object.As[Control.Instance](toastVPNode.GetChild(0))
+		if toastCardCtrl.AccessibilityLive() != AccessibilityServer.LivePolite {
+			t.Fatalf("expected toast panel AccessibilityLive == LivePolite, got %v", toastCardCtrl.AccessibilityLive())
+		}
+
+		// 3. Focus bgBtn, test ShortcutInput CmdOrCtrl+K & bare '/' before modal opens:
+		app.Host().Focus(bgBtnID)
+		if !bgCtrl.HasFocus() {
+			t.Fatal("expected p3-bg-btn to grab Godot GUI focus")
+		}
+		makeKey := func(code Input.Key, unicode int, pressed, meta bool) InputEventKey.Instance {
+			ke := InputEventKey.New()
+			ke.SetKeycode(code)
+			ke.SetPhysicalKeycode(code)
+			ke.SetUnicode(unicode)
+			ke.SetPressed(pressed)
+			ke.AsInputEventWithModifiers().SetMetaPressed(meta)
+			return ke
+		}
+
+		Object.Call(bgCtrl, "emit_signal", "gui_input", makeKey(Input.KeyF5, 0, false, false))
+		if keyUps != 1 {
+			t.Fatalf("expected EvKeyUp(F5) on Godot Control gui_input release, got %d", keyUps)
+		}
+
+		app.RootNode().ShortcutInput(makeKey(Input.KeyK, 0, true, true).AsInputEvent())
+		if bgHits != 1 {
+			t.Fatalf("expected background CmdOrCtrl+K shortcut to fire once, got %d", bgHits)
+		}
+		app.RootNode().ShortcutInput(makeKey(Input.KeySlash, '/', true, false).AsInputEvent())
+		if slashHits != 1 {
+			t.Fatalf("expected '/' shortcut to fire when Button has focus, got %d", slashHits)
+		}
+
+		// 4. Open TDialog -> GXContent becomes FocusBehaviorDisabled (bgCtrl.GetFocusModeWithOverride() == FocusNone
+		// while preserving bgCtrl.FocusMode() == FocusAll!), AutoFocus lands on p3-dlg-input LineEdit!
+		dlgOpen.Set(true)
+		app.Flush()
+
+		contentCtrl, _ := Object.As[Control.Instance](rootNode.GetChild(0))
+		if contentCtrl.FocusBehaviorRecursive() != Control.FocusBehaviorDisabled {
+			t.Fatalf("expected GXContent FocusBehaviorDisabled while modal open, got %v", contentCtrl.FocusBehaviorRecursive())
+		}
+		if bgCtrl.FocusMode() != Control.FocusAll || bgCtrl.GetFocusModeWithOverride() != Control.FocusNone {
+			t.Fatalf("expected bgCtrl FocusMode=FocusAll preserved while GetFocusModeWithOverride=FocusNone, got mode=%v override=%v",
+				bgCtrl.FocusMode(), bgCtrl.GetFocusModeWithOverride())
+		}
+
+		dlgCardID, ok := app.Host().FindByTestID("tdialog-card")
+		if !ok {
+			t.Fatal("missing tdialog-card")
+		}
+		dlgCardNode, _ := app.Host().NodeOf(dlgCardID)
+		dlgCardCtrl, _ := Object.As[Control.Instance](dlgCardNode)
+		if dlgCardCtrl.AccessibilityLive() != AccessibilityServer.LiveAssertive {
+			t.Fatalf("expected alert TDialog AccessibilityLive == LiveAssertive, got %v", dlgCardCtrl.AccessibilityLive())
+		}
+
+		inpWrapID, _ := app.Host().FindByTestID("p3-dlg-input")
+		inpWrapNode, _ := app.Host().NodeOf(inpWrapID)
+		lineEditCtrl, _ := Object.As[Control.Instance](inpWrapNode.GetChild(0).GetChild(0))
+		if !lineEditCtrl.HasFocus() {
+			t.Fatal("expected AutoFocus inside TDialog to focus p3-dlg-input LineEdit")
+		}
+
+		// Bare '/' shortcut MUST be suppressed by IsTyping() while LineEdit holds focus,
+		// whereas modal's CmdOrCtrl+K fires (and isolates background bgHits)!
+		app.RootNode().ShortcutInput(makeKey(Input.KeySlash, '/', true, false).AsInputEvent())
+		if slashHits != 1 {
+			t.Fatalf("expected IsTyping() to block bare '/' while LineEdit focused, slashHits=%d", slashHits)
+		}
+		app.RootNode().ShortcutInput(makeKey(Input.KeyK, 0, true, true).AsInputEvent())
+		if modalHits != 1 || bgHits != 1 {
+			t.Fatalf("expected modal CmdOrCtrl+K to fire and isolate background: modal=%d bg=%d", modalHits, bgHits)
+		}
+
+		// 5. Dynamically mount p3-dlg-dyn button & open TSelect inside TDialog:
+		// TSelect popup mounts in GXPopovers (above GXModals) and is NOT FocusBehaviorDisabled!
+		showDyn.Set(true)
+		selOpen.Set(true)
+		app.Flush()
+
+		if ring := app.Host().FocusablesIn(dlgCardID); len(ring) != 5 {
+			t.Fatalf("expected 5 live tabbable controls in TDialog [close, input, dyn, selectTrigger, create], got %d", len(ring))
+		}
+		selPopupID, ok := app.Host().FindByTestID("tselect-popup")
+		if !ok {
+			t.Fatal("expected tselect-popup mounted inside GXPopovers")
+		}
+		selPopupNode, _ := app.Host().NodeOf(selPopupID)
+		// First option Button inside tselect-popup -> VBox -> Button(0) uses FocusClick (tabindex=-1, NOT inert FocusNone!):
+		firstOptCtrl, _ := Object.As[Control.Instance](selPopupNode.GetChild(0).GetChild(0))
+		if firstOptCtrl.GetFocusModeWithOverride() != Control.FocusClick {
+			t.Fatalf("expected TSelect option inside GXPopovers NOT inert (want FocusClick, got %v)", firstOptCtrl.GetFocusModeWithOverride())
+		}
+
+		// Pressing Tab while TSelect is open inside TDialog MUST close TSelect (CloseOnTab)
+		// and advance focus from p3-dlg-select's trigger to p3-dlg-create!
+		app.RootNode().ShortcutInput(makeKey(Input.KeyTab, 0, true, false).AsInputEvent())
+		createBtnID, _ := app.Host().FindByTestID("p3-dlg-create")
+		createBtnNode, _ := app.Host().NodeOf(createBtnID)
+		createBtnCtrl, _ := Object.As[Control.Instance](createBtnNode)
+		if selOpen.Get() || !dlgOpen.Get() || !createBtnCtrl.HasFocus() {
+			t.Fatalf("expected Tab to close TSelect and focus p3-dlg-create: selOpen=%v dlgOpen=%v createFocused=%v",
+				selOpen.Get(), dlgOpen.Get(), createBtnCtrl.HasFocus())
+		}
+
+		// 6. Re-open TSelect; LIFO Escape #1 closes TSelect; Escape #2 closes TDialog, restores GXContent FocusBehaviorInherited,
+		// and restores GUI focus to p3-bg-btn!
+		selOpen.Set(true)
+		app.Flush()
+		app.RootNode().ShortcutInput(makeKey(Input.KeyEscape, 0, true, false).AsInputEvent())
+		if selOpen.Get() || !dlgOpen.Get() {
+			t.Fatalf("expected Escape #1 to close only TSelect: selOpen=%v dlgOpen=%v", selOpen.Get(), dlgOpen.Get())
+		}
+		app.RootNode().ShortcutInput(makeKey(Input.KeyEscape, 0, true, false).AsInputEvent())
+		if dlgOpen.Get() {
+			t.Fatal("expected Escape #2 to close TDialog")
+		}
+		if contentCtrl.FocusBehaviorRecursive() != Control.FocusBehaviorInherited {
+			t.Fatalf("expected GXContent restored to FocusBehaviorInherited after modal close, got %v", contentCtrl.FocusBehaviorRecursive())
+		}
+		if !bgCtrl.HasFocus() {
+			t.Fatal("expected RestoreFocus back onto p3-bg-btn immediately upon modal close")
+		}
+
+		app.Destroy()
+		if app.Host().LiveNodes() != 0 {
+			t.Fatalf("leaked %d live host slots", app.Host().LiveNodes())
 		}
 	})
 }

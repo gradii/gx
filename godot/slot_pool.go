@@ -2,6 +2,7 @@ package godot
 
 import (
 	"github.com/gradii/gx/runtime"
+	"github.com/gradii/gx/style"
 	"graphics.gd/classdb/Control"
 	"graphics.gd/classdb/Node"
 	"graphics.gd/classdb/Tween"
@@ -31,20 +32,26 @@ type slotTweenEntry struct {
 // nodeSlot stores a live or pooled Godot scene node entry inside Host's dense
 // generational table so zero Go pointers ever cross into Godot C++ metadata.
 type nodeSlot struct {
-	gen         uint16
-	alive       bool
-	external    bool
-	titleBar    bool
-	widget      runtime.WidgetDesc
-	node        Node.Instance
-	ctrl        Control.Instance
-	box         *trampolineBox
-	tree        *treeState
-	custom      CustomWidgetInstance
-	testID      string
-	cancelTween func()
-	propTweens  []slotTweenEntry
-	extTweens   []Tween.Instance
+	gen                  uint16
+	alive                bool
+	external             bool
+	titleBar             bool
+	disabled             bool
+	inert                bool
+	autoFocus            bool
+	leaving              bool
+	hasExplicitFocusMode bool
+	explicitFocusMode    style.FocusMode
+	widget               runtime.WidgetDesc
+	node                 Node.Instance
+	ctrl                 Control.Instance
+	box                  *trampolineBox
+	tree                 *treeState
+	custom               CustomWidgetInstance
+	testID               string
+	cancelTween          func()
+	propTweens           []slotTweenEntry
+	extTweens            []Tween.Instance
 }
 
 // slotPool manages O(1) generational runtime.NodeID allocation, validation, and free-list reuse.

@@ -22,6 +22,7 @@ var (
 	EvScrollX      = runtime.RegisterEvent[int]("scroll_x_change")
 	EvScrollY      = runtime.RegisterEvent[int]("scroll_y_change")
 	EvKeyDown      = runtime.RegisterEvent[KeyEvent]("key_down")
+	EvKeyUp        = runtime.RegisterEvent[KeyEvent]("key_up")
 	EvMetaClick    = runtime.RegisterEvent[MetaLinkEvent]("meta_click")
 	EvTreeSelect   = runtime.RegisterEvent[string]("tree_select")
 	EvTreeCollapse = runtime.RegisterEvent[TreeCollapseEvent]("tree_collapse")

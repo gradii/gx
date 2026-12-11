@@ -244,10 +244,13 @@ type Host interface {
 	SetCustomProp(id NodeID, prop PropID, val any)
 	BindEvent(id NodeID, ev EventID, handler any)
 
-	// Imperative capabilities, layout measurement, IME guard & C++ Tween transitions
+	// Imperative capabilities, layout measurement, FocusTrap, IME guard & C++ Tween transitions
 	Focus(id NodeID)
 	ReleaseFocus(id NodeID)
 	HasFocus(id NodeID) bool
+	FocusablesIn(root NodeID) []Focusable
+	InitialFocusIn(root NodeID) Focusable
+	SetInert(id NodeID, inert bool)
 	ScrollTo(id NodeID, x, y int)
 	ScrollOffset(id NodeID) (x, y int)
 	GlobalRect(id NodeID) style.Rect

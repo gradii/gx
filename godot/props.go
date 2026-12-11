@@ -2,6 +2,7 @@ package godot
 
 import (
 	"math"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
+	"graphics.gd/classdb/AccessibilityServer"
 	"graphics.gd/classdb/AspectRatioContainer"
 	"graphics.gd/classdb/BaseButton"
 	"graphics.gd/classdb/BoxContainer"
@@ -232,6 +234,8 @@ func (h *Host) SetLayout(id runtime.NodeID, spec style.LayoutSpec) {
 		c.SetMouseFilter(Control.MouseFilter(spec.MouseFilter))
 	}
 	if (m & style.LayoutHasFocusMode) != 0 {
+		s.hasExplicitFocusMode = true
+		s.explicitFocusMode = spec.FocusMode
 		c.SetFocusMode(Control.FocusMode(spec.FocusMode))
 	}
 }
@@ -272,6 +276,17 @@ func toGDPreset(p style.AnchorPreset) Control.LayoutPreset {
 		return Control.PresetFullRect
 	default:
 		return Control.PresetTopLeft
+	}
+}
+
+func toGDAriaLive(v string) AccessibilityServer.AccessibilityLiveMode {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "polite":
+		return AccessibilityServer.LivePolite
+	case "assertive":
+		return AccessibilityServer.LiveAssertive
+	default:
+		return AccessibilityServer.LiveOff
 	}
 }
 
@@ -334,9 +349,13 @@ func (h *Host) SetBool(id runtime.NodeID, prop runtime.PropID, v bool) {
 			le.SetSecret(v)
 		}
 	case schema.PropDisabled.ID:
+		s.disabled = v
 		if bb, ok := Object.As[BaseButton.Instance](node); ok {
 			bb.SetDisabled(v)
 		}
+		h.syncFocusBehavior(s)
+	case schema.PropAutoFocus.ID:
+		s.autoFocus = v
 	case schema.PropToggleMode.ID:
 		if bb, ok := Object.As[BaseButton.Instance](node); ok {
 			bb.SetToggleMode(v)
@@ -621,6 +640,18 @@ func (h *Host) SetString(id runtime.NodeID, prop runtime.PropID, v string) {
 	case schema.PropURI.ID:
 		if lb, ok := Object.As[LinkButton.Instance](node); ok {
 			lb.SetUri(v)
+		}
+	case schema.PropAriaLabel.ID:
+		if ctrl != Control.Nil {
+			ctrl.SetAccessibilityName(v)
+		}
+	case schema.PropAriaDescription.ID:
+		if ctrl != Control.Nil {
+			ctrl.SetAccessibilityDescription(v)
+		}
+	case schema.PropAriaLive.ID:
+		if ctrl != Control.Nil {
+			ctrl.SetAccessibilityLive(toGDAriaLive(v))
 		}
 	default:
 		if s.custom.SetCustom != nil {

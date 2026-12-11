@@ -5,7 +5,6 @@ import (
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
-	"github.com/gradii/gx/ui"
 	"github.com/gradii/signals"
 )
 
@@ -19,7 +18,7 @@ type hostFocusedQuery interface {
 type tDialogState struct {
 	srt         *signals.Runtime
 	overlays    *headless.OverlayStack
-	focusScope  *ui.FocusScope
+	overlayRef  *headless.OverlayRef
 	dialogRef   runtime.Ref[runtime.ControlHandle]
 	closeBtnRef runtime.Ref[runtime.ControlHandle]
 	popOverlay  func()
@@ -28,10 +27,11 @@ type tDialogState struct {
 func (u *TDialog) Init(c *runtime.Ctx) {
 	u.srt = c.Runtime()
 	u.overlays = headless.OverlayToken.Inject(c)
-	u.focusScope = ui.NewFocusScope(u.onKeyDown)
+	parentOv, _ := headless.OverlayRefToken.TryInject(c)
+	u.overlayRef = headless.NewDeclarativeOverlayRef(u.dismiss, u.Open.Get)
+	u.overlayRef.SetParent(parentOv)
 	DialogToken.Provide(c, u.dismiss)
-	headless.OverlayRefToken.Provide(c, headless.NewDeclarativeOverlayRef(u.dismiss, u.Open.Get))
-	ui.FocusScopeToken.Provide(c, u.focusScope)
+	headless.OverlayRefToken.Provide(c, u.overlayRef)
 	c.OnDestroy(u.clearOverlay)
 }
 
@@ -51,58 +51,30 @@ func (u *TDialog) onKeyDown(ev schema.KeyEvent) {
 	switch ev.Key {
 	case "Tab":
 		if u.overlays != nil && u.overlays.HandleTab(ev.Shift) {
-			return
+			ev.Consume()
 		}
-		u.cycleFocusDirect(ev.Shift)
 	case "Escape":
 		if u.overlays != nil {
-			u.overlays.HandleEscape()
+			if u.overlays.HandleEscape() {
+				ev.Consume()
+			}
 			return
 		}
 		if u.CloseOnEsc.Get() {
+			ev.Consume()
 			u.dismiss()
 		}
 	}
 }
 
-func (u *TDialog) cycleFocusDirect(shift bool) {
-	list := u.focusScope.Focusables()
-	n := len(list)
-	if n == 0 {
-		return
-	}
-	cur := -1
-	for i, f := range list {
-		if f != nil && f.HasFocus() {
-			cur = i
-			break
-		}
-	}
-	var next int
-	if cur < 0 {
-		if shift {
-			next = n - 1
-		} else {
-			next = 0
-		}
-	} else if shift {
-		next = (cur - 1 + n) % n
-	} else {
-		next = (cur + 1) % n
-	}
-	if list[next] != nil {
-		list[next].Focus()
-	}
-}
-
-func (u *TDialog) resolveRestoreFocus(host runtime.Host, dialogFocusables []runtime.Focusable) runtime.Focusable {
+func (u *TDialog) resolveRestoreFocus(host runtime.Host, dialogID runtime.NodeID, dialogFocusables []runtime.Focusable) runtime.Focusable {
 	if u.RestoreFocus.IsSet() {
 		if rf := u.RestoreFocus.Get(); rf != nil {
 			return rf
 		}
 	}
 	if fq, ok := host.(hostFocusedQuery); ok {
-		if fid := fq.FocusedID(); fid != 0 {
+		if fid := fq.FocusedID(); fid != 0 && fid != dialogID {
 			inside := false
 			for _, f := range dialogFocusables {
 				if f != nil && f.NodeID() == fid {
@@ -122,16 +94,27 @@ func (u *TDialog) onPortalMount(host runtime.Host) {
 	if u.popOverlay != nil {
 		return
 	}
-	list := u.focusScope.Focusables()
-	restore := u.resolveRestoreFocus(host, list)
+	var dialogID runtime.NodeID
+	if h, ok := u.dialogRef.Get(); ok && h != nil {
+		dialogID = h.NodeID()
+	}
+	focusablesFn := func() []runtime.Focusable {
+		if dialogID == 0 {
+			return nil
+		}
+		return host.FocusablesIn(dialogID)
+	}
+	list := focusablesFn()
+	restore := u.resolveRestoreFocus(host, dialogID, list)
 	u.popOverlay = u.overlays.Push(headless.OverlayEntry{
 		Kind:           "modal",
+		Ref:            u.overlayRef,
+		ContainerID:    dialogID,
 		CloseOnEsc:     u.CloseOnEsc.Get(),
 		CloseOnOutside: u.CloseOnBackdrop.Get(),
 		TrapFocus:      true,
 		OnDismiss:      u.dismiss,
-		Focusables:     list,
-		FocusablesFn:   u.focusScope.Focusables,
+		FocusablesFn:   focusablesFn,
 		RestoreFocus:   restore,
 		BoundsFn: func() style.Rect {
 			if h, ok := u.dialogRef.Get(); ok {
@@ -147,14 +130,16 @@ func (u *TDialog) onPortalMount(host runtime.Host) {
 			break
 		}
 	}
-	if !alreadyFocusedInside && len(list) > 0 && list[0] != nil {
-		list[0].Focus()
+	if !alreadyFocusedInside && dialogID != 0 {
+		if initTarget := host.InitialFocusIn(dialogID); initTarget != nil {
+			initTarget.Focus()
+		}
 	}
 }
 
 // dialogMountSync is a zero-node helper mounted as the last child of TDialog's
-// portaled Panel so all slotted focusable controls are registered before pushing
-// the modal OverlayEntry and capturing RestoreFocus.
+// portaled Panel so all slotted focusable controls are mounted before pushing
+// the modal OverlayEntry and resolving InitialFocusIn / RestoreFocus.
 type dialogMountSync struct {
 	Dialog *TDialog
 }
@@ -165,16 +150,4 @@ func (d dialogMountSync) Mount(m *runtime.Assembler) {
 	}
 	d.Dialog.onPortalMount(m.Host())
 	m.OnDestroy(d.Dialog.clearOverlay)
-}
-
-func falseIn() runtime.In[bool] {
-	return runtime.In[bool]{}
-}
-
-func trackFocus(m *runtime.Assembler, disabled runtime.In[bool]) *runtime.Ref[runtime.ControlHandle] {
-	return ui.TrackFocus(m, disabled)
-}
-
-func trackFocusRef(m *runtime.Assembler, ref *runtime.Ref[runtime.ControlHandle], disabled runtime.In[bool]) *runtime.Ref[runtime.ControlHandle] {
-	return ui.TrackFocusRef(m, ref, disabled)
 }

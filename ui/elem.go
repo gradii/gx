@@ -6,7 +6,6 @@ package ui
 import (
 	"github.com/gradii/gx/anim"
 	"github.com/gradii/gx/runtime"
-	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
 )
 
@@ -26,7 +25,6 @@ type Elem struct {
 	conds    []runtime.CondClass
 	layout   style.LayoutSpec
 	ref      *runtime.Ref[runtime.ControlHandle]
-	disabled runtime.In[bool]
 	children []runtime.View
 	subSlots []subSlotEntry
 }
@@ -51,13 +49,26 @@ func (e Elem) Mount(m *runtime.Assembler) {
 	if e.ref != nil {
 		m.BindControlRef(e.ref, id)
 	}
-	if isDefaultFocusable(e.widget, e.layout) {
-		registerNodeInFocusScope(m, id, e.disabled, e.mods.Hidden)
-	}
 	for _, op := range e.ops {
 		op(m, id)
 	}
+	hasChildren := len(e.children) > 0 || len(e.subSlots) > 0
+	if hasChildren && e.mods.Hidden.IsSet() {
+		modsNoHidden := e.mods
+		modsNoHidden.Hidden = runtime.In[bool]{}
+		m.ApplyStyleAndMods(id, e.widget.BaseTheme, e.layout, e.classes, e.conds, modsNoHidden, nil)
+		m.MountHiddenChildren(id, e.mods.Hidden, runtime.ViewFunc(func(m *runtime.Assembler) {
+			e.mountChildren(m)
+		}))
+		m.ElemEnd()
+		return
+	}
 	m.ApplyStyleAndMods(id, e.widget.BaseTheme, e.layout, e.classes, e.conds, e.mods, nil)
+	e.mountChildren(m)
+	m.ElemEnd()
+}
+
+func (e Elem) mountChildren(m *runtime.Assembler) {
 	for _, sub := range e.subSlots {
 		prev := m.SubSlotBegin(sub.slot)
 		for _, ch := range sub.views {
@@ -72,7 +83,6 @@ func (e Elem) Mount(m *runtime.Assembler) {
 			ch.Mount(m)
 		}
 	}
-	m.ElemEnd()
 }
 
 // Children appends child Views on a container Elem.
@@ -220,164 +230,4 @@ func OnAction(e Elem, ev runtime.EventDesc[struct{}], fn func()) Elem {
 	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
 		runtime.OnAction(m, id, ev, fn)
 	})
-}
-
-// --- Modal FocusScope DI Coordination ---
-
-// FocusScopeToken provides the nearest enclosing *FocusScope (such as a modal dialog)
-// so focusable controls mounted inside slots register into its Tab / Shift+Tab ring.
-var FocusScopeToken = runtime.NewToken[*FocusScope]("gx.FocusScope")
-
-type focusEntry struct {
-	ref      *runtime.Ref[runtime.ControlHandle]
-	owner    *runtime.BlockHead
-	disabled runtime.In[bool]
-	hidden   runtime.In[bool]
-	keyBound bool
-	alive    bool
-}
-
-// FocusScope tracks live focusable controls mounted inside a modal container in
-// mount order, filtering out disabled, hidden, or unmounted controls.
-type FocusScope struct {
-	entries []*focusEntry
-	onKey   func(schema.KeyEvent)
-}
-
-// NewFocusScope creates a FocusScope with an optional key interceptor bound onto
-// every registered focusable control (e.g. Tab / Shift+Tab / Escape inside modals).
-func NewFocusScope(onKey func(schema.KeyEvent)) *FocusScope {
-	return &FocusScope{onKey: onKey}
-}
-
-// AddRef registers an explicit ControlHandle Ref into s for the lifetime of c.
-func (s *FocusScope) AddRef(c *runtime.Ctx, owner *runtime.BlockHead, ref *runtime.Ref[runtime.ControlHandle], disabled, hidden runtime.In[bool]) {
-	if s == nil || c == nil || ref == nil {
-		return
-	}
-	s.AddRefWithCleanup(c.OnDestroy, owner, ref, disabled, hidden)
-}
-
-func (s *FocusScope) AddRefWithCleanup(onDestroy func(func()), owner *runtime.BlockHead, ref *runtime.Ref[runtime.ControlHandle], disabled, hidden runtime.In[bool]) {
-	if s == nil || onDestroy == nil || ref == nil {
-		return
-	}
-	ent := &focusEntry{
-		ref:      ref,
-		owner:    owner,
-		disabled: disabled,
-		hidden:   hidden,
-		alive:    true,
-	}
-	s.entries = append(s.entries, ent)
-	onDestroy(func() {
-		ent.alive = false
-		s.compact()
-	})
-}
-
-// BindKeys attaches s.onKey to any newly mounted registered controls.
-func (s *FocusScope) BindKeys() {
-	if s == nil || s.onKey == nil {
-		return
-	}
-	for _, ent := range s.entries {
-		if !ent.alive || ent.keyBound {
-			continue
-		}
-		h, ok := ent.ref.Get()
-		if !ok || h.Host() == nil {
-			continue
-		}
-		ent.keyBound = true
-		h.Host().BindEvent(h.NodeID(), schema.EvKeyDown.ID, s.onKey)
-	}
-}
-
-// Focusables returns all currently mounted, visible, enabled focusable controls in DOM order.
-func (s *FocusScope) Focusables() []runtime.Focusable {
-	if s == nil || len(s.entries) == 0 {
-		return nil
-	}
-	s.BindKeys()
-	out := make([]runtime.Focusable, 0, len(s.entries))
-	for _, ent := range s.entries {
-		if !ent.alive {
-			continue
-		}
-		if ent.owner != nil && (ent.owner.IsHidden() || ent.owner.IsSuspended()) {
-			continue
-		}
-		if ent.hidden.IsSet() && ent.hidden.Get() {
-			continue
-		}
-		if ent.disabled.IsSet() && ent.disabled.Get() {
-			continue
-		}
-		if h, ok := ent.ref.Get(); ok {
-			out = append(out, h)
-		}
-	}
-	return out
-}
-
-func (s *FocusScope) compact() {
-	kept := s.entries[:0]
-	for _, ent := range s.entries {
-		if ent != nil && ent.alive {
-			kept = append(kept, ent)
-		}
-	}
-	for i := len(kept); i < len(s.entries); i++ {
-		s.entries[i] = nil
-	}
-	s.entries = kept
-}
-
-// TrackFocus allocates and registers a ControlHandle Ref into the active FocusScope
-// (if any) for use in .gx `ref={ui.TrackFocus(m, u.Disabled)}` attributes.
-// Returns nil when outside any FocusScope so BindControlRef performs zero work.
-func TrackFocus(m *runtime.Assembler, disabled runtime.In[bool]) *runtime.Ref[runtime.ControlHandle] {
-	return TrackFocusRef(m, nil, disabled)
-}
-
-// TrackFocusRef registers ref (allocating one if nil and inside a FocusScope) into
-// the active FocusScope via DI and returns ref.
-func TrackFocusRef(m *runtime.Assembler, ref *runtime.Ref[runtime.ControlHandle], disabled runtime.In[bool]) *runtime.Ref[runtime.ControlHandle] {
-	scope, ok := FocusScopeToken.TryResolve(m.Injector())
-	if !ok || scope == nil {
-		return ref
-	}
-	if ref == nil {
-		ref = &runtime.Ref[runtime.ControlHandle]{}
-	}
-	scope.AddRefWithCleanup(m.OnDestroy, m.CurrentBlock(), ref, disabled, runtime.In[bool]{})
-	return ref
-}
-
-func registerNodeInFocusScope(m *runtime.Assembler, id runtime.NodeID, disabled, hidden runtime.In[bool]) {
-	scope, ok := FocusScopeToken.TryResolve(m.Injector())
-	if !ok || scope == nil {
-		return
-	}
-	ref := &runtime.Ref[runtime.ControlHandle]{}
-	ref.Set(runtime.NewControlHandle(m.Host(), id))
-	m.OnDestroy(ref.Clear)
-	scope.AddRefWithCleanup(m.OnDestroy, m.CurrentBlock(), ref, disabled, hidden)
-	scope.BindKeys()
-}
-
-func isDefaultFocusable(w runtime.WidgetDesc, lay style.LayoutSpec) bool {
-	if (lay.Mask & style.LayoutHasFocusMode) != 0 {
-		return lay.FocusMode != style.FocusNone
-	}
-	switch w.BaseTheme {
-	case runtime.BaseButton, runtime.BaseCheckBox, runtime.BaseCheckButton,
-		runtime.BaseTabBar, runtime.BaseSpinBox, runtime.BaseSlider,
-		runtime.BaseLineEdit, runtime.BaseTextEdit, runtime.BaseOptionButton,
-		runtime.BaseTree, runtime.BaseItemList:
-		return true
-	default:
-		return false
-	}
 }

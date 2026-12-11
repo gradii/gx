@@ -8,9 +8,15 @@ import (
 	"github.com/gradii/signals"
 )
 
+type hostSubtreeCheck interface {
+	FocusedID() runtime.NodeID
+	ContainsNode(root, target runtime.NodeID) bool
+}
+
 type tPopoverState struct {
 	srt           *signals.Runtime
 	overlays      *headless.OverlayStack
+	overlayRef    *headless.OverlayRef
 	baseAnchor    headless.AnchorConfig
 	rootRef       runtime.Ref[runtime.ControlHandle]
 	triggerRef    runtime.Ref[runtime.ControlHandle]
@@ -22,15 +28,23 @@ type tPopoverState struct {
 func (u *TPopover) Init(c *runtime.Ctx) {
 	u.srt = c.Runtime()
 	u.overlays = headless.OverlayToken.Inject(c)
-	headless.OverlayRefToken.Provide(c, headless.NewDeclarativeOverlayRef(func() {
-		u.Open.Set(u.srt, false)
-	}, u.Open.Get))
+	parentOv, _ := headless.OverlayRefToken.TryInject(c)
+	u.overlayRef = headless.NewDeclarativeOverlayRef(func() {
+		u.closePopover()
+	}, u.Open.Get)
+	u.overlayRef.SetParent(parentOv)
+	headless.OverlayRefToken.Provide(c, u.overlayRef)
 	if cfg, ok := headless.AnchorConfigToken.TryInject(c); ok {
 		u.baseAnchor = cfg
 	} else {
 		u.baseAnchor = headless.DefaultAnchorConfig(headless.BottomStart)
 	}
 	c.OnDestroy(u.clearOverlay)
+}
+
+func (u *TPopover) closePopover() {
+	u.clearOverlay()
+	u.Open.Set(u.srt, false)
 }
 
 func (u *TPopover) anchorTrigger() *runtime.Ref[runtime.ControlHandle] {
@@ -45,11 +59,44 @@ func (u *TPopover) onPopupMount() {
 	if u.popOverlay != nil {
 		return
 	}
+	var (
+		host    runtime.Host
+		popupID runtime.NodeID
+	)
+	if h, ok := u.popupRef.Get(); ok && h != nil {
+		host = h.Host()
+		popupID = h.NodeID()
+	}
+	var restore runtime.Focusable
+	if host != nil {
+		if sq, ok := host.(hostSubtreeCheck); ok {
+			if fid := sq.FocusedID(); fid != 0 && (popupID == 0 || !sq.ContainsNode(popupID, fid)) {
+				restore = runtime.NewControlHandle(host, fid)
+			}
+		}
+	}
+	if restore == nil {
+		if th, ok := u.anchorTrigger().Get(); ok && th != nil {
+			restore = th
+		}
+	}
+	focusablesFn := func() []runtime.Focusable {
+		if host == nil || popupID == 0 {
+			return nil
+		}
+		return host.FocusablesIn(popupID)
+	}
+	list := focusablesFn()
+
 	u.popOverlay = u.overlays.Push(headless.OverlayEntry{
 		Kind:           "popover",
+		Ref:            u.overlayRef,
+		ContainerID:    popupID,
 		CloseOnEsc:     true,
 		CloseOnOutside: true,
-		OnDismiss:      func() { u.Open.Set(u.srt, false) },
+		OnDismiss:      u.closePopover,
+		FocusablesFn:   focusablesFn,
+		RestoreFocus:   restore,
 		BoundsFn: func() style.Rect {
 			if h, ok := u.popupRef.Get(); ok {
 				return h.GlobalRect()
@@ -63,6 +110,24 @@ func (u *TPopover) onPopupMount() {
 			return style.Rect{}
 		},
 	})
+
+	// Auto-focus first tabbable or autofocus control inside TPopover (1:1 Spartan BrnPopover);
+	// if TPopover has 0 tabbable controls, keep focus on the trigger!
+	if host != nil && popupID != 0 {
+		alreadyFocused := false
+		for _, f := range list {
+			if f != nil && f.HasFocus() {
+				alreadyFocused = true
+				break
+			}
+		}
+		if !alreadyFocused {
+			cand := host.InitialFocusIn(popupID)
+			if cand != nil && (cand.NodeID() != popupID || len(list) > 0) {
+				cand.Focus()
+			}
+		}
+	}
 }
 
 func (u *TPopover) clearOverlay() {

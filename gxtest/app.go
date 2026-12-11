@@ -5,19 +5,21 @@ import (
 
 	"github.com/gradii/gx/headless"
 	"github.com/gradii/gx/runtime"
+	"github.com/gradii/gx/schema"
 	"github.com/gradii/signals"
 )
 
 // AppOptions aliases HostOptions for callers constructing a headless test App with custom options.
 type AppOptions = HostOptions
 
-// App bundles a mounted *runtime.RootRef, *signals.Runtime, *Host, and *headless.OverlayStack
-// for ergonomic pure-Go component and kernel tests.
+// App bundles a mounted *runtime.RootRef, *signals.Runtime, *Host, *headless.OverlayStack,
+// and *headless.ShortcutRegistry for ergonomic pure-Go component and kernel tests.
 type App struct {
-	Runtime  *signals.Runtime
-	Host     *Host
-	Overlays *headless.OverlayStack
-	Root     *runtime.RootRef
+	Runtime   *signals.Runtime
+	Host      *Host
+	Overlays  *headless.OverlayStack
+	Shortcuts *headless.ShortcutRegistry
+	Root      *runtime.RootRef
 }
 
 // NewApp creates a standalone headless App with default 1280x720 viewport and mounts root.
@@ -38,12 +40,26 @@ func NewAppWithOptions(root runtime.View, opts HostOptions, extraBindings ...run
 	}
 	host := NewHostWithOptions(opts)
 	overlays := headless.NewOverlayStack()
-	bindings := make([]runtime.Binding, 0, 1+len(opts.Bindings)+len(extraBindings))
-	bindings = append(bindings, headless.OverlayToken.Bind(overlays))
+	overlays.SetBaseRoots(host, host.RootID())
+	shortcuts := headless.NewShortcutRegistry()
+
+	bindings := make([]runtime.Binding, 0, 2+len(opts.Bindings)+len(extraBindings))
+	bindings = append(bindings,
+		headless.OverlayToken.Bind(overlays),
+		headless.ShortcutToken.Bind(shortcuts),
+	)
 	bindings = append(bindings, opts.Bindings...)
 	bindings = append(bindings, extraBindings...)
 
-	rootRef := runtime.MountRoot(
+	app := &App{
+		Runtime:   srt,
+		Host:      host,
+		Overlays:  overlays,
+		Shortcuts: shortcuts,
+	}
+	host.onUnhandledKey = app.handleStage3Key
+
+	app.Root = runtime.MountRoot(
 		srt,
 		host,
 		host.RootID(),
@@ -51,12 +67,7 @@ func NewAppWithOptions(root runtime.View, opts HostOptions, extraBindings ...run
 		runtime.WithEnv(runtime.NewEnv(bindings...)),
 		runtime.WithOverlayRoot(host.OverlayID()),
 	)
-	return &App{
-		Runtime:  srt,
-		Host:     host,
-		Overlays: overlays,
-		Root:     rootRef,
-	}
+	return app
 }
 
 // Mount creates a standalone headless App with frame-coalesced scheduling and mounts view.
@@ -77,7 +88,67 @@ func MountWithOptions(srt *signals.Runtime, view runtime.View, opts HostOptions,
 }
 
 func (a *App) Flush()                        { a.Root.Flush() }
-func (a *App) PressEscape() bool             { ok := a.Overlays.HandleEscape(); a.Flush(); return ok }
+func (a *App) PressEscape() bool             { return a.SendKey(schema.KeyEvent{Key: "Escape"}) }
 func (a *App) AdvanceClock(dt time.Duration) { a.Host.AdvanceClock(dt); a.Flush() }
 func (a *App) Animating() bool               { return a.Host.Animating() }
 func (a *App) Destroy()                      { a.Root.Destroy() }
+
+// SendKey simulates Godot's GUI + ShortcutInput keyboard pipeline:
+//  1. Dispatches EvKeyDown to the currently focused control (if any).
+//  2. If unconsumed, routes Escape / Tab to OverlayStack and any matching chord to ShortcutRegistry.
+//  3. Flushes pending reactive updates.
+func (a *App) SendKey(ev schema.KeyEvent) bool {
+	handled := a.Host.dispatchKeyDown(0, ev)
+	a.Flush()
+	return handled
+}
+
+// SendKeyUp dispatches EvKeyUp to the currently focused control and flushes reactive updates.
+func (a *App) SendKeyUp(ev schema.KeyEvent) bool {
+	handled := a.Host.DispatchKeyUp(0, ev)
+	a.Flush()
+	return handled
+}
+
+// PressShortcut parses chord (e.g. "CmdOrCtrl+Shift+K") and sends its synthesized KeyEvent through SendKey.
+func (a *App) PressShortcut(chord string) bool {
+	parsed := schema.MustParseShortcut(chord)
+	return a.SendKey(parsed.ToKeyEvent(a.Shortcuts.OS()))
+}
+
+func (a *App) handleStage3Key(ev schema.KeyEvent) bool {
+	if a.Overlays != nil && a.Overlays.Len() > 0 {
+		switch ev.Key {
+		case "Escape":
+			if !ev.Repeat && !ev.HasCommandMod() && !ev.Shift {
+				if a.Overlays.HandleEscape() {
+					ev.Consume()
+					return true
+				}
+			}
+		case "Tab":
+			if !ev.HasCommandMod() {
+				if a.Overlays.HandleTab(ev.Shift) {
+					ev.Consume()
+					return true
+				}
+			}
+		}
+	}
+	if a.Shortcuts != nil {
+		if a.Shortcuts.DispatchWithOverlays(ev, a.Host.IsTyping(), a.Overlays) {
+			return true
+		}
+	}
+	// Stage-4 fallback (1:1 with Godot Viewport ui_focus_next / ui_focus_prev when no modal traps Tab):
+	if ev.Key == "Tab" && !ev.HasCommandMod() {
+		var list []runtime.Focusable
+		list = append(list, a.Host.FocusablesIn(a.Host.RootID())...)
+		list = append(list, a.Host.FocusablesIn(a.Host.OverlayID())...)
+		if headless.CycleFocusables(list, ev.Shift) {
+			ev.Consume()
+			return true
+		}
+	}
+	return false
+}

@@ -7,7 +7,6 @@ component (u *TTree) TTree(
 	out ButtonClick(ev schema.TreeButtonEvent),
 ) {
 	<Tree
-		ref={trackFocus(m, falseIn())}
 		treeSpec={u.Spec.Get()}
 		expand="both"
 		@TreeSelect={u.Select.Emit(m.Runtime(), $event)}

@@ -60,6 +60,9 @@ type Host struct {
 	byTestID       map[string]runtime.NodeID
 	now            time.Duration
 	anims          []*scheduledAnim
+	keyConsumed    [8]bool
+	keyDepth       uint8
+	onUnhandledKey func(schema.KeyEvent) bool
 
 	CreateCount    int
 	FreeCount      int
@@ -316,10 +319,203 @@ func (h *Host) freeSubtree(id runtime.NodeID) {
 func (h *Host) SetVisible(id runtime.NodeID, visible bool) {
 	if n := h.nodes[id]; n != nil {
 		n.Visible = visible
+		if !visible && h.isDescendantOrSelf(h.focusedID, id) {
+			h.ReleaseFocus(h.focusedID)
+		}
 		if h.OnSetVisible != nil {
 			h.OnSetVisible(id, visible)
 		}
 	}
+}
+
+// SetInert marks id's subtree inert (1:1 with Godot 4.8 FocusBehaviorDisabled),
+// releasing focus immediately if a node inside id currently holds focus.
+func (h *Host) SetInert(id runtime.NodeID, inert bool) {
+	n := h.nodes[id]
+	if n == nil || n.Inert == inert {
+		return
+	}
+	n.Inert = inert
+	if inert && h.isDescendantOrSelf(h.focusedID, id) {
+		h.ReleaseFocus(h.focusedID)
+	}
+}
+
+func (h *Host) isDescendantOrSelf(id, ancestor runtime.NodeID) bool {
+	if id == 0 || ancestor == 0 {
+		return false
+	}
+	for cur := id; cur != 0; {
+		if cur == ancestor {
+			return true
+		}
+		n := h.nodes[cur]
+		if n == nil {
+			return false
+		}
+		cur = n.Parent
+	}
+	return false
+}
+
+func (h *Host) canReceiveFocus(id runtime.NodeID) bool {
+	if id == 0 {
+		return false
+	}
+	n := h.nodes[id]
+	if n == nil || h.isLeavingNode(id) {
+		return false
+	}
+	for cur := id; cur != 0; {
+		cn := h.nodes[cur]
+		if cn == nil || !cn.Visible || cn.Inert || cn.Bools[schema.PropDisabled.ID] {
+			return false
+		}
+		cur = cn.Parent
+	}
+	return true
+}
+
+func (h *Host) isLeavingNode(id runtime.NodeID) bool {
+	for _, a := range h.anims {
+		if a != nil && !a.cancelled && !a.isTween && a.dir == anim.Leave && a.id == id {
+			return true
+		}
+	}
+	return false
+}
+
+func defaultMockFocusMode(w runtime.WidgetDesc) style.FocusMode {
+	if w.ID == schema.LinkButton.ID {
+		return style.FocusNone
+	}
+	switch w.BaseTheme {
+	case runtime.BaseButton, runtime.BaseCheckBox, runtime.BaseCheckButton,
+		runtime.BaseTabBar, runtime.BaseFoldable, runtime.BaseSpinBox,
+		runtime.BaseSlider, runtime.BaseLineEdit, runtime.BaseTextEdit,
+		runtime.BaseOptionButton, runtime.BaseTree, runtime.BaseItemList:
+		return style.FocusAll
+	default:
+		return style.FocusNone
+	}
+}
+
+func (h *Host) effectiveFocusMode(n *MockNode) style.FocusMode {
+	if n == nil {
+		return style.FocusNone
+	}
+	if (n.Layout.Mask & style.LayoutHasFocusMode) != 0 {
+		return n.Layout.FocusMode
+	}
+	return defaultMockFocusMode(n.Widget)
+}
+
+func (h *Host) orderedChildren(n *MockNode) []runtime.NodeID {
+	if n == nil || len(n.Children) == 0 {
+		return nil
+	}
+	var out []runtime.NodeID
+	for _, sub := range []runtime.SubSlotID{runtime.SubSlotHeader, runtime.SubSlotDefault, runtime.SubSlotSecond} {
+		out = append(out, n.Children[sub]...)
+	}
+	return out
+}
+
+// FocusablesIn returns all visible, enabled, non-inert keyboard-tabbable (FocusAll)
+// controls inside root's subtree in pre-order (1:1 with Godot Host.FocusablesIn).
+func (h *Host) FocusablesIn(root runtime.NodeID) []runtime.Focusable {
+	rn := h.nodes[root]
+	if rn == nil || !h.canReceiveFocus(root) {
+		return nil
+	}
+	var out []runtime.Focusable
+	var walk func(id runtime.NodeID)
+	walk = func(id runtime.NodeID) {
+		n := h.nodes[id]
+		if n == nil || !n.Visible || n.Inert || n.Bools[schema.PropDisabled.ID] || h.isLeavingNode(id) {
+			return
+		}
+		if h.effectiveFocusMode(n) == style.FocusAll {
+			out = append(out, runtime.NewControlHandle(h, id))
+		}
+		for _, ch := range h.orderedChildren(n) {
+			walk(ch)
+		}
+	}
+	walk(root)
+	return out
+}
+
+// InitialFocusIn resolves the initial focus target inside root: first visible enabled
+// descendant with PropAutoFocus, otherwise first FocusablesIn(root), otherwise root.
+func (h *Host) InitialFocusIn(root runtime.NodeID) runtime.Focusable {
+	rn := h.nodes[root]
+	if rn == nil || !h.canReceiveFocus(root) {
+		return nil
+	}
+	var findAuto func(id runtime.NodeID) runtime.NodeID
+	findAuto = func(id runtime.NodeID) runtime.NodeID {
+		n := h.nodes[id]
+		if n == nil || !n.Visible || n.Inert || n.Bools[schema.PropDisabled.ID] || h.isLeavingNode(id) {
+			return 0
+		}
+		if n.Bools[schema.PropAutoFocus.ID] {
+			return id
+		}
+		for _, ch := range h.orderedChildren(n) {
+			if found := findAuto(ch); found != 0 {
+				return found
+			}
+		}
+		return 0
+	}
+	if autoID := findAuto(root); autoID != 0 {
+		return runtime.NewControlHandle(h, autoID)
+	}
+	if list := h.FocusablesIn(root); len(list) > 0 {
+		return list[0]
+	}
+	return runtime.NewControlHandle(h, root)
+}
+
+func (h *Host) IsTyping() bool {
+	if h.focusedID == 0 {
+		return false
+	}
+	n := h.nodes[h.focusedID]
+	if n == nil {
+		return false
+	}
+	switch n.Widget.BaseTheme {
+	case runtime.BaseLineEdit, runtime.BaseTextEdit, runtime.BaseSpinBox:
+		return true
+	default:
+		return false
+	}
+}
+
+// ContainsNode reports whether target is root or a live descendant of root.
+func (h *Host) ContainsNode(root, target runtime.NodeID) bool {
+	return h.isDescendantOrSelf(target, root)
+}
+
+// WalkNodesIn visits live NodeIDs inside root's subtree in pre-order.
+func (h *Host) WalkNodesIn(root runtime.NodeID, visit func(runtime.NodeID)) {
+	if visit == nil {
+		return
+	}
+	var walk func(id runtime.NodeID)
+	walk = func(id runtime.NodeID) {
+		n := h.nodes[id]
+		if n == nil {
+			return
+		}
+		visit(id)
+		for _, ch := range h.orderedChildren(n) {
+			walk(ch)
+		}
+	}
+	walk(root)
 }
 
 func (h *Host) recordPropWrite(id runtime.NodeID, prop runtime.PropID) {
@@ -333,6 +529,9 @@ func (h *Host) SetBool(id runtime.NodeID, prop runtime.PropID, val bool) {
 	if n := h.nodes[id]; n != nil {
 		h.recordPropWrite(id, prop)
 		n.Bools[prop] = val
+		if prop == schema.PropDisabled.ID && val && h.isDescendantOrSelf(h.focusedID, id) {
+			h.ReleaseFocus(h.focusedID)
+		}
 	}
 }
 
@@ -386,7 +585,7 @@ func (h *Host) SetInsets(id runtime.NodeID, prop runtime.PropID, val style.Inset
 func (h *Host) SetLayout(id runtime.NodeID, spec style.LayoutSpec) {
 	if n := h.nodes[id]; n != nil {
 		h.PropWriteCount++
-		n.Layout = spec
+		n.Layout = n.Layout.Merge(spec)
 		if (spec.Mask & style.LayoutHasMinSize) != 0 {
 			if (spec.Mask & style.LayoutHasMinWidth) != 0 {
 				n.MinSize.X = spec.MinSize.X

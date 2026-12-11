@@ -5,6 +5,7 @@ component (u *TInput) TInput(
 	in Placeholder: string = "",
 	in Error: string = "",
 	in Disabled: bool = false,
+	in AutoFocus: bool = false,
 	in Secret: bool = false,
 	in Clearable: bool = false,
 	in MaxLength: int = 0,
@@ -30,19 +31,20 @@ component (u *TInput) TInput(
 	<VBox gap=4 expand="h">
 		<HBox gap=4 expand="h">
 			<LineEdit
-				ref={trackFocus(m, u.Disabled)}
 				class="field"
 				class:invalid={u.Error.Get() != ""}
 				model:Text={u.Value}
 				placeholder={u.Placeholder.Get()}
 				editable={!u.Disabled.Get()}
+				disabled={u.Disabled.Get()}
+				autofocus={u.AutoFocus.Get()}
 				secret={u.Secret.Get()}
 				maxLength={u.MaxLength.Get()}
 				expand="h"
 				@Submit={u.Submit.Emit(m.Runtime(), $event)}
 			/>
 			@if u.Clearable.Get() && u.Value.Get() != "" && !u.Disabled.Get() {
-				<Button ref={trackFocus(m, falseIn())} class="clearBtn" label="×" @Click={u.Value.Set(m.Runtime(), "")} />
+				<Button class="clearBtn" label="×" @Click={u.Value.Set(m.Runtime(), "")} />
 			}
 		</HBox>
 		@if u.Error.Get() != "" {

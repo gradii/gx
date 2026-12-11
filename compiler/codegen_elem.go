@@ -197,7 +197,7 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 			return fmt.Errorf("%s:%d: raw:%s is only valid on Go component struct fields, not native widget <%s>",
 				sb.gc.file.Filename, a.Pos.Line, a.Name, el.Tag)
 		default:
-			if a.Kind == AttrExpr && (a.Name == "minWidth" || a.Name == "minHeight") {
+			if a.Kind == AttrExpr && (a.Name == "minWidth" || a.Name == "minHeight" || a.Name == "focusMode") {
 				sb.gc.needsStyle = true
 				needsField = true
 				continue
@@ -422,7 +422,7 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 
 		default:
 			switch a.Name {
-			case "class", "testID", "hidden", "expand", "flex", "clip":
+			case "class", "testID", "hidden", "expand", "flex", "clip", "preset", "mouseFilter":
 				// handled in Pass 1/2
 			case "minWidth", "minHeight":
 				if a.Kind == AttrExpr {
@@ -443,6 +443,18 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 						line:         a.Pos.Line,
 						initApplyFmt: initFmt,
 						tweenExprFmt: twFmt,
+					})
+				}
+			case "focusMode":
+				if a.Kind == AttrExpr {
+					prevIdx := len(sb.bindings)
+					sb.bindings = append(sb.bindings, flatWatchBinding{
+						nodeField:    nRef,
+						prevField:    fmt.Sprintf("%s.prev%d", sb.blockVar, prevIdx),
+						goType:       "style.FocusMode",
+						expr:         sb.rewriteWatchExpr(a.Value),
+						line:         a.Pos.Line,
+						initApplyFmt: "_host.SetLayout(%s, style.LayoutSpec{Mask: style.LayoutHasFocusMode, FocusMode: %s})",
 					})
 				}
 			default:
@@ -571,7 +583,7 @@ func (sb *subBlockBuilder) emitCustomComponent(el *ElementNode) error {
 			} else {
 				modsFields = append(modsFields, fmt.Sprintf("Hidden: %s.V(%s)", rt, a.Value))
 			}
-		case a.Name == "expand" || a.Name == "flex" || a.Name == "clip" || a.Name == "minWidth" || a.Name == "minHeight":
+		case a.Name == "expand" || a.Name == "flex" || a.Name == "clip" || a.Name == "minWidth" || a.Name == "minHeight" || a.Name == "focusMode" || a.Name == "preset" || a.Name == "mouseFilter":
 			recordMod(a.Name, a.Pos.Line)
 			layAccum.addAttr(a, sb.mountLets, sb.loops)
 		case a.Kind == AttrTransition:

@@ -80,9 +80,12 @@ func (h *Host) CancelIMEAndBlur(id runtime.NodeID) {
 	h.Blur(id)
 }
 
-// Focus moves keyboard focus to node id and fires EvFocusChange(false) on the previous node
-// followed by EvFocusChange(true) on id.
+// Focus moves keyboard focus to node id (when visible, enabled, and non-inert) and fires
+// EvFocusChange(false) on the previous node followed by EvFocusChange(true) on id.
 func (h *Host) Focus(id runtime.NodeID) {
+	if id != 0 && !h.canReceiveFocus(id) {
+		return
+	}
 	if h.focusedID == id {
 		return
 	}
@@ -112,19 +115,60 @@ func (h *Host) Blur(id runtime.NodeID) {
 	h.ReleaseFocus(id)
 }
 
-// DispatchKey dispatches a normalized schema.KeyEvent to node id (or the currently focused node if id == 0).
+// DispatchKey dispatches a normalized schema.KeyEvent to node id (or the currently focused node if id == 0),
+// forwarding unconsumed key presses to Stage-3 overlay/shortcut handling when mounted inside gxtest.App.
 func (h *Host) DispatchKey(id runtime.NodeID, ev schema.KeyEvent) {
+	h.dispatchKeyDown(id, ev)
+}
+
+func (h *Host) dispatchKeyDown(id runtime.NodeID, ev schema.KeyEvent) bool {
+	routeStage3 := id == 0 || id == h.focusedID
+	target := id
+	if target == 0 {
+		target = h.focusedID
+	}
+	idx := h.keyDepth & 7
+	h.keyDepth++
+	h.keyConsumed[idx] = false
+	ev = ev.BindConsumedFlag(&h.keyConsumed[idx])
+	defer func() { h.keyDepth-- }()
+
+	if target != 0 && h.canReceiveFocus(target) {
+		for _, fn := range h.handlers(target, schema.EvKeyDown.ID) {
+			if cb, ok := fn.(func(schema.KeyEvent)); ok {
+				cb(ev)
+			}
+		}
+	}
+	if ev.IsConsumed() {
+		return true
+	}
+	if routeStage3 && h.onUnhandledKey != nil {
+		return h.onUnhandledKey(ev)
+	}
+	return false
+}
+
+// DispatchKeyUp dispatches a normalized key-release schema.KeyEvent to node id (or focused node if id == 0).
+func (h *Host) DispatchKeyUp(id runtime.NodeID, ev schema.KeyEvent) bool {
 	if id == 0 {
 		id = h.focusedID
 	}
-	if id == 0 {
-		return
+	if id == 0 || !h.canReceiveFocus(id) {
+		return false
 	}
-	for _, fn := range h.handlers(id, schema.EvKeyDown.ID) {
+	idx := h.keyDepth & 7
+	h.keyDepth++
+	h.keyConsumed[idx] = false
+	ev = ev.BindConsumedFlag(&h.keyConsumed[idx])
+	defer func() { h.keyDepth-- }()
+
+	for _, fn := range h.handlers(id, schema.EvKeyUp.ID) {
 		if cb, ok := fn.(func(schema.KeyEvent)); ok {
 			cb(ev)
 		}
 	}
+	return ev.IsConsumed()
 }
 
 // PressKey is a shorthand for DispatchKey with no modifier keys pressed.

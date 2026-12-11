@@ -49,6 +49,7 @@ var (
 	_gxClasses_TSelect_0     = []*style.Class{_gxStyle_TSelect_trigger}
 	_gxClasses_TSelect_1     = []*style.Class{_gxStyle_TSelect_menu}
 	_gxClassCombos_TSelect_0 = [2][]*style.Class{{_gxStyle_TSelect_opt}, {_gxStyle_TSelect_opt, _gxStyle_TSelect_optSelected}}
+	_gxLayout_TSelect_0      = style.LayoutSpec{Mask: style.LayoutHasFocusMode, FocusMode: style.FocusClick}
 )
 
 type _tSelectSubBlock1 struct {
@@ -158,7 +159,7 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 	runtime.SetStatic(m, _n0, schema.PropGap, 0)
 	_b.n0 = m.ElemLeaf(schema.Button, _gxClasses_TSelect_0, style.LayoutSpec{})
 //line select.gx:37
-	m.BindControlRef(u.bindTriggerRef(m), _b.n0)
+	m.BindControlRef(&u.triggerRef, _b.n0)
 	runtime.OnAction(m, _b.n0, schema.EvClick, func() {
 //line select.gx:41
 		u.toggleOpen()
@@ -194,12 +195,14 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 					Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 						_n0 := m.ElemLeaf(schema.LineEdit, nil, style.LayoutSpec{})
 						m.Host().SetTestID(_n0, "tselect-filter")
-//line select.gx:49
+//line select.gx:50
+						m.BindControlRef(&u.filterRef, _n0)
+//line select.gx:51
 						runtime.BindModel(m, _n0, schema.ModelText, runtime.ToModel(u.filter))
 						runtime.SetStatic(m, _n0, schema.PropPlaceholder, "Filter...")
 						runtime.On(m, _n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 							_ = _ev
-//line select.gx:49
+//line select.gx:54
 							u.onKey(_ev)
 						})
 					}),
@@ -211,7 +214,7 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 						runtime.SetStatic(m, _n0, schema.PropText, "No matching options")
 					}, anim.Transition{})
 					_for1.Watch(func() {
-//line select.gx:51
+//line select.gx:57
 						_items1 := u.filteredOptions()
 						if len(_items1) == 0 {
 							_for1.ClearToEmpty()
@@ -219,7 +222,7 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 						}
 						opt := _items1[0]
 						_ = opt
-//line select.gx:51
+//line select.gx:57
 						_firstKey := opt.Value
 						_keys := runtime.AcquireKeyBuf(&_for1, _firstKey, len(_items1))
 						for _i := range _items1 {
@@ -235,14 +238,14 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 							runtime.OnAction(m, _sb.n0, schema.EvClick, func() {
 								opt := runtime.RowVal(_row1, _items1[0])
 								_ = opt
-//line select.gx:57
+//line select.gx:64
 								u.choose(opt.Value)
 							})
 							runtime.On(m, _sb.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 								_ = _ev
 								opt := runtime.RowVal(_row1, _items1[0])
 								_ = opt
-//line select.gx:58
+//line select.gx:65
 								u.onKey(_ev)
 							})
 							_host := m.Host()
@@ -250,17 +253,17 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 								opt := runtime.RowVal(_row1, _items1[0])
 								_ = opt
 								var _cMask0 uint8
-//line select.gx:54
+//line select.gx:60
 								if opt.Value == u.Value.Get() || _row1.Index() == u.highlightIdx.Get() {
 									_cMask0 |= 1 << 0
 								}
 								if !_sb.init || _cMask0 != _sb.prevClass0 {
 									_sb.prevClass0 = _cMask0
-									runtime.SyncClassCombo(_host, _sb.n0, schema.Button.BaseTheme, _gxClassCombos_TSelect_0[_cMask0], style.LayoutSpec{}, _sb.init)
+									runtime.SyncClassCombo(_host, _sb.n0, schema.Button.BaseTheme, _gxClassCombos_TSelect_0[_cMask0], _gxLayout_TSelect_0, _sb.init)
 								}
-//line select.gx:55
+//line select.gx:62
 								_v0 := opt.Label
-//line select.gx:56
+//line select.gx:63
 								_v1 := opt.Disabled
 								if !_sb.init || _v0 != _sb.prev0 {
 									_sb.prev0 = _v0
@@ -276,17 +279,17 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 					})
 				}
 				m.ElemEnd()
-//line select.gx:64
+//line select.gx:71
 				(popupAnchor{
-//line select.gx:65
+//line select.gx:72
 					Popup: &u.popupRef,
-//line select.gx:66
+//line select.gx:73
 					Trigger: u.anchorTrigger(),
-//line select.gx:67
+//line select.gx:74
 					Cfg: u.anchorCfg(),
-//line select.gx:68
+//line select.gx:75
 					OnMount: u.onPopupMount,
-//line select.gx:69
+//line select.gx:76
 					OnUnmount: u.clearOverlay}).Mount(m)
 				m.ElemEnd()
 			}), anim.Fade(120*1_000_000))

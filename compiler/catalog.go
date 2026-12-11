@@ -346,6 +346,10 @@ func DefaultCatalog() *Catalog {
 	c.RegisterWidgetProp("texture", PropSpec{SchemaExpr: "schema.PropTexture", GoType: "string", HostSetter: "SetString"})
 	c.RegisterWidgetProp("icon", PropSpec{SchemaExpr: "schema.PropIcon", GoType: "string", HostSetter: "SetString"})
 	c.RegisterWidgetProp("disabled", PropSpec{SchemaExpr: "schema.PropDisabled", GoType: "bool", HostSetter: "SetBool"})
+	c.RegisterWidgetProp("autofocus", PropSpec{SchemaExpr: "schema.PropAutoFocus", GoType: "bool", HostSetter: "SetBool"})
+	c.RegisterWidgetProp("ariaLabel", PropSpec{SchemaExpr: "schema.PropAriaLabel", GoType: "string", HostSetter: "SetString"})
+	c.RegisterWidgetProp("ariaDescription", PropSpec{SchemaExpr: "schema.PropAriaDescription", GoType: "string", HostSetter: "SetString"})
+	c.RegisterWidgetProp("ariaLive", PropSpec{SchemaExpr: "schema.PropAriaLive", GoType: "string", HostSetter: "SetString"})
 	c.RegisterWidgetProp("toggleMode", PropSpec{SchemaExpr: "schema.PropToggleMode", GoType: "bool", HostSetter: "SetBool"})
 	c.RegisterWidgetProp("pressed", PropSpec{SchemaExpr: "schema.PropPressed", GoType: "bool", HostSetter: "SetBool"})
 	c.RegisterWidgetProp("flat", PropSpec{SchemaExpr: "schema.PropFlat", GoType: "bool", HostSetter: "SetBool"})
@@ -404,6 +408,9 @@ func DefaultCatalog() *Catalog {
 		{"ScrollX", "schema.EvScrollX", "int", false},
 		{"ScrollY", "schema.EvScrollY", "int", false},
 		{"KeyDown", "schema.EvKeyDown", "schema.KeyEvent", false},
+		{"keyDown", "schema.EvKeyDown", "schema.KeyEvent", false},
+		{"KeyUp", "schema.EvKeyUp", "schema.KeyEvent", false},
+		{"keyUp", "schema.EvKeyUp", "schema.KeyEvent", false},
 		{"MetaClick", "schema.EvMetaClick", "schema.MetaLinkEvent", false},
 		{"TreeSelect", "schema.EvTreeSelect", "string", false},
 		{"TreeCollapse", "schema.EvTreeCollapse", "schema.TreeCollapseEvent", false},

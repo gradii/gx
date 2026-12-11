@@ -19,7 +19,10 @@ type zeroAllocBenchHost struct {
 	nextID runtime.NodeID
 }
 
-func (h *zeroAllocBenchHost) CreateNode(_ runtime.WidgetDesc) runtime.NodeID               { h.nextID++; return h.nextID }
+func (h *zeroAllocBenchHost) CreateNode(_ runtime.WidgetDesc) runtime.NodeID {
+	h.nextID++
+	return h.nextID
+}
 func (h *zeroAllocBenchHost) AddChild(_, _ runtime.NodeID, _ runtime.SubSlotID, _ int)     {}
 func (h *zeroAllocBenchHost) MoveChild(_, _ runtime.NodeID, _ runtime.SubSlotID, _ int)    {}
 func (h *zeroAllocBenchHost) Reparent(_, _ runtime.NodeID, _ runtime.SubSlotID, _ int)     {}
@@ -35,19 +38,22 @@ func (h *zeroAllocBenchHost) SetInsets(_ runtime.NodeID, _ runtime.PropID, _ sty
 func (h *zeroAllocBenchHost) SetLayout(_ runtime.NodeID, _ style.LayoutSpec)               {}
 func (h *zeroAllocBenchHost) SetClasses(_ runtime.NodeID, _ runtime.BaseThemeKind, _ []*style.Class) {
 }
-func (h *zeroAllocBenchHost) SetTestID(_ runtime.NodeID, _ string)                {}
+func (h *zeroAllocBenchHost) SetTestID(_ runtime.NodeID, _ string)                    {}
 func (h *zeroAllocBenchHost) SetCustomProp(_ runtime.NodeID, _ runtime.PropID, _ any) {}
 func (h *zeroAllocBenchHost) BindEvent(_ runtime.NodeID, _ runtime.EventID, _ any)    {}
-func (h *zeroAllocBenchHost) Focus(_ runtime.NodeID)                              {}
-func (h *zeroAllocBenchHost) ReleaseFocus(_ runtime.NodeID)                       {}
-func (h *zeroAllocBenchHost) HasFocus(_ runtime.NodeID) bool                      { return false }
-func (h *zeroAllocBenchHost) ScrollTo(_ runtime.NodeID, _, _ int)                 {}
-func (h *zeroAllocBenchHost) ScrollOffset(_ runtime.NodeID) (int, int)            { return 0, 0 }
-func (h *zeroAllocBenchHost) GlobalRect(_ runtime.NodeID) style.Rect              { return style.Rect{} }
-func (h *zeroAllocBenchHost) CombinedMinSize(_ runtime.NodeID) style.Vec2         { return style.Vec2{} }
-func (h *zeroAllocBenchHost) ViewportRect() style.Rect                            { return style.Rect{} }
-func (h *zeroAllocBenchHost) SetGlobalPosition(_ runtime.NodeID, _ style.Vec2)    {}
-func (h *zeroAllocBenchHost) HasIMEComposition(_ runtime.NodeID) bool             { return false }
+func (h *zeroAllocBenchHost) Focus(_ runtime.NodeID)                                  {}
+func (h *zeroAllocBenchHost) ReleaseFocus(_ runtime.NodeID)                           {}
+func (h *zeroAllocBenchHost) HasFocus(_ runtime.NodeID) bool                          { return false }
+func (h *zeroAllocBenchHost) FocusablesIn(_ runtime.NodeID) []runtime.Focusable       { return nil }
+func (h *zeroAllocBenchHost) InitialFocusIn(_ runtime.NodeID) runtime.Focusable       { return nil }
+func (h *zeroAllocBenchHost) SetInert(_ runtime.NodeID, _ bool)                       {}
+func (h *zeroAllocBenchHost) ScrollTo(_ runtime.NodeID, _, _ int)                     {}
+func (h *zeroAllocBenchHost) ScrollOffset(_ runtime.NodeID) (int, int)                { return 0, 0 }
+func (h *zeroAllocBenchHost) GlobalRect(_ runtime.NodeID) style.Rect                  { return style.Rect{} }
+func (h *zeroAllocBenchHost) CombinedMinSize(_ runtime.NodeID) style.Vec2             { return style.Vec2{} }
+func (h *zeroAllocBenchHost) ViewportRect() style.Rect                                { return style.Rect{} }
+func (h *zeroAllocBenchHost) SetGlobalPosition(_ runtime.NodeID, _ style.Vec2)        {}
+func (h *zeroAllocBenchHost) HasIMEComposition(_ runtime.NodeID) bool                 { return false }
 func (h *zeroAllocBenchHost) StartTransition(_ runtime.NodeID, _ anim.Direction, _ anim.TransitionSpec, done func()) func() {
 	if done != nil {
 		done()

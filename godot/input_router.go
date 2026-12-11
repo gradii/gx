@@ -204,36 +204,64 @@ func (n *UIRootNode) Input(event InputEvent.Instance) {
 // ShortcutInput sits at Stage 3 of Godot's input funnel (AFTER focused LineEdit /
 // TextEdit _GuiInput has had first right of refusal, and BEFORE _UnhandledInput
 // reaches gameplay hotkeys or pause menus), consuming Escape in strict LIFO order
-// across nested dropdowns, popovers, and modal dialogs, plus Tab focus-trapping.
+// across nested dropdowns, popovers, and modal dialogs, Tab focus-trapping, and
+// component-scoped ShortcutRegistry bindings.
 func (n *UIRootNode) ShortcutInput(event InputEvent.Instance) {
-	if n.app == nil || n.app.overlays == nil || n.app.overlays.Len() == 0 || event == InputEvent.Nil {
+	a := n.app
+	if a == nil || a.destroyed.Load() || event == InputEvent.Nil {
 		return
 	}
 	ke, ok := Object.As[InputEventKey.Instance](event)
-	if !ok || !ke.AsInputEvent().IsPressed() || ke.AsInputEvent().IsEcho() {
+	if !ok || !ke.AsInputEvent().IsPressed() {
 		return
 	}
-	switch ke.Keycode() {
-	case Input.KeyEscape:
-		if n.app.overlays.HandleEscape() {
-			n.app.Flush()
-			if vp := Viewport.Get(n.Super().AsNode()); vp != Viewport.Nil {
-				vp.SetInputAsHandled()
-			}
+	kev, releaseFlag, ok := a.host.keyEventFromGodot(ke)
+	if !ok {
+		return
+	}
+	handled := a.handleStage3Key(kev)
+	releaseFlag()
+	if handled {
+		a.Flush()
+		if vp := Viewport.Get(n.Super().AsNode()); vp != Viewport.Nil {
+			vp.SetInputAsHandled()
 		}
-	case Input.KeyTab:
-		shift := ke.AsInputEventWithModifiers().ShiftPressed()
-		if n.app.overlays.HandleTab(shift) {
-			if vp := Viewport.Get(n.Super().AsNode()); vp != Viewport.Nil {
-				vp.SetInputAsHandled()
-			}
-		}
+	} else if a.HasPendingWork() {
+		// Flush synchronous CloseOnTab unmounts even when Tab is handed off to Godot Stage-4 focus navigation.
+		a.Flush()
 	}
 }
 
-// App is the Go handle to a mounted gx application root inside Godot 4.7,
-// coordinating stacked portal overlay layers ("popover", "modal", "tooltip",
-// "toast"), live ThemeToken hot-swap, and LIFO Escape/focus management.
+func (a *App) handleStage3Key(kev schema.KeyEvent) bool {
+	if a.overlays != nil && a.overlays.Len() > 0 {
+		switch kev.Key {
+		case "Escape":
+			if !kev.Repeat && !kev.HasCommandMod() && !kev.Shift {
+				if a.overlays.HandleEscape() {
+					kev.Consume()
+					return true
+				}
+			}
+		case "Tab":
+			if !kev.HasCommandMod() {
+				if a.overlays.HandleTab(kev.Shift) {
+					kev.Consume()
+					return true
+				}
+			}
+		}
+	}
+	if a.shortcuts != nil {
+		if a.shortcuts.DispatchWithOverlays(kev, a.IsTyping(), a.overlays) {
+			return true
+		}
+	}
+	return false
+}
+
+// App is the Go handle to a mounted gx application root inside Godot 4.8,
+// coordinating stacked portal overlay layers ("modal", "popover", "tooltip",
+// "toast"), live ThemeToken hot-swap, component shortcuts, and LIFO Escape/focus management.
 type App struct {
 	node            *UIRootNode
 	wakeNodeID      Object.ID
@@ -241,6 +269,7 @@ type App struct {
 	detachSched     func()
 	host            *Host
 	overlays        *headless.OverlayStack
+	shortcuts       *headless.ShortcutRegistry
 	rootRef         *runtime.RootRef
 	themeSig        *signals.Signal[style.Tokens]
 	themeFx         *signals.EffectRef
@@ -302,16 +331,19 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 		return c
 	}
 
+	// Order layers strictly bottom-to-top: GXContent -> GXModals -> GXPopovers -> GXTooltips -> GXToasts
+	// so dropdowns/popovers/menus opened inside a modal dialog render ABOVE the modal and stay interactive.
 	app := &App{
 		node:            uiNode,
 		wakeNodeID:      Object.Instance(rootCtrl.AsObject()).ID(),
 		srt:             srt,
 		host:            host,
 		overlays:        headless.NewOverlayStack(),
+		shortcuts:       headless.NewShortcutRegistry(),
 		themeSig:        themeSig,
 		contentLayer:    mkLayer("GXContent"),
-		popoverLayer:    mkLayer("GXPopovers"),
 		modalLayer:      mkLayer("GXModals"),
+		popoverLayer:    mkLayer("GXPopovers"),
 		tooltipLayer:    mkLayer("GXTooltips"),
 		toastLayer:      mkLayer("GXToasts"),
 		quitFramesLeft:  opts.AutoQuitAfterFrames,
@@ -322,10 +354,11 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 	app.detachSched = attachRuntimeWakeup(srt, app)
 
 	contentID := host.WrapExternalParent(app.contentLayer.AsNode())
-	popoverID := host.WrapExternalParent(app.popoverLayer.AsNode())
 	modalID := host.WrapExternalParent(app.modalLayer.AsNode())
+	popoverID := host.WrapExternalParent(app.popoverLayer.AsNode())
 	tooltipID := host.WrapExternalParent(app.tooltipLayer.AsNode())
 	toastID := host.WrapExternalParent(app.toastLayer.AsNode())
+	app.overlays.SetBaseRoots(host, contentID)
 
 	// Subscribe ThemeCache to themeSig so token changes hot-swap cached StyleBoxes in O(K).
 	app.themeFx = srt.Effect(func() {
@@ -335,9 +368,10 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 		})
 	})
 
-	bindings := make([]runtime.Binding, 0, len(opts.Bindings)+2)
+	bindings := make([]runtime.Binding, 0, len(opts.Bindings)+3)
 	bindings = append(bindings,
 		headless.OverlayToken.Bind(app.overlays),
+		headless.ShortcutToken.Bind(app.shortcuts),
 		schema.ThemeToken.Bind(themeSig.AsReadonly()),
 	)
 	bindings = append(bindings, opts.Bindings...)
@@ -370,6 +404,7 @@ func (a *App) Control() Control.Instance                  { return a.node.Super(
 func (a *App) Runtime() *signals.Runtime                  { return a.srt }
 func (a *App) Host() *Host                                { return a.host }
 func (a *App) Overlays() *headless.OverlayStack           { return a.overlays }
+func (a *App) Shortcuts() *headless.ShortcutRegistry      { return a.shortcuts }
 func (a *App) Root() *runtime.RootRef                     { return a.rootRef }
 func (a *App) ThemeSignal() *signals.Signal[style.Tokens] { return a.themeSig }
 

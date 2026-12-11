@@ -91,6 +91,7 @@ func (u TToastViewport) Mount(m *runtime.Assembler) {
 					_ = item
 					_sb.n0 = m.ElemBegin(schema.Panel)
 					m.BindTransition(_sb.n0, anim.Slide(150*1_000_000, 0, 8))
+					runtime.SetStatic(m, _sb.n0, schema.PropAriaLive, "polite")
 					_n0 := m.ElemBegin(schema.HBox)
 					runtime.SetStatic(m, _n0, schema.PropGap, 8)
 					_sb.n1 = m.ElemLeaf(schema.Label, nil, _gxLayout_TToastViewport_0)
@@ -100,7 +101,7 @@ func (u TToastViewport) Mount(m *runtime.Assembler) {
 					runtime.OnAction(m, _n1, schema.EvClick, func() {
 						item := runtime.RowVal(_row1, _items1[0])
 						_ = item
-//line toast.gx:22
+//line toast.gx:28
 						u.svc.Dismiss(item.ID)
 					})
 					m.ElemEnd()
@@ -110,11 +111,11 @@ func (u TToastViewport) Mount(m *runtime.Assembler) {
 						item := runtime.RowVal(_row1, _items1[0])
 						_ = item
 						var _cMask0 uint8
-//line toast.gx:19
+//line toast.gx:21
 						if item.Kind == ToastDanger {
 							_cMask0 |= 1 << 0
 						}
-//line toast.gx:19
+//line toast.gx:22
 						if item.Kind == ToastSuccess {
 							_cMask0 |= 1 << 1
 						}
@@ -122,7 +123,7 @@ func (u TToastViewport) Mount(m *runtime.Assembler) {
 							_sb.prevClass0 = _cMask0
 							runtime.SyncClassCombo(_host, _sb.n0, schema.Panel.BaseTheme, _gxClassCombos_TToastViewport_0[_cMask0], style.LayoutSpec{}, _sb.init)
 						}
-//line toast.gx:21
+//line toast.gx:27
 						_v0 := item.Message
 						if !_sb.init || _v0 != _sb.prev0 {
 							_sb.prev0 = _v0

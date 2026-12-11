@@ -3,6 +3,7 @@ package tkit
 component (u *TDialog) TDialog(
 	model Open: bool = false,
 	in Title: string = "",
+	in AriaLive: string = "",
 	in CloseOnEsc: bool = true,
 	in CloseOnBackdrop: bool = true,
 	in RestoreFocus: runtime.Focusable = nil,
@@ -32,7 +33,14 @@ component (u *TDialog) TDialog(
 	@if u.Open.Get() {
 		<Portal layer="modal" @transition:scale=150ms>
 			<Center testID="tdialog-backdrop" expand="both">
-				<Panel ref={&u.dialogRef} class="dialog" testID="tdialog-card" @KeyDown={u.onKeyDown($event)}>
+				<Panel
+					ref={&u.dialogRef}
+					class="dialog"
+					testID="tdialog-card"
+					ariaLabel={u.Title.Get()}
+					ariaLive={u.AriaLive.Get()}
+					@KeyDown={u.onKeyDown($event)}
+				>
 					<VBox gap=12 expand="both">
 						<HBox gap=8 expand="h">
 							@if u.Header != nil {
@@ -43,9 +51,10 @@ component (u *TDialog) TDialog(
 								<Label class="title" text={u.Title.Get()} expand="h" />
 							}
 							<Button
-								ref={trackFocusRef(m, &u.closeBtnRef, falseIn())}
+								ref={&u.closeBtnRef}
 								class="closeBtn"
 								label="×"
+								ariaLabel="Close dialog"
 								testID="tdialog-close"
 								@Click={u.dismiss()}
 							/>

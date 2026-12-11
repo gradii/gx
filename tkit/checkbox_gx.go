@@ -67,8 +67,6 @@ func (u TCheckbox) Mount(m *runtime.Assembler) {
 	})
 	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.CheckBox, nil, style.LayoutSpec{}, u.Mods, false)
 //line checkbox.gx:8
-	m.BindControlRef(trackFocus(m, u.Disabled), _b.n0)
-//line checkbox.gx:8
 	runtime.BindModel(m, _b.n0, schema.ModelPressed, u.Checked)
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {

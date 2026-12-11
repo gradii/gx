@@ -101,15 +101,13 @@ func (u TAccordion) Mount(m *runtime.Assembler) {
 	_n1 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TAccordion_0)
 	runtime.SetStatic(m, _n1, schema.PropGap, 6)
 	_b.n0 = m.ElemLeaf(schema.Button, _gxClasses_TAccordion_1, _gxLayout_TAccordion_0)
-//line accordion.gx:25
-	m.BindControlRef(trackFocus(m, falseIn()), _b.n0)
 	runtime.OnAction(m, _b.n0, schema.EvClick, func() {
-//line accordion.gx:29
+//line accordion.gx:24
 		u.toggle()
 	})
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-//line accordion.gx:31
+//line accordion.gx:25
 			return u.Header != nil
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
@@ -119,7 +117,7 @@ func (u TAccordion) Mount(m *runtime.Assembler) {
 	m.ElemEnd()
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-//line accordion.gx:35
+//line accordion.gx:29
 			return u.Open.Get()
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
@@ -135,7 +133,7 @@ func (u TAccordion) Mount(m *runtime.Assembler) {
 	m.ElemEnd()
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
-//line accordion.gx:27
+//line accordion.gx:24
 		_v0 := u.headerText()
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0

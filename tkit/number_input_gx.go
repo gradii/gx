@@ -30,6 +30,7 @@ type _tNumberInputRootBlock struct {
 	prev1 float64
 	prev2 float64
 	prev3 bool
+	prev4 bool
 	init  bool
 }
 
@@ -108,8 +109,6 @@ func (u TNumberInput) Mount(m *runtime.Assembler) {
 	runtime.SetStatic(m, _n0, schema.PropGap, 4)
 	_b.n0 = m.ElemLeaf(schema.SpinBox, nil, style.LayoutSpec{})
 //line number_input.gx:17
-	m.BindControlRef(trackFocus(m, u.Disabled), _b.n0)
-//line number_input.gx:18
 	runtime.BindModel(m, _b.n0, schema.ModelValue, u.Value)
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
@@ -134,14 +133,16 @@ func (u TNumberInput) Mount(m *runtime.Assembler) {
 	m.ElemEnd()
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
-//line number_input.gx:19
+//line number_input.gx:18
 		_v0 := u.Min.Get()
-//line number_input.gx:20
+//line number_input.gx:19
 		_v1 := u.Max.Get()
-//line number_input.gx:21
+//line number_input.gx:20
 		_v2 := u.Step.Get()
-//line number_input.gx:22
+//line number_input.gx:21
 		_v3 := !u.Disabled.Get()
+//line number_input.gx:22
+		_v4 := u.Disabled.Get()
 		if !_b.init || !runtime.EqFloat64(_v0, _b.prev0) {
 			_b.prev0 = _v0
 			_host.SetFloat(_b.n0, schema.PropMinValue.ID, _v0)
@@ -157,6 +158,10 @@ func (u TNumberInput) Mount(m *runtime.Assembler) {
 		if !_b.init || _v3 != _b.prev3 {
 			_b.prev3 = _v3
 			_host.SetBool(_b.n0, schema.PropEditable.ID, _v3)
+		}
+		if !_b.init || _v4 != _b.prev4 {
+			_b.prev4 = _v4
+			_host.SetBool(_b.n0, schema.PropDisabled.ID, _v4)
 		}
 		_b.init = true
 	})

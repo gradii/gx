@@ -16,7 +16,13 @@ component (u *TToastViewport) TToastViewport() state {
 	<Portal layer="toast">
 		<VBox gap=8 testID="ttoast-viewport">
 			@for (item of u.svc.Items.Get(); track item.ID) {
-				<Panel class="toast" class:danger={item.Kind == ToastDanger} class:success={item.Kind == ToastSuccess} @transition:slide=150ms>
+				<Panel
+					class="toast"
+					class:danger={item.Kind == ToastDanger}
+					class:success={item.Kind == ToastSuccess}
+					ariaLive="polite"
+					@transition:slide=150ms
+				>
 					<HBox gap=8>
 						<Label text={item.Message} expand="h" />
 						<Button label="×" flat=true @Click={u.svc.Dismiss(item.ID)} />

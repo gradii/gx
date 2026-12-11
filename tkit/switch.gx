@@ -5,5 +5,5 @@ component (u *TSwitch) TSwitch(
 	in Label: string = "",
 	in Disabled: bool = false,
 ) {
-	<CheckButton ref={trackFocus(m, u.Disabled)} model:Pressed={u.Checked} label={u.Label.Get()} disabled={u.Disabled.Get()} />
+	<CheckButton model:Pressed={u.Checked} label={u.Label.Get()} disabled={u.Disabled.Get()} />
 }

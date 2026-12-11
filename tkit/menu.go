@@ -2,19 +2,23 @@ package tkit
 
 import (
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/gradii/gx/headless"
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
-	"github.com/gradii/gx/ui"
 	"github.com/gradii/signals"
 )
+
+const typeaheadResetWindow = 500 * time.Millisecond
 
 // MenuItem describes one command or separator in TMenu.
 type MenuItem struct {
 	ID        string
 	Label     string
+	Shortcut  string
 	Disabled  bool
 	Separator bool
 }
@@ -28,9 +32,99 @@ type TMenuController struct {
 }
 
 type menuEntry struct {
-	Key   string
-	Index int
-	Item  MenuItem
+	Key          string
+	Index        int
+	Item         MenuItem
+	ShortcutText string
+}
+
+type typeaheadTracker struct {
+	buf string
+	at  time.Time
+}
+
+func (tt *typeaheadTracker) match(ev schema.KeyEvent, current, count int, labelOf func(int) string, isDisabled func(int) bool) (int, bool) {
+	ch := extractTypeaheadChar(ev)
+	if ch == "" || count <= 0 {
+		return current, false
+	}
+	now := time.Now()
+	if tt.buf == "" || now.Sub(tt.at) > typeaheadResetWindow {
+		tt.buf = ch
+	} else {
+		tt.buf += ch
+	}
+	tt.at = now
+
+	query := tt.buf
+	startFrom := current - 1
+	// Pressing the same letter repeatedly (e.g. "e", "e") cycles across matching items.
+	if len(query) > 1 && allSameASCII(query) {
+		query = ch
+		startFrom = current
+	}
+	matched := headless.TypeaheadMatch(startFrom, count, query, labelOf, isDisabled)
+	if len(tt.buf) > 1 && matched == startFrom {
+		// Fallback to single-char match starting after current if rolling prefix had no match.
+		tt.buf = ch
+		matched = headless.TypeaheadMatch(current, count, ch, labelOf, isDisabled)
+	}
+	if matched < 0 || matched >= count || (isDisabled != nil && isDisabled(matched)) {
+		return current, false
+	}
+	if !strings.HasPrefix(strings.ToLower(labelOf(matched)), strings.ToLower(query)) {
+		return current, false
+	}
+	return matched, true
+}
+
+func (tt *typeaheadTracker) reset() {
+	tt.buf = ""
+}
+
+func extractTypeaheadChar(ev schema.KeyEvent) string {
+	if ev.HasCommandMod() {
+		return ""
+	}
+	if ev.Text != "" && ev.Text != " " {
+		return ev.Text
+	}
+	if len(ev.Key) == 1 && ev.Key != " " {
+		return ev.Key
+	}
+	return ""
+}
+
+func allSameASCII(s string) bool {
+	for i := 1; i < len(s); i++ {
+		if !strings.EqualFold(s[:1], s[i:i+1]) {
+			return false
+		}
+	}
+	return true
+}
+
+func rovingStepClamp(current, count, delta, steps int, isDisabled func(int) bool) int {
+	idx := current
+	for i := 0; i < steps; i++ {
+		next := headless.RovingMove(idx, count, delta, false, isDisabled)
+		if next == idx {
+			break
+		}
+		idx = next
+	}
+	return idx
+}
+
+func formatMenuShortcut(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if chord, err := schema.ParseShortcut(trimmed); err == nil {
+		return chord.FormatDisplay()
+	}
+	return trimmed
 }
 
 type tMenuState struct {
@@ -46,6 +140,7 @@ type tMenuState struct {
 	menuRef       runtime.Ref[runtime.ControlHandle]
 	itemRefs      map[string]*runtime.Ref[runtime.ControlHandle]
 	popOverlay    func()
+	typeahead     typeaheadTracker
 }
 
 func (u *TMenu) Init(c *runtime.Ctx) {
@@ -66,19 +161,22 @@ func (u *TMenu) Init(c *runtime.Ctx) {
 	u.ctrl = &TMenuController{
 		Depth: depth,
 		CloseTree: func() {
-			u.Open.Set(u.srt, false)
+			u.closeMenu()
 			if u.parentMenu != nil && u.parentMenu.CloseTree != nil {
 				u.parentMenu.CloseTree()
 			}
 		},
 	}
 	MenuToken.Provide(c, u.ctrl)
-	// Isolate transient popup menu buttons from polluting an enclosing modal dialog's Tab ring.
-	ui.FocusScopeToken.Provide(c, nil)
 
 	u.activeIdx = runtime.Signal(c, -1)
 	u.itemRefs = make(map[string]*runtime.Ref[runtime.ControlHandle], 8)
 	c.OnDestroy(u.clearOverlay)
+}
+
+func (u *TMenu) closeMenu() {
+	u.clearOverlay()
+	u.Open.Set(u.srt, false)
 }
 
 func (u *TMenu) entries() []menuEntry {
@@ -89,9 +187,10 @@ func (u *TMenu) entries() []menuEntry {
 	out := make([]menuEntry, len(items))
 	for i, it := range items {
 		out[i] = menuEntry{
-			Key:   menuItemKey(it, i),
-			Index: i,
-			Item:  it,
+			Key:          menuItemKey(it, i),
+			Index:        i,
+			Item:         it,
+			ShortcutText: formatMenuShortcut(it.Shortcut),
 		}
 	}
 	return out
@@ -125,12 +224,37 @@ func (u *TMenu) anchorCfg() headless.AnchorConfig {
 }
 
 func (u *TMenu) onPopupMount() {
+	u.typeahead.reset()
 	if u.popOverlay == nil {
+		var (
+			host    runtime.Host
+			menuID  runtime.NodeID
+			restore runtime.Focusable
+		)
+		if h, ok := u.menuRef.Get(); ok && h != nil {
+			host = h.Host()
+			menuID = h.NodeID()
+		}
+		if host != nil {
+			if sq, ok := host.(hostSubtreeCheck); ok {
+				if fid := sq.FocusedID(); fid != 0 && (menuID == 0 || !sq.ContainsNode(menuID, fid)) {
+					restore = runtime.NewControlHandle(host, fid)
+				}
+			}
+		}
+		if restore == nil {
+			if th, ok := u.anchorTrigger().Get(); ok && th != nil && th.NodeID() != 0 {
+				restore = th
+			}
+		}
 		u.popOverlay = u.overlays.Push(headless.OverlayEntry{
 			Kind:           "dropdown",
+			ContainerID:    menuID,
 			CloseOnEsc:     true,
 			CloseOnOutside: true,
-			OnDismiss:      func() { u.Open.Set(u.srt, false) },
+			CloseOnTab:     true,
+			OnDismiss:      u.closeMenu,
+			RestoreFocus:   restore,
 			BoundsFn: func() style.Rect {
 				if h, ok := u.menuRef.Get(); ok {
 					return h.GlobalRect()
@@ -151,6 +275,7 @@ func (u *TMenu) onPopupMount() {
 }
 
 func (u *TMenu) clearOverlay() {
+	u.typeahead.reset()
 	if u.popOverlay != nil {
 		fn := u.popOverlay
 		u.popOverlay = nil
@@ -200,6 +325,7 @@ func (u *TMenu) onKeyDown(ev schema.KeyEvent) {
 
 	switch ev.Key {
 	case "ArrowDown":
+		ev.Consume()
 		if !u.Open.Get() {
 			u.Open.Set(u.srt, true)
 			return
@@ -207,32 +333,62 @@ func (u *TMenu) onKeyDown(ev schema.KeyEvent) {
 		next := headless.RovingMove(cur, len(items), 1, true, isDisabled)
 		u.focusItemAt(items, next)
 	case "ArrowUp":
+		ev.Consume()
 		if !u.Open.Get() {
 			u.Open.Set(u.srt, true)
 			return
 		}
 		prev := headless.RovingMove(cur, len(items), -1, true, isDisabled)
 		u.focusItemAt(items, prev)
+	case "PageDown":
+		if u.Open.Get() {
+			ev.Consume()
+			next := rovingStepClamp(cur, len(items), 1, 5, isDisabled)
+			u.focusItemAt(items, next)
+		}
+	case "PageUp":
+		if u.Open.Get() {
+			ev.Consume()
+			prev := rovingStepClamp(cur, len(items), -1, 5, isDisabled)
+			u.focusItemAt(items, prev)
+		}
 	case "Home":
 		if u.Open.Get() {
+			ev.Consume()
 			first := headless.RovingFirst(len(items), isDisabled)
 			u.focusItemAt(items, first)
 		}
 	case "End":
 		if u.Open.Get() {
+			ev.Consume()
 			last := headless.RovingLast(len(items), isDisabled)
 			u.focusItemAt(items, last)
 		}
-	case "Enter":
-		if u.Open.Get() && cur >= 0 && cur < len(items) && !isDisabled(cur) {
+	case "Enter", "Space":
+		if !u.Open.Get() {
+			ev.Consume()
+			u.Open.Set(u.srt, true)
+			return
+		}
+		if cur >= 0 && cur < len(items) && !isDisabled(cur) {
+			ev.Consume()
 			u.pick(items[cur].ID)
 		}
 	case "Escape":
 		if u.Open.Get() {
+			ev.Consume()
 			if u.overlays != nil && u.overlays.HandleEscape() {
 				return
 			}
-			u.Open.Set(u.srt, false)
+			u.closeMenu()
+		}
+	default:
+		if u.Open.Get() {
+			labelOf := func(i int) string { return items[i].Label }
+			if matched, ok := u.typeahead.match(ev, cur, len(items), labelOf, isDisabled); ok {
+				ev.Consume()
+				u.focusItemAt(items, matched)
+			}
 		}
 	}
 }

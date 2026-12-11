@@ -19,7 +19,9 @@ component (u *TMenu) TMenu(
 			color: $text.primary;
 			&:hover { bg: $surface.hover; }
 		}
+		.itemWithShortcut { padding: 6 72 6 12; }
 		.itemActive { bg: $surface.hover; border: 1 $border.focus; }
+		.shortcut { font-size: 12; color: $text.muted; padding: 0 10 0 0; }
 	</style>
 
 	<VBox ref={&u.rootRef} gap=0>
@@ -39,12 +41,25 @@ component (u *TMenu) TMenu(
 								<Button
 									ref={u.bindItemRef(ent.Key)}
 									class="item"
+									class:itemWithShortcut={ent.ShortcutText != ""}
 									class:itemActive={ent.Index == u.activeIdx.Get()}
+									focusMode="click"
+									align=0
 									label={ent.Item.Label}
 									disabled={ent.Item.Disabled}
 									@Click={u.pick(ent.Item.ID)}
 									@KeyDown={u.onKeyDown($event)}
-								/>
+								>
+									@if ent.ShortcutText != "" {
+										<Label
+											class="shortcut"
+											preset="center-right"
+											mouseFilter="ignore"
+											align=2
+											text={ent.ShortcutText}
+										/>
+									}
+								</Button>
 							}
 						}
 					</VBox>

@@ -83,14 +83,9 @@ func (e Elem) Placeholder[V runtime.StringVal](s V) Elem {
 }
 func (e Elem) BindPlaceholder(in runtime.In[string]) Elem { return Bind(e, schema.PropPlaceholder, in) }
 func (e Elem) Editable[V runtime.BoolVal](v V) Elem {
-	return e.BindEditable(runtime.ToInBool(v))
+	return Bind(e, schema.PropEditable, runtime.ToInBool(v))
 }
-func (e Elem) BindEditable(in runtime.In[bool]) Elem {
-	if in.IsSet() {
-		e.disabled = runtime.Map(in, func(b bool) bool { return !b })
-	}
-	return Bind(e, schema.PropEditable, in)
-}
+func (e Elem) BindEditable(in runtime.In[bool]) Elem { return Bind(e, schema.PropEditable, in) }
 func (e Elem) MaxLength[V runtime.IntVal](n V) Elem {
 	return Bind(e, schema.PropMaxLength, runtime.ToInInt(n))
 }
@@ -127,13 +122,28 @@ func (e Elem) ExpandIcon[V runtime.BoolVal](v V) Elem {
 }
 
 func (e Elem) Disabled[V runtime.BoolVal](v V) Elem {
-	return e.BindDisabled(runtime.ToInBool(v))
+	return Bind(e, schema.PropDisabled, runtime.ToInBool(v))
 }
-func (e Elem) BindDisabled(in runtime.In[bool]) Elem {
-	e.disabled = in
-	return Bind(e, schema.PropDisabled, in)
+func (e Elem) BindDisabled(in runtime.In[bool]) Elem { return Bind(e, schema.PropDisabled, in) }
+func (e Elem) AutoFocus[V runtime.BoolVal](v V) Elem {
+	return Bind(e, schema.PropAutoFocus, runtime.ToInBool(v))
 }
-func (e Elem) Flat[V runtime.BoolVal](v V) Elem { return Bind(e, schema.PropFlat, runtime.ToInBool(v)) }
+func (e Elem) BindAutoFocus(in runtime.In[bool]) Elem { return Bind(e, schema.PropAutoFocus, in) }
+func (e Elem) AriaLabel[V runtime.StringVal](s V) Elem {
+	return Bind(e, schema.PropAriaLabel, runtime.ToInString(s))
+}
+func (e Elem) BindAriaLabel(in runtime.In[string]) Elem { return Bind(e, schema.PropAriaLabel, in) }
+func (e Elem) AriaDescription[V runtime.StringVal](s V) Elem {
+	return Bind(e, schema.PropAriaDescription, runtime.ToInString(s))
+}
+func (e Elem) BindAriaDescription(in runtime.In[string]) Elem {
+	return Bind(e, schema.PropAriaDescription, in)
+}
+func (e Elem) AriaLive[V runtime.StringVal](mode V) Elem {
+	return Bind(e, schema.PropAriaLive, runtime.ToInString(mode))
+}
+func (e Elem) BindAriaLive(in runtime.In[string]) Elem { return Bind(e, schema.PropAriaLive, in) }
+func (e Elem) Flat[V runtime.BoolVal](v V) Elem        { return Bind(e, schema.PropFlat, runtime.ToInBool(v)) }
 func (e Elem) ToggleMode[V runtime.BoolVal](v V) Elem {
 	return Bind(e, schema.PropToggleMode, runtime.ToInBool(v))
 }
@@ -214,6 +224,7 @@ func (e Elem) OnTextChange(fn func(string)) Elem              { return On(e, sch
 func (e Elem) OnSubmit(fn func(string)) Elem                  { return On(e, schema.EvTextSubmit, fn) }
 func (e Elem) OnFocusChange(fn func(bool)) Elem               { return On(e, schema.EvFocusChange, fn) }
 func (e Elem) OnKeyDown(fn func(schema.KeyEvent)) Elem        { return On(e, schema.EvKeyDown, fn) }
+func (e Elem) OnKeyUp(fn func(schema.KeyEvent)) Elem          { return On(e, schema.EvKeyUp, fn) }
 func (e Elem) OnMetaClick(fn func(schema.MetaLinkEvent)) Elem { return On(e, schema.EvMetaClick, fn) }
 func (e Elem) OnTreeSelect(fn func(string)) Elem              { return On(e, schema.EvTreeSelect, fn) }
 func (e Elem) OnTreeCollapse(fn func(schema.TreeCollapseEvent)) Elem {

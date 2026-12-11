@@ -19,6 +19,7 @@ type _tSliderRootBlock struct {
 	prev1 float64
 	prev2 float64
 	prev3 bool
+	prev4 bool
 	init  bool
 }
 
@@ -87,19 +88,19 @@ func (u TSlider) Mount(m *runtime.Assembler) {
 	})
 	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.HSlider, nil, _gxLayout_TSlider_0, u.Mods, false)
 //line slider.gx:11
-	m.BindControlRef(trackFocus(m, u.Disabled), _b.n0)
-//line slider.gx:12
 	runtime.BindModel(m, _b.n0, schema.ModelValue, u.Value)
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
-//line slider.gx:13
+//line slider.gx:12
 		_v0 := u.Min.Get()
-//line slider.gx:14
+//line slider.gx:13
 		_v1 := u.Max.Get()
-//line slider.gx:15
+//line slider.gx:14
 		_v2 := u.Step.Get()
-//line slider.gx:16
+//line slider.gx:15
 		_v3 := !u.Disabled.Get()
+//line slider.gx:16
+		_v4 := u.Disabled.Get()
 		if !_b.init || !runtime.EqFloat64(_v0, _b.prev0) {
 			_b.prev0 = _v0
 			_host.SetFloat(_b.n0, schema.PropMinValue.ID, _v0)
@@ -115,6 +116,10 @@ func (u TSlider) Mount(m *runtime.Assembler) {
 		if !_b.init || _v3 != _b.prev3 {
 			_b.prev3 = _v3
 			_host.SetBool(_b.n0, schema.PropEditable.ID, _v3)
+		}
+		if !_b.init || _v4 != _b.prev4 {
+			_b.prev4 = _v4
+			_host.SetBool(_b.n0, schema.PropDisabled.ID, _v4)
 		}
 		_b.init = true
 	})

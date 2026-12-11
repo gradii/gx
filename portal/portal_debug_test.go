@@ -37,6 +37,9 @@ func (h *noopHost) BindEvent(_ runtime.NodeID, _ runtime.EventID, _ any)        
 func (h *noopHost) Focus(_ runtime.NodeID)                                                 {}
 func (h *noopHost) ReleaseFocus(_ runtime.NodeID)                                          {}
 func (h *noopHost) HasFocus(_ runtime.NodeID) bool                                         { return false }
+func (h *noopHost) FocusablesIn(_ runtime.NodeID) []runtime.Focusable                      { return nil }
+func (h *noopHost) InitialFocusIn(_ runtime.NodeID) runtime.Focusable                      { return nil }
+func (h *noopHost) SetInert(_ runtime.NodeID, _ bool)                                      {}
 func (h *noopHost) ScrollTo(_ runtime.NodeID, _, _ int)                                    {}
 func (h *noopHost) ScrollOffset(_ runtime.NodeID) (int, int)                               { return 0, 0 }
 func (h *noopHost) GlobalRect(_ runtime.NodeID) style.Rect                                 { return style.Rect{} }

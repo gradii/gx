@@ -34,7 +34,7 @@ component (u *TSelect) TSelect(
 
 	<VBox ref={&u.rootRef} gap=0>
 		<Button
-			ref={u.bindTriggerRef(m)}
+			ref={&u.triggerRef}
 			class="trigger"
 			label={u.displayLabel()}
 			disabled={u.Disabled.Get()}
@@ -46,12 +46,19 @@ component (u *TSelect) TSelect(
 				<Panel ref={&u.popupRef} class="menu" testID="tselect-popup" @KeyDown={u.onKey($event)}>
 					<VBox gap=4>
 						@if u.Searchable.Get() {
-							<LineEdit model:Text={u.filter} placeholder="Filter..." testID="tselect-filter" @KeyDown={u.onKey($event)} />
+							<LineEdit
+								ref={&u.filterRef}
+								model:Text={u.filter}
+								placeholder="Filter..."
+								testID="tselect-filter"
+								@KeyDown={u.onKey($event)}
+							/>
 						}
 						@for (opt of u.filteredOptions(); track opt.Value) {
 							<Button
 								class="opt"
 								class:optSelected={opt.Value == u.Value.Get() || $index == u.highlightIdx.Get()}
+								focusMode="click"
 								label={opt.Label}
 								disabled={opt.Disabled}
 								@Click={u.choose(opt.Value)}

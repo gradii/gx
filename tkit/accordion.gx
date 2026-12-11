@@ -21,13 +21,7 @@ component (u *TAccordion) TAccordion(
 	<Panel class="wrap" expand="h">
 		<VBox gap=0 expand="h">
 			<HBox gap=6 expand="h">
-				<Button
-					ref={trackFocus(m, falseIn())}
-					class="hdr"
-					label={u.headerText()}
-					expand="h"
-					@Click={u.toggle()}
-				/>
+				<Button class="hdr" label={u.headerText()} expand="h" @Click={u.toggle()} />
 				@if u.Header != nil {
 					<slot name="Header" />
 				}

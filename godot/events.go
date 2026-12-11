@@ -2,8 +2,10 @@ package godot
 
 import (
 	"fmt"
+	"strconv"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
@@ -118,6 +120,7 @@ type trampolineBox struct {
 	onScrollX      []func(int)
 	onScrollY      []func(int)
 	onKeyDown      []func(schema.KeyEvent)
+	onKeyUp        []func(schema.KeyEvent)
 	onMetaClick    []func(schema.MetaLinkEvent)
 	onTreeSelect   []func(string)
 	onTreeCollapse []func(schema.TreeCollapseEvent)
@@ -178,41 +181,100 @@ func (h *Host) ensureGuiInputHook(s *nodeSlot) {
 			}
 			return
 		}
-		if ke, ok := Object.As[InputEventKey.Instance](ev); ok && len(box.onKeyDown) > 0 {
-			if ke.AsInputEvent().IsPressed() {
-				keyName := normalizeKeycode(ke.Keycode())
-				if keyName != "" {
-					mods := ke.AsInputEventWithModifiers()
-					kev := schema.KeyEvent{
-						Key:   keyName,
-						Shift: mods.ShiftPressed(),
-						Ctrl:  mods.CtrlPressed(),
-						Alt:   mods.AltPressed(),
-						Meta:  mods.MetaPressed(),
-					}
-					for _, fn := range box.onKeyDown {
-						fn(kev)
-					}
+		if ke, ok := Object.As[InputEventKey.Instance](ev); ok {
+			isDown := ke.AsInputEvent().IsPressed()
+			if (isDown && len(box.onKeyDown) == 0) || (!isDown && len(box.onKeyUp) == 0) {
+				return
+			}
+			kev, releaseFlag, ok := h.keyEventFromGodot(ke)
+			if !ok {
+				return
+			}
+			if isDown {
+				for _, fn := range box.onKeyDown {
+					fn(kev)
 				}
+			} else {
+				for _, fn := range box.onKeyUp {
+					fn(kev)
+				}
+			}
+			consumed := kev.IsConsumed()
+			releaseFlag()
+			if consumed {
+				ctrl.AcceptEvent()
 			}
 		}
 	})
 }
 
+func (h *Host) keyEventFromGodot(ke InputEventKey.Instance) (schema.KeyEvent, func(), bool) {
+	rawCode := ke.Keycode()
+	keyName := normalizeKeycode(rawCode)
+	physName := normalizeKeycode(ke.PhysicalKeycode())
+	if keyName == "" {
+		keyName = physName
+	}
+	var txt string
+	if u := rune(ke.Unicode()); u >= 0x20 && u != 0x7f && utf8.ValidRune(u) {
+		txt = string(u)
+		if keyName == "" {
+			keyName = txt
+		}
+	}
+	if keyName == "" {
+		return schema.KeyEvent{}, nil, false
+	}
+	mods := ke.AsInputEventWithModifiers()
+	shift := mods.ShiftPressed() || rawCode == Input.KeyBacktab
+	idx := h.keyDepth & 7
+	h.keyDepth++
+	h.keyConsumed[idx] = false
+	kev := schema.KeyEvent{
+		Key:      keyName,
+		Physical: physName,
+		Text:     txt,
+		Repeat:   ke.AsInputEvent().IsEcho(),
+		Shift:    shift,
+		Ctrl:     mods.CtrlPressed(),
+		Alt:      mods.AltPressed(),
+		Meta:     mods.MetaPressed(),
+	}.BindConsumedFlag(&h.keyConsumed[idx])
+	return kev, func() { h.keyDepth-- }, true
+}
+
 func normalizeKeycode(k Input.Key) string {
+	switch {
+	case k >= Input.KeyA && k <= Input.KeyZ:
+		return string(rune('A' + (k - Input.KeyA)))
+	case k >= Input.Key0 && k <= Input.Key9:
+		return string(rune('0' + (k - Input.Key0)))
+	case k >= Input.KeyKp0 && k <= Input.KeyKp9:
+		return string(rune('0' + (k - Input.KeyKp0)))
+	case k >= Input.KeyF1 && k <= Input.KeyF35:
+		return "F" + strconv.Itoa(int(k-Input.KeyF1)+1)
+	}
 	switch k {
 	case Input.KeyEscape:
 		return "Escape"
 	case Input.KeyEnter, Input.KeyKpEnter:
 		return "Enter"
-	case Input.KeyUp:
-		return "ArrowUp"
-	case Input.KeyDown:
-		return "ArrowDown"
-	case Input.KeyLeft:
-		return "ArrowLeft"
-	case Input.KeyRight:
-		return "ArrowRight"
+	case Input.KeyTab, Input.KeyBacktab:
+		return "Tab"
+	case Input.KeyBackspace:
+		return "Backspace"
+	case Input.KeyDelete:
+		return "Delete"
+	case Input.KeyInsert:
+		return "Insert"
+	case Input.KeyPause:
+		return "Pause"
+	case Input.KeyPrint:
+		return "Print"
+	case Input.KeyClear:
+		return "Clear"
+	case Input.KeyMenu:
+		return "Menu"
 	case Input.KeyHome:
 		return "Home"
 	case Input.KeyEnd:
@@ -221,14 +283,90 @@ func normalizeKeycode(k Input.Key) string {
 		return "PageUp"
 	case Input.KeyPagedown:
 		return "PageDown"
-	case Input.KeyTab:
-		return "Tab"
-	case Input.KeyBackspace:
-		return "Backspace"
-	case Input.KeyDelete:
-		return "Delete"
+	case Input.KeyUp:
+		return "ArrowUp"
+	case Input.KeyDown:
+		return "ArrowDown"
+	case Input.KeyLeft:
+		return "ArrowLeft"
+	case Input.KeyRight:
+		return "ArrowRight"
 	case Input.KeySpace:
 		return "Space"
+	case Input.KeyShift:
+		return "Shift"
+	case Input.KeyCtrl:
+		return "Control"
+	case Input.KeyAlt:
+		return "Alt"
+	case Input.KeyMeta:
+		return "Meta"
+	case Input.KeyCapslock:
+		return "CapsLock"
+	case Input.KeyPlus, Input.KeyKpAdd:
+		return "+"
+	case Input.KeyMinus, Input.KeyKpSubtract:
+		return "-"
+	case Input.KeyAsterisk, Input.KeyKpMultiply:
+		return "*"
+	case Input.KeySlash, Input.KeyKpDivide:
+		return "/"
+	case Input.KeyPeriod, Input.KeyKpPeriod:
+		return "."
+	case Input.KeyComma:
+		return ","
+	case Input.KeyEqual:
+		return "="
+	case Input.KeySemicolon:
+		return ";"
+	case Input.KeyColon:
+		return ":"
+	case Input.KeyApostrophe:
+		return "'"
+	case Input.KeyQuotedbl:
+		return "\""
+	case Input.KeyQuoteleft:
+		return "`"
+	case Input.KeyAsciitilde:
+		return "~"
+	case Input.KeyBracketleft:
+		return "["
+	case Input.KeyBracketright:
+		return "]"
+	case Input.KeyBraceleft:
+		return "{"
+	case Input.KeyBraceright:
+		return "}"
+	case Input.KeyBackslash:
+		return "\\"
+	case Input.KeyBar:
+		return "|"
+	case Input.KeyExclam:
+		return "!"
+	case Input.KeyAt:
+		return "@"
+	case Input.KeyNumbersign:
+		return "#"
+	case Input.KeyDollar:
+		return "$"
+	case Input.KeyPercent:
+		return "%"
+	case Input.KeyAsciicircum:
+		return "^"
+	case Input.KeyAmpersand:
+		return "&"
+	case Input.KeyParenleft:
+		return "("
+	case Input.KeyParenright:
+		return ")"
+	case Input.KeyUnderscore:
+		return "_"
+	case Input.KeyLess:
+		return "<"
+	case Input.KeyGreater:
+		return ">"
+	case Input.KeyQuestion:
+		return "?"
 	default:
 		return ""
 	}
@@ -618,8 +756,21 @@ func init() {
 			return
 		}
 		s.box.onKeyDown = append(s.box.onKeyDown, fn)
-		if s.ctrl != Control.Nil && s.ctrl.FocusMode() == Control.FocusNone {
-			s.ctrl.SetFocusMode(Control.FocusAll)
+		if s.ctrl != Control.Nil && s.ctrl.FocusMode() == Control.FocusNone && !s.hasExplicitFocusMode {
+			s.ctrl.SetFocusMode(Control.FocusClick)
+		}
+		h.ensureGuiInputHook(s)
+	})
+
+	RegisterEventBinder(schema.EvKeyUp.ID, func(h *Host, id runtime.NodeID, _ Node.Instance, handler any) {
+		fn, ok := handler.(func(schema.KeyEvent))
+		s := h.resolveSlot(id)
+		if !ok || s == nil {
+			return
+		}
+		s.box.onKeyUp = append(s.box.onKeyUp, fn)
+		if s.ctrl != Control.Nil && s.ctrl.FocusMode() == Control.FocusNone && !s.hasExplicitFocusMode {
+			s.ctrl.SetFocusMode(Control.FocusClick)
 		}
 		h.ensureGuiInputHook(s)
 	})

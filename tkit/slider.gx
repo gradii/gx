@@ -8,12 +8,12 @@ component (u *TSlider) TSlider(
 	in Disabled: bool = false,
 ) {
 	<HSlider
-		ref={trackFocus(m, u.Disabled)}
 		model:Value={u.Value}
 		minValue={u.Min.Get()}
 		maxValue={u.Max.Get()}
 		step={u.Step.Get()}
 		editable={!u.Disabled.Get()}
+		disabled={u.Disabled.Get()}
 		expand="h"
 	/>
 }

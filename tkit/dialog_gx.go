@@ -47,6 +47,13 @@ type _tDialogSubBlock1 struct {
 	init  bool
 }
 
+type _tDialogSubBlock2 struct {
+	n0    runtime.NodeID
+	prev0 string
+	prev1 string
+	init  bool
+}
+
 type _tDialogRootBlock struct {
 	runtime.BlockHead
 }
@@ -54,6 +61,7 @@ type _tDialogRootBlock struct {
 type TDialog struct {
 	Open            runtime.Model[bool]
 	Title           runtime.In[string]
+	AriaLive        runtime.In[string]
 	CloseOnEsc      runtime.In[bool]
 	CloseOnBackdrop runtime.In[bool]
 	RestoreFocus    runtime.In[runtime.Focusable]
@@ -76,6 +84,11 @@ func (_v TDialog) WithOpen[_gxM runtime.ModelVal[bool]](m _gxM) TDialog {
 
 func (_v TDialog) WithTitle[_gxV runtime.StringVal](v _gxV) TDialog {
 	_v.Title = runtime.ToInString(v)
+	return _v
+}
+
+func (_v TDialog) WithAriaLive[_gxV runtime.StringVal](v _gxV) TDialog {
+	_v.AriaLive = runtime.ToInString(v)
 	return _v
 }
 
@@ -118,10 +131,12 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 //line dialog.gx:5
 	u.Title = u.Title.WithDefault("")
 //line dialog.gx:6
-	u.CloseOnEsc = u.CloseOnEsc.WithDefault(true)
+	u.AriaLive = u.AriaLive.WithDefault("")
 //line dialog.gx:7
-	u.CloseOnBackdrop = u.CloseOnBackdrop.WithDefault(true)
+	u.CloseOnEsc = u.CloseOnEsc.WithDefault(true)
 //line dialog.gx:8
+	u.CloseOnBackdrop = u.CloseOnBackdrop.WithDefault(true)
+//line dialog.gx:9
 	u.RestoreFocus = u.RestoreFocus.WithDefault(nil)
 	_b := &_tDialogRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TDialog, u.Mods, func(_ctx *runtime.Ctx) {
@@ -131,29 +146,30 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 	})
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-//line dialog.gx:32
+//line dialog.gx:33
 			return u.Open.Get()
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			m.MountPortal("modal", runtime.ViewFunc(func(m *runtime.Assembler) {
+				_sb := &_tDialogSubBlock2{}
 				_n0 := m.ElemBeginStyled(schema.Center, nil, _gxLayout_TDialog_0)
 				m.Host().SetTestID(_n0, "tdialog-backdrop")
-				_n1 := m.ElemBeginStyled(schema.Panel, _gxClasses_TDialog_0, style.LayoutSpec{})
-				m.Host().SetTestID(_n1, "tdialog-card")
-//line dialog.gx:35
-				m.BindControlRef(&u.dialogRef, _n1)
-				runtime.On(m, _n1, schema.EvKeyDown, func(_ev schema.KeyEvent) {
+				_sb.n0 = m.ElemBeginStyled(schema.Panel, _gxClasses_TDialog_0, style.LayoutSpec{})
+				m.Host().SetTestID(_sb.n0, "tdialog-card")
+//line dialog.gx:37
+				m.BindControlRef(&u.dialogRef, _sb.n0)
+				runtime.On(m, _sb.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 					_ = _ev
-//line dialog.gx:35
+//line dialog.gx:42
 					u.onKeyDown(_ev)
 				})
-				_n2 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TDialog_0)
-				runtime.SetStatic(m, _n2, schema.PropGap, 12)
-				_n3 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TDialog_1)
-				runtime.SetStatic(m, _n3, schema.PropGap, 8)
+				_n1 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TDialog_0)
+				runtime.SetStatic(m, _n1, schema.PropGap, 12)
+				_n2 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TDialog_1)
+				runtime.SetStatic(m, _n2, schema.PropGap, 8)
 				m.MountConditional([]runtime.CondClause{{
 					Cond: runtime.Fn(func() bool {
-//line dialog.gx:38
+//line dialog.gx:46
 						return u.Header != nil
 					}),
 					Render: runtime.ViewFunc(func(m *runtime.Assembler) {
@@ -167,7 +183,7 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 					_sb.n0 = m.ElemLeaf(schema.Label, _gxClasses_TDialog_1, _gxLayout_TDialog_1)
 					_host := m.Host()
 					m.WatchBlock(m.CurrentBlock(), false, func() {
-//line dialog.gx:43
+//line dialog.gx:51
 						_v0 := u.Title.Get()
 						if !_sb.init || _v0 != _sb.prev0 {
 							_sb.prev0 = _v0
@@ -176,23 +192,24 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 						_sb.init = true
 					})
 				}), anim.Transition{})
-				_n4 := m.ElemLeaf(schema.Button, _gxClasses_TDialog_2, style.LayoutSpec{})
-				m.Host().SetTestID(_n4, "tdialog-close")
-//line dialog.gx:46
-				m.BindControlRef(trackFocusRef(m, &u.closeBtnRef, falseIn()), _n4)
-				runtime.SetStatic(m, _n4, schema.PropText, "×")
-				runtime.OnAction(m, _n4, schema.EvClick, func() {
-//line dialog.gx:50
+				_n3 := m.ElemLeaf(schema.Button, _gxClasses_TDialog_2, style.LayoutSpec{})
+				m.Host().SetTestID(_n3, "tdialog-close")
+//line dialog.gx:54
+				m.BindControlRef(&u.closeBtnRef, _n3)
+				runtime.SetStatic(m, _n3, schema.PropText, "×")
+				runtime.SetStatic(m, _n3, schema.PropAriaLabel, "Close dialog")
+				runtime.OnAction(m, _n3, schema.EvClick, func() {
+//line dialog.gx:59
 					u.dismiss()
 				})
 				m.ElemEnd()
-				_n5 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TDialog_0)
-				runtime.SetStatic(m, _n5, schema.PropGap, 8)
+				_n4 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TDialog_0)
+				runtime.SetStatic(m, _n4, schema.PropGap, 8)
 				m.Project(u.Children)
 				m.ElemEnd()
 				m.MountConditional([]runtime.CondClause{{
 					Cond: runtime.Fn(func() bool {
-//line dialog.gx:56
+//line dialog.gx:65
 						return u.Footer != nil
 					}),
 					Render: runtime.ViewFunc(func(m *runtime.Assembler) {
@@ -204,12 +221,28 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 					}),
 				}}, nil, anim.Transition{})
 				m.ElemEnd()
-//line dialog.gx:63
+//line dialog.gx:72
 				(dialogMountSync{
-//line dialog.gx:63
+//line dialog.gx:72
 					Dialog: &u}).Mount(m)
 				m.ElemEnd()
 				m.ElemEnd()
+				_host := m.Host()
+				m.WatchBlock(m.CurrentBlock(), false, func() {
+//line dialog.gx:40
+					_v0 := u.Title.Get()
+//line dialog.gx:41
+					_v1 := u.AriaLive.Get()
+					if !_sb.init || _v0 != _sb.prev0 {
+						_sb.prev0 = _v0
+						_host.SetString(_sb.n0, schema.PropAriaLabel.ID, _v0)
+					}
+					if !_sb.init || _v1 != _sb.prev1 {
+						_sb.prev1 = _v1
+						_host.SetString(_sb.n0, schema.PropAriaLive.ID, _v1)
+					}
+					_sb.init = true
+				})
 			}), anim.Scale(150*1_000_000, 0.95))
 		}),
 	}}, nil, anim.Transition{})

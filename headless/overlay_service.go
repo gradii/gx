@@ -5,9 +5,7 @@ import (
 
 	"github.com/gradii/gx/portal"
 	"github.com/gradii/gx/runtime"
-	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
-	"github.com/gradii/gx/ui"
 )
 
 // OverlayPhase represents the lifecycle state of an OverlayRef (modeled on Spartan BrnOverlayPhase).
@@ -66,6 +64,7 @@ type hostFocusedIDQuery interface {
 type OverlayRef struct {
 	id           string
 	data         any
+	parent       *OverlayRef
 	phase        OverlayPhase
 	disableClose bool
 	canClose     func(OverlayDismissReason) bool
@@ -93,8 +92,17 @@ func NewDeclarativeOverlayRef(closeFn func(), isOpenFn func() bool) *OverlayRef 
 	}
 }
 
-func (r *OverlayRef) ID() string   { return r.id }
-func (r *OverlayRef) Data() any    { return r.data }
+func (r *OverlayRef) ID() string          { return r.id }
+func (r *OverlayRef) Data() any           { return r.data }
+func (r *OverlayRef) Parent() *OverlayRef { return r.parent }
+
+// SetParent links r to an enclosing parent *OverlayRef (e.g. a Popover declared inside a TDialog)
+// so multi-overlay shortcut scoping recognizes nested declarative overlays.
+func (r *OverlayRef) SetParent(parent *OverlayRef) {
+	if r != nil && parent != r {
+		r.parent = parent
+	}
+}
 func (r *OverlayRef) Phase() OverlayPhase {
 	if r == nil {
 		return OverlayClosed
@@ -232,14 +240,14 @@ type TypedOverlayRef[R any] struct {
 	raw *OverlayRef
 }
 
-func (r *TypedOverlayRef[R]) Ref() *OverlayRef                        { return r.raw }
-func (r *TypedOverlayRef[R]) ID() string                              { return r.raw.ID() }
-func (r *TypedOverlayRef[R]) Phase() OverlayPhase                     { return r.raw.Phase() }
-func (r *TypedOverlayRef[R]) IsOpen() bool                            { return r.raw.IsOpen() }
-func (r *TypedOverlayRef[R]) Close()                                  { r.raw.Close() }
-func (r *TypedOverlayRef[R]) CloseWithResult(res R)                   { r.raw.CloseWith(res) }
+func (r *TypedOverlayRef[R]) Ref() *OverlayRef                         { return r.raw }
+func (r *TypedOverlayRef[R]) ID() string                               { return r.raw.ID() }
+func (r *TypedOverlayRef[R]) Phase() OverlayPhase                      { return r.raw.Phase() }
+func (r *TypedOverlayRef[R]) IsOpen() bool                             { return r.raw.IsOpen() }
+func (r *TypedOverlayRef[R]) Close()                                   { r.raw.Close() }
+func (r *TypedOverlayRef[R]) CloseWithResult(res R)                    { r.raw.CloseWith(res) }
 func (r *TypedOverlayRef[R]) Dismiss(reason OverlayDismissReason) bool { return r.raw.Dismiss(reason) }
-func (r *TypedOverlayRef[R]) ForceClose()                             { r.raw.ForceClose() }
+func (r *TypedOverlayRef[R]) ForceClose()                              { r.raw.ForceClose() }
 
 // OnClosed registers a strongly-typed completion callback: ok is true when closed with a
 // value of type R (via CloseWithResult or OverlayRef.CloseWith), and false on Escape/outside/Close().
@@ -311,6 +319,7 @@ func PopoverOverlayConfig(trigger runtime.ControlHandle, placement ...Placement)
 		Kind:           "popover",
 		CloseOnEsc:     true,
 		CloseOnOutside: true,
+		AutoFocus:      true,
 		Trigger:        trigger,
 		Anchor:         &ac,
 	}
@@ -357,6 +366,8 @@ func OpenOverlay[R any](origin runtime.OriginSource, content portal.Any, cfg ...
 		return typedRef
 	}
 	inj := orig.Injector()
+	parentOv, _ := OverlayRefToken.TryResolve(inj)
+	rawRef.SetParent(parentOv)
 	stack := OverlayToken.Resolve(inj)
 	if rawRef.id == "" {
 		rawRef.id = fmt.Sprintf("gx-overlay-%d", stack.nextID+1)
@@ -373,19 +384,8 @@ func OpenOverlay[R any](origin runtime.OriginSource, content portal.Any, cfg ...
 		}
 	}
 
-	focusScope := ui.NewFocusScope(func(ev schema.KeyEvent) {
-		switch ev.Key {
-		case "Tab":
-			if opt.TrapFocus {
-				stack.HandleTab(ev.Shift)
-			}
-		case "Escape":
-			stack.HandleEscape()
-		}
-	})
-
-	bindings := make([]runtime.Binding, 0, 3+len(opt.Bindings))
-	bindings = append(bindings, OverlayRefToken.Bind(rawRef), ui.FocusScopeToken.Bind(focusScope))
+	bindings := make([]runtime.Binding, 0, 2+len(opt.Bindings))
+	bindings = append(bindings, OverlayRefToken.Bind(rawRef))
 	if opt.Data != nil {
 		bindings = append(bindings, OverlayDataToken.Bind(opt.Data))
 	}
@@ -425,7 +425,6 @@ func OpenOverlay[R any](origin runtime.OriginSource, content portal.Any, cfg ...
 		rawRef.phase = OverlayClosed
 		return typedRef
 	}
-	focusScope.BindKeys()
 
 	rootNodes := attached.RootNodes()
 	if opt.Trigger != nil && len(rootNodes) > 0 {
@@ -473,8 +472,28 @@ func OpenOverlay[R any](origin runtime.OriginSource, content portal.Any, cfg ...
 		}
 	}
 
+	focusablesFn := func() []runtime.Focusable {
+		nodes := attached.RootNodes()
+		if len(nodes) == 1 {
+			return tree.Host().FocusablesIn(nodes[0])
+		}
+		var all []runtime.Focusable
+		for _, id := range nodes {
+			all = append(all, tree.Host().FocusablesIn(id)...)
+		}
+		return all
+	}
+
 	// Verify restoreFocus does not point inside the newly mounted overlay itself:
-	list := focusScope.Focusables()
+	list := focusablesFn()
+	if restoreFocus != nil {
+		for _, id := range rootNodes {
+			if id == restoreFocus.NodeID() {
+				restoreFocus = nil
+				break
+			}
+		}
+	}
 	if restoreFocus != nil {
 		for _, f := range list {
 			if f != nil && f.NodeID() == restoreFocus.NodeID() {
@@ -486,14 +505,15 @@ func OpenOverlay[R any](origin runtime.OriginSource, content portal.Any, cfg ...
 
 	popStack = stack.Push(OverlayEntry{
 		Kind:                opt.Kind,
+		Ref:                 rawRef,
+		ContainerIDs:        rootNodes,
 		CloseOnEsc:          opt.CloseOnEsc,
 		CloseOnOutside:      opt.CloseOnOutside,
 		TrapFocus:           opt.TrapFocus,
 		BoundsFn:            boundsFn,
 		TriggerBounds:       trigBoundsFn,
 		OnDismissWithReason: rawRef.Dismiss,
-		Focusables:          list,
-		FocusablesFn:        focusScope.Focusables,
+		FocusablesFn:        focusablesFn,
 		RestoreFocus:        restoreFocus,
 	})
 
@@ -505,8 +525,32 @@ func OpenOverlay[R any](origin runtime.OriginSource, content portal.Any, cfg ...
 				break
 			}
 		}
-		if !alreadyFocused && len(list) > 0 && list[0] != nil {
-			list[0].Focus()
+		if !alreadyFocused {
+			var initTarget runtime.Focusable
+			if opt.TrapFocus {
+				if len(rootNodes) == 1 {
+					initTarget = tree.Host().InitialFocusIn(rootNodes[0])
+				} else if len(list) > 0 {
+					initTarget = list[0]
+				} else if len(rootNodes) > 0 {
+					initTarget = tree.Host().InitialFocusIn(rootNodes[0])
+				}
+			} else {
+				// Non-modal Popover (1:1 Spartan BrnOverlayService._focusInitialElement):
+				// focus an explicit autofocus target or first tabbable control; if the popover
+				// has 0 tabbable controls, leave focus untouched on the trigger!
+				if len(rootNodes) == 1 {
+					cand := tree.Host().InitialFocusIn(rootNodes[0])
+					if cand != nil && (cand.NodeID() != rootNodes[0] || len(list) > 0) {
+						initTarget = cand
+					}
+				} else if len(list) > 0 {
+					initTarget = list[0]
+				}
+			}
+			if initTarget != nil {
+				initTarget.Focus()
+			}
 		}
 	}
 

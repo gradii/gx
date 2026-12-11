@@ -11,7 +11,7 @@ component (u *TTabs) TTabs(
 
 	<VBox gap=10 expand="both">
 		<Panel class="bar" expand="h">
-			<HBox gap=4 expand="h">
+			<HBox ref={&u.barRef} gap=4 expand="h">
 				<slot name="Bar" />
 			</HBox>
 		</Panel>
@@ -42,12 +42,14 @@ component (u *TTab) TTab(
 	</style>
 
 	<Button
-		ref={trackFocus(m, u.Disabled)}
+		ref={&u.btnRef}
 		class="tab"
 		class:active={u.isActive()}
+		focusMode={u.focusMode()}
 		label={u.Label.Get()}
 		disabled={u.Disabled.Get()}
 		@Click={u.selectSelf()}
+		@KeyDown={u.onKeyDown($event)}
 	/>
 }
 

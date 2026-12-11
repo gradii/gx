@@ -5,5 +5,5 @@ component (u *TCheckbox) TCheckbox(
 	in Label: string = "",
 	in Disabled: bool = false,
 ) {
-	<CheckBox ref={trackFocus(m, u.Disabled)} model:Pressed={u.Checked} label={u.Label.Get()} disabled={u.Disabled.Get()} />
+	<CheckBox model:Pressed={u.Checked} label={u.Label.Get()} disabled={u.Disabled.Get()} />
 }

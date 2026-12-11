@@ -7,7 +7,6 @@ import (
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
-	"github.com/gradii/gx/ui"
 	"github.com/gradii/signals"
 )
 
@@ -19,17 +18,18 @@ type SelectOption struct {
 }
 
 type tSelectState struct {
-	srt              *signals.Runtime
-	overlays         *headless.OverlayStack
-	baseAnchor       headless.AnchorConfig
-	parentFocusScope *ui.FocusScope
-	filter           *signals.Signal[string]
-	highlightIdx     *signals.Signal[int]
-	rootRef          runtime.Ref[runtime.ControlHandle]
-	triggerRef       runtime.Ref[runtime.ControlHandle]
-	effTriggerRef    runtime.Ref[runtime.ControlHandle]
-	popupRef         runtime.Ref[runtime.ControlHandle]
-	popOverlay       func()
+	srt           *signals.Runtime
+	overlays      *headless.OverlayStack
+	baseAnchor    headless.AnchorConfig
+	filter        *signals.Signal[string]
+	highlightIdx  *signals.Signal[int]
+	rootRef       runtime.Ref[runtime.ControlHandle]
+	triggerRef    runtime.Ref[runtime.ControlHandle]
+	effTriggerRef runtime.Ref[runtime.ControlHandle]
+	popupRef      runtime.Ref[runtime.ControlHandle]
+	filterRef     runtime.Ref[runtime.ControlHandle]
+	popOverlay    func()
+	typeahead     typeaheadTracker
 }
 
 func (u *TSelect) Init(c *runtime.Ctx) {
@@ -40,20 +40,10 @@ func (u *TSelect) Init(c *runtime.Ctx) {
 	} else {
 		u.baseAnchor = headless.DefaultAnchorConfig(headless.BottomStart)
 	}
-	u.parentFocusScope, _ = ui.FocusScopeToken.TryInject(c)
-	// Isolate transient dropdown popup controls from polluting an enclosing modal dialog's Tab ring.
-	ui.FocusScopeToken.Provide(c, nil)
 
 	u.filter = runtime.Signal(c, "")
 	u.highlightIdx = runtime.Signal(c, 0)
 	c.OnDestroy(u.clearOverlay)
-}
-
-func (u *TSelect) bindTriggerRef(m *runtime.Assembler) *runtime.Ref[runtime.ControlHandle] {
-	if u.parentFocusScope != nil {
-		u.parentFocusScope.AddRefWithCleanup(m.OnDestroy, m.CurrentBlock(), &u.triggerRef, u.Disabled, runtime.In[bool]{})
-	}
-	return &u.triggerRef
 }
 
 func (u *TSelect) anchorTrigger() *runtime.Ref[runtime.ControlHandle] {
@@ -65,19 +55,43 @@ func (u *TSelect) anchorCfg() headless.AnchorConfig {
 }
 
 func (u *TSelect) onPopupMount() {
+	u.typeahead.reset()
 	if u.popOverlay != nil {
 		return
 	}
 	opts := u.filteredOptions()
-	first := headless.RovingFirst(len(opts), func(i int) bool { return opts[i].Disabled })
-	if first >= 0 {
-		u.highlightIdx.Set(first)
+	curVal := u.Value.Get()
+	selIdx := -1
+	for i, opt := range opts {
+		if opt.Value == curVal && !opt.Disabled {
+			selIdx = i
+			break
+		}
+	}
+	if selIdx >= 0 {
+		u.highlightIdx.Set(selIdx)
+	} else {
+		first := headless.RovingFirst(len(opts), func(i int) bool { return opts[i].Disabled })
+		if first >= 0 {
+			u.highlightIdx.Set(first)
+		}
+	}
+	var popupID runtime.NodeID
+	if h, ok := u.popupRef.Get(); ok && h != nil {
+		popupID = h.NodeID()
+	}
+	var restore runtime.Focusable
+	if th, ok := u.triggerRef.Get(); ok && th != nil {
+		restore = th
 	}
 	u.popOverlay = u.overlays.Push(headless.OverlayEntry{
 		Kind:           "dropdown",
+		ContainerID:    popupID,
 		CloseOnEsc:     true,
 		CloseOnOutside: true,
+		CloseOnTab:     true,
 		OnDismiss:      func() { u.setOpen(false) },
+		RestoreFocus:   restore,
 		BoundsFn: func() style.Rect {
 			if h, ok := u.popupRef.Get(); ok {
 				return h.GlobalRect()
@@ -91,9 +105,19 @@ func (u *TSelect) onPopupMount() {
 			return style.Rect{}
 		},
 	})
+	// Align with Angular CDK / Spartan BrnSelect:
+	// Searchable mode auto-focuses the filter LineEdit; non-searchable mode keeps focus on triggerRef.
+	if u.Searchable.Get() {
+		if fh, ok := u.filterRef.Get(); ok && fh != nil {
+			fh.Focus()
+		}
+	} else if th, ok := u.triggerRef.Get(); ok && th != nil && !th.HasFocus() {
+		th.Focus()
+	}
 }
 
 func (u *TSelect) clearOverlay() {
+	u.typeahead.reset()
 	if u.popOverlay != nil {
 		fn := u.popOverlay
 		u.popOverlay = nil
@@ -105,6 +129,7 @@ func (u *TSelect) setOpen(next bool) {
 	if u.Open.Get() == next {
 		return
 	}
+	u.typeahead.reset()
 	if next {
 		u.filter.Set("")
 	} else {
@@ -149,11 +174,25 @@ func (u *TSelect) choose(val string) {
 	u.setOpen(false)
 }
 
+func (u *TSelect) currentValueIndex(opts []SelectOption) int {
+	cur := u.Value.Get()
+	for i, opt := range opts {
+		if opt.Value == cur {
+			return i
+		}
+	}
+	return -1
+}
+
 func (u *TSelect) onKey(ev schema.KeyEvent) {
+	if u.Disabled.Get() {
+		return
+	}
 	opts := u.filteredOptions()
-	isDisabled := func(i int) bool { return opts[i].Disabled }
+	isDisabled := func(i int) bool { return i < 0 || i >= len(opts) || opts[i].Disabled }
 	switch ev.Key {
 	case "ArrowDown":
+		ev.Consume()
 		if !u.Open.Get() {
 			u.setOpen(true)
 			return
@@ -161,26 +200,55 @@ func (u *TSelect) onKey(ev schema.KeyEvent) {
 		next := headless.RovingMove(u.highlightIdx.Get(), len(opts), 1, true, isDisabled)
 		u.highlightIdx.Set(next)
 	case "ArrowUp":
+		ev.Consume()
 		if !u.Open.Get() {
 			u.setOpen(true)
 			return
 		}
 		next := headless.RovingMove(u.highlightIdx.Get(), len(opts), -1, true, isDisabled)
 		u.highlightIdx.Set(next)
-	case "Home":
+	case "PageDown":
 		if u.Open.Get() {
+			ev.Consume()
+			next := rovingStepClamp(u.highlightIdx.Get(), len(opts), 1, 5, isDisabled)
+			u.highlightIdx.Set(next)
+		}
+	case "PageUp":
+		if u.Open.Get() {
+			ev.Consume()
+			next := rovingStepClamp(u.highlightIdx.Get(), len(opts), -1, 5, isDisabled)
+			u.highlightIdx.Set(next)
+		}
+	case "Home":
+		if u.Open.Get() && !u.Searchable.Get() {
+			ev.Consume()
 			if first := headless.RovingFirst(len(opts), isDisabled); first >= 0 {
 				u.highlightIdx.Set(first)
 			}
 		}
 	case "End":
-		if u.Open.Get() {
+		if u.Open.Get() && !u.Searchable.Get() {
+			ev.Consume()
 			if last := headless.RovingLast(len(opts), isDisabled); last >= 0 {
 				u.highlightIdx.Set(last)
 			}
 		}
 	case "Enter":
 		if u.Open.Get() {
+			ev.Consume()
+			idx := u.highlightIdx.Get()
+			if idx >= 0 && idx < len(opts) && !opts[idx].Disabled {
+				u.choose(opts[idx].Value)
+			}
+		}
+	case "Space":
+		if !u.Open.Get() {
+			ev.Consume()
+			u.setOpen(true)
+			return
+		}
+		if !u.Searchable.Get() {
+			ev.Consume()
 			idx := u.highlightIdx.Get()
 			if idx >= 0 && idx < len(opts) && !opts[idx].Disabled {
 				u.choose(opts[idx].Value)
@@ -188,7 +256,28 @@ func (u *TSelect) onKey(ev schema.KeyEvent) {
 		}
 	case "Escape":
 		if u.Open.Get() {
+			ev.Consume()
+			if u.overlays != nil && u.overlays.HandleEscape() {
+				return
+			}
 			u.setOpen(false)
+		}
+	default:
+		if u.Searchable.Get() && u.Open.Get() {
+			return
+		}
+		labelOf := func(i int) string { return opts[i].Label }
+		baseIdx := u.highlightIdx.Get()
+		if !u.Open.Get() {
+			baseIdx = u.currentValueIndex(opts)
+		}
+		if matched, ok := u.typeahead.match(ev, baseIdx, len(opts), labelOf, isDisabled); ok {
+			ev.Consume()
+			if u.Open.Get() {
+				u.highlightIdx.Set(matched)
+			} else {
+				u.Value.Set(u.srt, opts[matched].Value)
+			}
 		}
 	}
 }

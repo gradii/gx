@@ -58,8 +58,9 @@ type _tButtonRootBlock struct {
 	prev0      string
 	prev1      string
 	prev2      bool
-	prev3      string
-	prev4      bool
+	prev3      bool
+	prev4      string
+	prev5      bool
 	init       bool
 	prevClass0 uint32
 }
@@ -69,6 +70,7 @@ type TButton struct {
 	Icon       runtime.In[string]
 	Variant    runtime.In[ButtonVariant]
 	Disabled   runtime.In[bool]
+	AutoFocus  runtime.In[bool]
 	Tooltip    runtime.In[string]
 	Click      runtime.Action
 	RightClick runtime.Action
@@ -97,6 +99,11 @@ func (_v TButton) WithVariant[_gxV _gxVal_TButton_Variant](v _gxV) TButton {
 
 func (_v TButton) WithDisabled[_gxV runtime.BoolVal](v _gxV) TButton {
 	_v.Disabled = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TButton) WithAutoFocus[_gxV runtime.BoolVal](v _gxV) TButton {
+	_v.AutoFocus = runtime.ToInBool(v)
 	return _v
 }
 
@@ -135,18 +142,18 @@ func (u TButton) Mount(m *runtime.Assembler) {
 //line button.gx:7
 	u.Disabled = u.Disabled.WithDefault(false)
 //line button.gx:8
+	u.AutoFocus = u.AutoFocus.WithDefault(false)
+//line button.gx:9
 	u.Tooltip = u.Tooltip.WithDefault("")
 	_b := &_tButtonRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TButton, u.Mods, nil)
 	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.Button, nil, style.LayoutSpec{}, u.Mods, true)
-//line button.gx:40
-	m.BindControlRef(trackFocus(m, u.Disabled), _b.n0)
 	runtime.OnAction(m, _b.n0, schema.EvClick, func() {
-//line button.gx:50
+//line button.gx:51
 		u.Click.Emit(m.Runtime())
 	})
 	runtime.OnAction(m, _b.n0, schema.EvRightClick, func() {
-//line button.gx:51
+//line button.gx:52
 		u.RightClick.Emit(m.Runtime())
 	})
 	_host := m.Host()
@@ -175,9 +182,11 @@ func (u TButton) Mount(m *runtime.Assembler) {
 //line button.gx:47
 		_v2 := u.Disabled.Get()
 //line button.gx:48
-		_v3 := u.Tooltip.Get()
+		_v3 := u.AutoFocus.Get()
 //line button.gx:49
-		_v4 := u.Variant.Get() == VariantGhost
+		_v4 := u.Tooltip.Get()
+//line button.gx:50
+		_v5 := u.Variant.Get() == VariantGhost
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n0, schema.PropText.ID, _v0)
@@ -192,11 +201,15 @@ func (u TButton) Mount(m *runtime.Assembler) {
 		}
 		if !_b.init || _v3 != _b.prev3 {
 			_b.prev3 = _v3
-			_host.SetString(_b.n0, schema.PropTooltip.ID, _v3)
+			_host.SetBool(_b.n0, schema.PropAutoFocus.ID, _v3)
 		}
 		if !_b.init || _v4 != _b.prev4 {
 			_b.prev4 = _v4
-			_host.SetBool(_b.n0, schema.PropFlat.ID, _v4)
+			_host.SetString(_b.n0, schema.PropTooltip.ID, _v4)
+		}
+		if !_b.init || _v5 != _b.prev5 {
+			_b.prev5 = _v5
+			_host.SetBool(_b.n0, schema.PropFlat.ID, _v5)
 		}
 		_b.init = true
 	})

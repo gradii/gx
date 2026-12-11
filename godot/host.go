@@ -11,6 +11,7 @@ import (
 	"graphics.gd/classdb/LineEdit"
 	"graphics.gd/classdb/Node"
 	"graphics.gd/classdb/ScrollContainer"
+	"graphics.gd/classdb/SpinBox"
 	"graphics.gd/classdb/TextEdit"
 	"graphics.gd/classdb/Theme"
 	"graphics.gd/classdb/Viewport"
@@ -51,12 +52,15 @@ type Host struct {
 	textures          TextureResolver
 	releaseBtnFocus   bool
 	sceneShuttingDown bool
+	keyConsumed       [8]bool
+	keyDepth          uint8
 	buttonGroups      []namedButtonGroup
 	byTestID          map[string]runtime.NodeID
+	byObjID           map[Object.ID]runtime.NodeID
 	tweenSeq          uint64
 }
 
-// NewHost creates a Godot 4.7 Host with generational slot pooling and a ThemeCache.
+// NewHost creates a Godot 4.8 Host with generational slot pooling and a ThemeCache.
 func NewHost(opts HostOptions) *Host {
 	tc := opts.ThemeCache
 	if tc == nil {
@@ -70,6 +74,7 @@ func NewHost(opts HostOptions) *Host {
 		textures:        opts.Textures,
 		releaseBtnFocus: opts.ReleaseButtonFocusOnClick,
 		byTestID:        make(map[string]runtime.NodeID, 32),
+		byObjID:         make(map[Object.ID]runtime.NodeID, 128),
 	}
 }
 
@@ -185,12 +190,16 @@ func (h *Host) WrapExternalParent(parent Node.Instance) runtime.NodeID {
 			ctrl.SetTheme(h.themeCache.Theme())
 		}
 	}
-	return h.allocSlot(nodeSlot{
+	id := h.allocSlot(nodeSlot{
 		external: true,
 		node:     parent,
 		ctrl:     ctrl,
 		box:      &trampolineBox{alive: true},
 	})
+	if parent != Node.Nil {
+		h.byObjID[Object.Instance(parent.AsObject()).ID()] = id
+	}
+	return id
 }
 
 func (h *Host) getOrCreateButtonGroup(name string) ButtonGroup.Instance {
@@ -214,13 +223,17 @@ func (h *Host) CreateNode(desc runtime.WidgetDesc) runtime.NodeID {
 			ctrl.SetFocusMode(Control.FocusNone)
 		}
 	}
-	return h.allocSlot(nodeSlot{
+	id := h.allocSlot(nodeSlot{
 		widget: desc,
 		node:   node,
 		ctrl:   ctrl,
 		box:    &trampolineBox{alive: true},
 		custom: custom,
 	})
+	if node != Node.Nil {
+		h.byObjID[Object.Instance(node.AsObject()).ID()] = id
+	}
+	return id
 }
 
 func (h *Host) AddChild(parent, child runtime.NodeID, subSlot runtime.SubSlotID, index int) {
@@ -305,6 +318,12 @@ func (h *Host) RemoveAndFree(parent, child runtime.NodeID, subSlot runtime.SubSl
 	if cs.testID != "" && h.byTestID[cs.testID] == child {
 		delete(h.byTestID, cs.testID)
 	}
+	if cs.node != Node.Nil {
+		objID := Object.Instance(cs.node.AsObject()).ID()
+		if h.byObjID[objID] == child {
+			delete(h.byObjID, objID)
+		}
+	}
 	if cs.ctrl != Control.Nil && h.rootCtrl != Control.Nil &&
 		Object.Instance(cs.ctrl.AsObject()).ID() == Object.Instance(h.rootCtrl.AsObject()).ID() {
 		h.rootCtrl = Control.Nil
@@ -335,28 +354,278 @@ func (h *Host) SetVisible(id runtime.NodeID, visible bool) {
 }
 
 func (h *Host) Focus(id runtime.NodeID) {
-	if s := h.resolveSlot(id); s != nil && s.ctrl != Control.Nil {
-		if !s.ctrl.AsNode().IsInsideTree() {
+	s := h.resolveSlot(id)
+	if s == nil || s.ctrl == Control.Nil || s.disabled || s.inert || s.leaving {
+		return
+	}
+	if !s.ctrl.AsNode().IsInsideTree() {
+		return
+	}
+	if sb, ok := Object.As[SpinBox.Instance](s.node); ok {
+		if le := sb.GetLineEdit(); le != LineEdit.Nil {
+			if le.AsControl().GetFocusModeWithOverride() != Control.FocusNone {
+				le.AsControl().GrabFocus()
+			}
 			return
 		}
-		if s.ctrl.FocusMode() == Control.FocusNone {
-			s.ctrl.SetFocusMode(Control.FocusAll)
-		}
-		s.ctrl.GrabFocus()
 	}
+	if s.ctrl.FocusMode() == Control.FocusNone {
+		// Upgrade non-tabbable containers to FocusClick (equivalent to tabindex="-1")
+		// so programmatic Focus() works without polluting FocusablesIn Tab rings.
+		s.ctrl.SetFocusMode(Control.FocusClick)
+	}
+	if s.ctrl.GetFocusModeWithOverride() == Control.FocusNone {
+		return
+	}
+	s.ctrl.GrabFocus()
 }
 
 func (h *Host) ReleaseFocus(id runtime.NodeID) {
-	if s := h.resolveSlot(id); s != nil && s.ctrl != Control.Nil {
-		s.ctrl.ReleaseFocus()
+	s := h.resolveSlot(id)
+	if s == nil || s.ctrl == Control.Nil {
+		return
 	}
+	if sb, ok := Object.As[SpinBox.Instance](s.node); ok {
+		if le := sb.GetLineEdit(); le != LineEdit.Nil && le.AsControl().HasFocus() {
+			le.AsControl().ReleaseFocus()
+			return
+		}
+	}
+	s.ctrl.ReleaseFocus()
 }
 
 func (h *Host) HasFocus(id runtime.NodeID) bool {
-	if s := h.resolveSlot(id); s != nil && s.ctrl != Control.Nil {
-		return s.ctrl.HasFocus()
+	s := h.resolveSlot(id)
+	if s == nil || s.ctrl == Control.Nil {
+		return false
+	}
+	if s.ctrl.HasFocus() {
+		return true
+	}
+	if sb, ok := Object.As[SpinBox.Instance](s.node); ok {
+		if le := sb.GetLineEdit(); le != LineEdit.Nil {
+			return le.AsControl().HasFocus()
+		}
 	}
 	return false
+}
+
+// SetInert toggles Godot 4.8 Control.FocusBehaviorRecursive on id's subtree so background
+// layers and lower modals cannot receive keyboard/gamepad/mouse focus while trapped.
+func (h *Host) SetInert(id runtime.NodeID, inert bool) {
+	s := h.resolveSlot(id)
+	if s == nil || s.inert == inert {
+		return
+	}
+	s.inert = inert
+	h.syncFocusBehavior(s)
+}
+
+func (h *Host) syncFocusBehavior(s *nodeSlot) {
+	if s == nil || s.ctrl == Control.Nil {
+		return
+	}
+	if s.disabled || s.inert {
+		h.releaseFocusWithin(s.node)
+		s.ctrl.SetFocusBehaviorRecursive(Control.FocusBehaviorDisabled)
+	} else {
+		s.ctrl.SetFocusBehaviorRecursive(Control.FocusBehaviorInherited)
+	}
+}
+
+func (h *Host) releaseFocusWithin(root Node.Instance) {
+	if root == Node.Nil || !root.IsInsideTree() {
+		return
+	}
+	vp := Viewport.Get(root)
+	if vp == Viewport.Nil {
+		return
+	}
+	foc := vp.GuiGetFocusOwner()
+	if foc == Control.Nil {
+		return
+	}
+	rootObjID := Object.Instance(root.AsObject()).ID()
+	for cur := foc.AsNode(); cur != Node.Nil; cur = cur.GetParent() {
+		if Object.Instance(cur.AsObject()).ID() == rootObjID {
+			foc.ReleaseFocus()
+			return
+		}
+	}
+}
+
+func (h *Host) isSlotTabbable(s *nodeSlot) bool {
+	if s == nil || s.ctrl == Control.Nil || s.disabled || s.inert || s.leaving {
+		return false
+	}
+	if !s.ctrl.AsCanvasItem().Visible() {
+		return false
+	}
+	if s.widget.BaseTheme == runtime.BaseSpinBox {
+		if s.hasExplicitFocusMode && s.explicitFocusMode != style.FocusAll {
+			return false
+		}
+		return true
+	}
+	return s.ctrl.FocusMode() == Control.FocusAll
+}
+
+// FocusablesIn returns all visible, enabled, non-inert keyboard-tabbable (FocusAll)
+// controls inside root's live Godot scene subtree in pre-order (Angular CDK FocusTrap).
+func (h *Host) FocusablesIn(root runtime.NodeID) []runtime.Focusable {
+	rs := h.resolveSlot(root)
+	if rs == nil || rs.node == Node.Nil || rs.disabled || rs.inert || rs.leaving {
+		return nil
+	}
+	if rs.ctrl != Control.Nil && !rs.ctrl.AsCanvasItem().Visible() {
+		return nil
+	}
+	var out []runtime.Focusable
+	var walk func(node Node.Instance)
+	walk = func(node Node.Instance) {
+		cnt := node.MoreArgs().GetChildCount(true)
+		for i := 0; i < cnt; i++ {
+			ch := node.MoreArgs().GetChild(i, true)
+			if ch == Node.Nil {
+				continue
+			}
+			if cid, ok := h.byObjID[Object.Instance(ch.AsObject()).ID()]; ok {
+				cs := h.resolveSlot(cid)
+				if cs == nil || cs.disabled || cs.inert || cs.leaving {
+					continue
+				}
+				if cs.ctrl != Control.Nil && !cs.ctrl.AsCanvasItem().Visible() {
+					continue
+				}
+				if h.isSlotTabbable(cs) {
+					out = append(out, runtime.NewControlHandle(h, cid))
+				}
+				walk(ch)
+				continue
+			}
+			// Unmanaged internal Godot container (e.g. FoldableContainer title-bar HBox):
+			if ic, ok := Object.As[Control.Instance](ch); ok && !ic.AsCanvasItem().Visible() {
+				continue
+			}
+			walk(ch)
+		}
+	}
+	if h.isSlotTabbable(rs) {
+		out = append(out, runtime.NewControlHandle(h, root))
+	}
+	walk(rs.node)
+	return out
+}
+
+// InitialFocusIn resolves the initial focus target inside root: first visible enabled
+// descendant marked with PropAutoFocus, otherwise first FocusablesIn(root), otherwise root.
+func (h *Host) InitialFocusIn(root runtime.NodeID) runtime.Focusable {
+	rs := h.resolveSlot(root)
+	if rs == nil || rs.node == Node.Nil || rs.disabled || rs.inert || rs.leaving {
+		return nil
+	}
+	if rs.ctrl != Control.Nil && !rs.ctrl.AsCanvasItem().Visible() {
+		return nil
+	}
+	if rs.autoFocus && rs.ctrl != Control.Nil {
+		return runtime.NewControlHandle(h, root)
+	}
+	var findAuto func(node Node.Instance) runtime.NodeID
+	findAuto = func(node Node.Instance) runtime.NodeID {
+		cnt := node.MoreArgs().GetChildCount(true)
+		for i := 0; i < cnt; i++ {
+			ch := node.MoreArgs().GetChild(i, true)
+			if ch == Node.Nil {
+				continue
+			}
+			if cid, ok := h.byObjID[Object.Instance(ch.AsObject()).ID()]; ok {
+				cs := h.resolveSlot(cid)
+				if cs == nil || cs.disabled || cs.inert || cs.leaving {
+					continue
+				}
+				if cs.ctrl != Control.Nil && !cs.ctrl.AsCanvasItem().Visible() {
+					continue
+				}
+				if cs.autoFocus && cs.ctrl != Control.Nil {
+					return cid
+				}
+				if found := findAuto(ch); found != 0 {
+					return found
+				}
+				continue
+			}
+			if ic, ok := Object.As[Control.Instance](ch); ok && !ic.AsCanvasItem().Visible() {
+				continue
+			}
+			if found := findAuto(ch); found != 0 {
+				return found
+			}
+		}
+		return 0
+	}
+	if autoID := findAuto(rs.node); autoID != 0 {
+		return runtime.NewControlHandle(h, autoID)
+	}
+	if list := h.FocusablesIn(root); len(list) > 0 {
+		return list[0]
+	}
+	if rs.ctrl != Control.Nil {
+		return runtime.NewControlHandle(h, root)
+	}
+	return nil
+}
+
+// ContainsNode reports whether target is root or a live scene-tree descendant of root.
+func (h *Host) ContainsNode(root, target runtime.NodeID) bool {
+	if root == 0 || target == 0 {
+		return false
+	}
+	if root == target {
+		return true
+	}
+	rs := h.resolveSlot(root)
+	ts := h.resolveSlot(target)
+	if rs == nil || ts == nil || rs.node == Node.Nil || ts.node == Node.Nil {
+		return false
+	}
+	rootObjID := Object.Instance(rs.node.AsObject()).ID()
+	for cur := ts.node.GetParent(); cur != Node.Nil; cur = cur.GetParent() {
+		if Object.Instance(cur.AsObject()).ID() == rootObjID {
+			return true
+		}
+	}
+	return false
+}
+
+// WalkNodesIn visits managed NodeIDs inside root's live Godot scene subtree in pre-order.
+func (h *Host) WalkNodesIn(root runtime.NodeID, visit func(runtime.NodeID)) {
+	if visit == nil {
+		return
+	}
+	rs := h.resolveSlot(root)
+	if rs == nil || rs.node == Node.Nil {
+		return
+	}
+	visit(root)
+	var walk func(node Node.Instance)
+	walk = func(node Node.Instance) {
+		cnt := node.MoreArgs().GetChildCount(true)
+		for i := 0; i < cnt; i++ {
+			ch := node.MoreArgs().GetChild(i, true)
+			if ch == Node.Nil {
+				continue
+			}
+			if cid, ok := h.byObjID[Object.Instance(ch.AsObject()).ID()]; ok {
+				if h.resolveSlot(cid) != nil {
+					visit(cid)
+					walk(ch)
+				}
+				continue
+			}
+			walk(ch)
+		}
+	}
+	walk(rs.node)
 }
 
 func (h *Host) ScrollTo(id runtime.NodeID, x, y int) {
@@ -417,11 +686,11 @@ func (h *Host) FocusedID() runtime.NodeID {
 	if foc == Control.Nil {
 		return 0
 	}
-	focObjID := Object.Instance(foc.AsObject()).ID()
-	for i := 1; i < len(h.slots); i++ {
-		s := &h.slots[i]
-		if s.alive && s.ctrl != Control.Nil && Object.Instance(s.ctrl.AsObject()).ID() == focObjID {
-			return packNodeID(uint32(i), s.gen)
+	for cur := foc.AsNode(); cur != Node.Nil; cur = cur.GetParent() {
+		if id, ok := h.byObjID[Object.Instance(cur.AsObject()).ID()]; ok {
+			if s := h.resolveSlot(id); s != nil && !s.external {
+				return id
+			}
 		}
 	}
 	return 0
@@ -482,9 +751,13 @@ func (h *Host) StartTransition(id runtime.NodeID, dir anim.Direction, spec anim.
 		s.cancelTween = nil
 		prev()
 	}
+	s.leaving = dir == anim.Leave
 	cancel := runControlTween(s.ctrl, dir, spec, func() {
 		if cur := h.resolveSlot(id); cur != nil {
 			cur.cancelTween = nil
+			if dir != anim.Leave {
+				cur.leaving = false
+			}
 		}
 		if onDone != nil {
 			onDone()

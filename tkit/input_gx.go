@@ -52,7 +52,9 @@ type _tInputRootBlock struct {
 	prev0      string
 	prev1      bool
 	prev2      bool
-	prev3      int
+	prev3      bool
+	prev4      bool
+	prev5      int
 	init       bool
 	prevClass0 uint8
 }
@@ -62,6 +64,7 @@ type TInput struct {
 	Placeholder runtime.In[string]
 	Error       runtime.In[string]
 	Disabled    runtime.In[bool]
+	AutoFocus   runtime.In[bool]
 	Secret      runtime.In[bool]
 	Clearable   runtime.In[bool]
 	MaxLength   runtime.In[int]
@@ -91,6 +94,11 @@ func (_v TInput) WithError[_gxV runtime.StringVal](v _gxV) TInput {
 
 func (_v TInput) WithDisabled[_gxV runtime.BoolVal](v _gxV) TInput {
 	_v.Disabled = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v TInput) WithAutoFocus[_gxV runtime.BoolVal](v _gxV) TInput {
+	_v.AutoFocus = runtime.ToInBool(v)
 	return _v
 }
 
@@ -132,10 +140,12 @@ func (u TInput) Mount(m *runtime.Assembler) {
 //line input.gx:7
 	u.Disabled = u.Disabled.WithDefault(false)
 //line input.gx:8
-	u.Secret = u.Secret.WithDefault(false)
+	u.AutoFocus = u.AutoFocus.WithDefault(false)
 //line input.gx:9
-	u.Clearable = u.Clearable.WithDefault(false)
+	u.Secret = u.Secret.WithDefault(false)
 //line input.gx:10
+	u.Clearable = u.Clearable.WithDefault(false)
+//line input.gx:11
 	u.MaxLength = u.MaxLength.WithDefault(0)
 	_b := &_tInputRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TInput, u.Mods, func(_ctx *runtime.Ctx) {
@@ -147,27 +157,23 @@ func (u TInput) Mount(m *runtime.Assembler) {
 	_n1 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TInput_0)
 	runtime.SetStatic(m, _n1, schema.PropGap, 4)
 	_b.n0 = m.ElemLeaf(schema.LineEdit, nil, style.LayoutSpec{})
-//line input.gx:33
-	m.BindControlRef(trackFocus(m, u.Disabled), _b.n0)
 //line input.gx:36
 	runtime.BindModel(m, _b.n0, schema.ModelText, u.Value)
 	runtime.On(m, _b.n0, schema.EvTextSubmit, func(_ev string) {
 		_ = _ev
-//line input.gx:42
+//line input.gx:44
 		u.Submit.Emit(m.Runtime(), _ev)
 	})
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-//line input.gx:44
+//line input.gx:46
 			return u.Clearable.Get() && u.Value.Get() != "" && !u.Disabled.Get()
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_n0 := m.ElemLeaf(schema.Button, _gxClasses_TInput_0, style.LayoutSpec{})
-//line input.gx:45
-			m.BindControlRef(trackFocus(m, falseIn()), _n0)
 			runtime.SetStatic(m, _n0, schema.PropText, "×")
 			runtime.OnAction(m, _n0, schema.EvClick, func() {
-//line input.gx:45
+//line input.gx:47
 				u.Value.Set(m.Runtime(), "")
 			})
 		}),
@@ -175,7 +181,7 @@ func (u TInput) Mount(m *runtime.Assembler) {
 	m.ElemEnd()
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
-//line input.gx:48
+//line input.gx:50
 			return u.Error.Get() != ""
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
@@ -183,7 +189,7 @@ func (u TInput) Mount(m *runtime.Assembler) {
 			_sb.n0 = m.ElemLeaf(schema.Label, _gxClasses_TInput_1, style.LayoutSpec{})
 			_host := m.Host()
 			m.WatchBlock(m.CurrentBlock(), false, func() {
-//line input.gx:49
+//line input.gx:51
 				_v0 := u.Error.Get()
 				if !_sb.init || _v0 != _sb.prev0 {
 					_sb.prev0 = _v0
@@ -210,9 +216,13 @@ func (u TInput) Mount(m *runtime.Assembler) {
 //line input.gx:38
 		_v1 := !u.Disabled.Get()
 //line input.gx:39
-		_v2 := u.Secret.Get()
+		_v2 := u.Disabled.Get()
 //line input.gx:40
-		_v3 := u.MaxLength.Get()
+		_v3 := u.AutoFocus.Get()
+//line input.gx:41
+		_v4 := u.Secret.Get()
+//line input.gx:42
+		_v5 := u.MaxLength.Get()
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n0, schema.PropPlaceholder.ID, _v0)
@@ -223,11 +233,19 @@ func (u TInput) Mount(m *runtime.Assembler) {
 		}
 		if !_b.init || _v2 != _b.prev2 {
 			_b.prev2 = _v2
-			_host.SetBool(_b.n0, schema.PropSecret.ID, _v2)
+			_host.SetBool(_b.n0, schema.PropDisabled.ID, _v2)
 		}
 		if !_b.init || _v3 != _b.prev3 {
 			_b.prev3 = _v3
-			_host.SetInt(_b.n0, schema.PropMaxLength.ID, _v3)
+			_host.SetBool(_b.n0, schema.PropAutoFocus.ID, _v3)
+		}
+		if !_b.init || _v4 != _b.prev4 {
+			_b.prev4 = _v4
+			_host.SetBool(_b.n0, schema.PropSecret.ID, _v4)
+		}
+		if !_b.init || _v5 != _b.prev5 {
+			_b.prev5 = _v5
+			_host.SetInt(_b.n0, schema.PropMaxLength.ID, _v5)
 		}
 		_b.init = true
 	})

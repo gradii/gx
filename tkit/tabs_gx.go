@@ -75,6 +75,8 @@ func (u TTabs) Mount(m *runtime.Assembler) {
 	runtime.SetStatic(m, _n0, schema.PropGap, 10)
 	m.ElemBeginStyled(schema.Panel, _gxClasses_TTabs_0, _gxLayout_TTabs_1)
 	_n1 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TTabs_1)
+//line tabs.gx:14
+	m.BindControlRef(&u.barRef, _n1)
 	runtime.SetStatic(m, _n1, schema.PropGap, 4)
 	m.Project(u.Bar)
 	m.ElemEnd()
@@ -110,8 +112,9 @@ var (
 type _tTabRootBlock struct {
 	runtime.BlockHead
 	n0         runtime.NodeID
-	prev0      string
-	prev1      bool
+	prev0      style.FocusMode
+	prev1      string
+	prev2      bool
 	init       bool
 	prevClass0 uint32
 }
@@ -163,10 +166,15 @@ func (u TTab) Mount(m *runtime.Assembler) {
 	})
 	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.Button, nil, style.LayoutSpec{}, u.Mods, true)
 //line tabs.gx:45
-	m.BindControlRef(trackFocus(m, u.Disabled), _b.n0)
+	m.BindControlRef(&u.btnRef, _b.n0)
 	runtime.OnAction(m, _b.n0, schema.EvClick, func() {
-//line tabs.gx:50
+//line tabs.gx:51
 		u.selectSelf()
+	})
+	runtime.On(m, _b.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
+		_ = _ev
+//line tabs.gx:52
+		u.onKeyDown(_ev)
 	})
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
@@ -180,23 +188,29 @@ func (u TTab) Mount(m *runtime.Assembler) {
 			runtime.SyncRootClassCombo(_host, _b.n0, schema.Button.BaseTheme, _gxClassCombos_TTab_0[_cMask0&0x1], _gxClasses_TTab_0, _gxCondClasses_TTab_0, _cMask0, style.LayoutSpec{}, u.Mods, _b.init)
 		}
 //line tabs.gx:48
-		_v0 := u.Label.Get()
+		_v0 := u.focusMode()
 //line tabs.gx:49
-		_v1 := u.Disabled.Get()
+		_v1 := u.Label.Get()
+//line tabs.gx:50
+		_v2 := u.Disabled.Get()
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
-			_host.SetString(_b.n0, schema.PropText.ID, _v0)
+			_host.SetLayout(_b.n0, style.LayoutSpec{Mask: style.LayoutHasFocusMode, FocusMode: _v0})
 		}
 		if !_b.init || _v1 != _b.prev1 {
 			_b.prev1 = _v1
-			_host.SetBool(_b.n0, schema.PropDisabled.ID, _v1)
+			_host.SetString(_b.n0, schema.PropText.ID, _v1)
+		}
+		if !_b.init || _v2 != _b.prev2 {
+			_b.prev2 = _v2
+			_host.SetBool(_b.n0, schema.PropDisabled.ID, _v2)
 		}
 		_b.init = true
 	})
 	m.LeaveAOT()
 }
 
-var _gxTView_TTabPanel = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TTabPanel", File: "tabs.gx", Line: 54}
+var _gxTView_TTabPanel = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "TTabPanel", File: "tabs.gx", Line: 56}
 
 var _gxLayout_TTabPanel_0 = style.LayoutSpec{Mask: style.LayoutHasSizeFlagsH | style.LayoutHasSizeFlagsV, SizeFlagsH: style.SizeExpandFill, SizeFlagsV: style.SizeExpandFill}
 
@@ -244,7 +258,7 @@ func (u TTabPanel) Mount(m *runtime.Assembler) {
 	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, _gxLayout_TTabPanel_0, u.Mods, false)
 	runtime.SetStatic(m, _n0, schema.PropGap, 8)
 	m.MountHiddenChildren(_n0, runtime.Fn(func() bool {
-//line tabs.gx:58
+//line tabs.gx:60
 		return !u.isActive()
 	}), runtime.ViewFunc(func(m *runtime.Assembler) {
 		m.Project(u.Children)

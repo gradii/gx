@@ -18,6 +18,7 @@ type MockNode struct {
 	SubSlot      runtime.SubSlotID
 	Children     map[runtime.SubSlotID][]runtime.NodeID
 	Visible      bool
+	Inert        bool
 	TestID       string
 	Layout       style.LayoutSpec
 	BaseTheme    runtime.BaseThemeKind
@@ -76,6 +77,30 @@ func (n *MockNode) Tooltip() string {
 		return ""
 	}
 	return n.Strings[schema.PropTooltip.ID]
+}
+
+// AriaLabel returns the accessibility name written via schema.PropAriaLabel.
+func (n *MockNode) AriaLabel() string {
+	if n == nil {
+		return ""
+	}
+	return n.Strings[schema.PropAriaLabel.ID]
+}
+
+// AriaDescription returns the accessibility description written via schema.PropAriaDescription.
+func (n *MockNode) AriaDescription() string {
+	if n == nil {
+		return ""
+	}
+	return n.Strings[schema.PropAriaDescription.ID]
+}
+
+// AriaLive returns the live-region mode written via schema.PropAriaLive.
+func (n *MockNode) AriaLive() string {
+	if n == nil {
+		return ""
+	}
+	return n.Strings[schema.PropAriaLive.ID]
 }
 
 // Bool reads a typed boolean property from the node.

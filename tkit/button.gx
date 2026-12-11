@@ -5,6 +5,7 @@ component (u *TButton) TButton(
 	in Icon: string = "",
 	in Variant: ButtonVariant = VariantSecondary,
 	in Disabled: bool = false,
+	in AutoFocus: bool = false,
 	in Tooltip: string = "",
 	out Click(),
 	out RightClick(),
@@ -37,7 +38,6 @@ component (u *TButton) TButton(
 	</style>
 
 	<Button
-		ref={trackFocus(m, u.Disabled)}
 		class="base"
 		class:primary={u.Variant.Get() == VariantPrimary}
 		class:danger={u.Variant.Get() == VariantDanger}
@@ -45,6 +45,7 @@ component (u *TButton) TButton(
 		label={u.Label.Get()}
 		icon={u.Icon.Get()}
 		disabled={u.Disabled.Get()}
+		autofocus={u.AutoFocus.Get()}
 		tooltip={u.Tooltip.Get()}
 		flat={u.Variant.Get() == VariantGhost}
 		@Click={u.Click.Emit(m.Runtime())}

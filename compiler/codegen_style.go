@@ -111,17 +111,23 @@ func (gc *genCtx) emitHoistedPools() string {
 }
 
 type layoutAccum struct {
-	hasH         bool
-	hasV         bool
-	hasMinW      bool
-	hasMinH      bool
-	hasFlex      bool
-	hasClip      bool
-	minWExpr     string
-	minHExpr     string
-	flexExpr     string
-	clipExpr     string
-	allHoistable bool
+	hasH            bool
+	hasV            bool
+	hasMinW         bool
+	hasMinH         bool
+	hasFlex         bool
+	hasClip         bool
+	hasFocusMode    bool
+	hasPreset       bool
+	hasMouseFilter  bool
+	minWExpr        string
+	minHExpr        string
+	flexExpr        string
+	clipExpr        string
+	focusModeExpr   string
+	presetExpr      string
+	mouseFilterExpr string
+	allHoistable    bool
 }
 
 func newLayoutAccum() layoutAccum {
@@ -130,7 +136,7 @@ func newLayoutAccum() layoutAccum {
 
 func (la *layoutAccum) addAttr(a AttrDecl, mountLets map[string]string, loops []forLoopCtx) bool {
 	switch a.Name {
-	case "expand", "flex", "clip", "minWidth", "minHeight":
+	case "expand", "flex", "clip", "minWidth", "minHeight", "focusMode", "preset", "mouseFilter":
 	default:
 		return false
 	}
@@ -167,13 +173,80 @@ func (la *layoutAccum) addAttr(a AttrDecl, mountLets map[string]string, loops []
 		la.hasMinH = true
 		la.minHExpr = val
 		return true
+	case "focusMode":
+		la.hasFocusMode = true
+		if a.Kind == AttrExpr {
+			la.focusModeExpr = val
+		} else {
+			switch strings.ToLower(strings.TrimSpace(a.Value)) {
+			case "none":
+				la.focusModeExpr = "style.FocusNone"
+			case "click":
+				la.focusModeExpr = "style.FocusClick"
+			default:
+				la.focusModeExpr = "style.FocusAll"
+			}
+		}
+		return true
+	case "preset":
+		la.hasPreset = true
+		if a.Kind == AttrExpr {
+			la.presetExpr = val
+		} else {
+			switch strings.ToLower(strings.TrimSpace(a.Value)) {
+			case "full", "full-rect":
+				la.presetExpr = "style.PresetFullRect"
+			case "center":
+				la.presetExpr = "style.PresetCenter"
+			case "center-left":
+				la.presetExpr = "style.PresetCenterLeft"
+			case "center-right":
+				la.presetExpr = "style.PresetCenterRight"
+			case "center-top":
+				la.presetExpr = "style.PresetCenterTop"
+			case "center-bottom":
+				la.presetExpr = "style.PresetCenterBottom"
+			case "top-right":
+				la.presetExpr = "style.PresetTopRight"
+			case "bottom-left":
+				la.presetExpr = "style.PresetBottomLeft"
+			case "bottom-right":
+				la.presetExpr = "style.PresetBottomRight"
+			case "left-wide":
+				la.presetExpr = "style.PresetLeftWide"
+			case "right-wide":
+				la.presetExpr = "style.PresetRightWide"
+			case "top-wide":
+				la.presetExpr = "style.PresetTopWide"
+			case "bottom-wide":
+				la.presetExpr = "style.PresetBottomWide"
+			default:
+				la.presetExpr = "style.PresetTopLeft"
+			}
+		}
+		return true
+	case "mouseFilter":
+		la.hasMouseFilter = true
+		if a.Kind == AttrExpr {
+			la.mouseFilterExpr = val
+		} else {
+			switch strings.ToLower(strings.TrimSpace(a.Value)) {
+			case "ignore":
+				la.mouseFilterExpr = "style.MouseIgnore"
+			case "pass":
+				la.mouseFilterExpr = "style.MousePass"
+			default:
+				la.mouseFilterExpr = "style.MouseStop"
+			}
+		}
+		return true
 	default:
 		return false
 	}
 }
 
 func (la *layoutAccum) isEmpty() bool {
-	return !la.hasH && !la.hasV && !la.hasMinW && !la.hasMinH && !la.hasFlex && !la.hasClip
+	return !la.hasH && !la.hasV && !la.hasMinW && !la.hasMinH && !la.hasFlex && !la.hasClip && !la.hasFocusMode && !la.hasPreset && !la.hasMouseFilter
 }
 
 func (gc *genCtx) finishLayoutExpr(la layoutAccum, forceStyleExpr bool) (expr string, nonEmpty bool) {
@@ -205,6 +278,15 @@ func (gc *genCtx) finishLayoutExpr(la layoutAccum, forceStyleExpr bool) (expr st
 	if la.hasClip {
 		masks = append(masks, "style.LayoutHasClip")
 	}
+	if la.hasFocusMode {
+		masks = append(masks, "style.LayoutHasFocusMode")
+	}
+	if la.hasPreset {
+		masks = append(masks, "style.LayoutHasPreset")
+	}
+	if la.hasMouseFilter {
+		masks = append(masks, "style.LayoutHasMouseFilter")
+	}
 
 	fields = append(fields, "Mask: "+strings.Join(masks, " | "))
 	if la.hasMinW || la.hasMinH {
@@ -229,6 +311,15 @@ func (gc *genCtx) finishLayoutExpr(la layoutAccum, forceStyleExpr bool) (expr st
 	}
 	if la.hasClip {
 		fields = append(fields, "ClipContents: "+la.clipExpr)
+	}
+	if la.hasFocusMode {
+		fields = append(fields, "FocusMode: "+la.focusModeExpr)
+	}
+	if la.hasPreset {
+		fields = append(fields, "Preset: "+la.presetExpr)
+	}
+	if la.hasMouseFilter {
+		fields = append(fields, "MouseFilter: "+la.mouseFilterExpr)
 	}
 
 	lit := "style.LayoutSpec{" + strings.Join(fields, ", ") + "}"
