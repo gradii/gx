@@ -1,5 +1,5 @@
 #!/bin/sh
-# Cross-platform headless Godot 4.7 test runner for gx/godot.
+# Cross-platform headless Godot 4.8 test runner for gx/godot.
 #
 # IMPORTANT: Do NOT pass Go package paths (like `../..` or `./app`) or `-v` to
 # `gd test` directly, because `gd test` forwards raw CLI args to the `godot`
@@ -21,7 +21,7 @@ if [ -z "${GODOT_BIN:-}" ]; then
     elif [ -x "/Applications/Godot.app/Contents/MacOS/godot" ]; then
         GODOT_BIN="/Applications/Godot.app/Contents/MacOS/godot"
     else
-        printf 'error: Godot 4.7 binary not found (set GODOT_BIN or add godot/godot4 to PATH)\n' >&2
+        printf 'error: Godot 4.8 binary not found (set GODOT_BIN or add godot/godot4 to PATH)\n' >&2
         exit 1
     fi
 fi

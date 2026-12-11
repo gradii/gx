@@ -9,7 +9,7 @@ set -euo pipefail
 #   bash .cnb/ci.sh test   standard (CGO_ENABLED=0), -tags=sigdebug, and -race test suites
 #   bash .cnb/ci.sh wasm   GOOS=js GOARCH=wasm pure-Go core test suite via go_js_wasm_exec
 #   bash .cnb/ci.sh build  native pure-Go, cmd/gx CLI, WASM, godot host, and gallery c-shared builds
-#   bash .cnb/ci.sh godot  headless Godot 4.7 integration tests (requires GODOT_BIN / godot in PATH)
+#   bash .cnb/ci.sh godot  headless Godot 4.8 integration tests (requires GODOT_BIN / godot in PATH)
 #   bash .cnb/ci.sh all    run vet, test, wasm, and build in order
 
 mode=${1:-}
@@ -129,7 +129,7 @@ run_build() {
 }
 
 run_godot() {
-  echo "==> headless Godot 4.7 integration tests"
+  echo "==> headless Godot 4.8 integration tests"
   bash godot/scripts/gd-test.sh
 }
 

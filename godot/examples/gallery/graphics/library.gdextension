@@ -1,7 +1,7 @@
 [configuration]
 
 entry_symbol = "cgo_extension_init"
-compatibility_minimum = "4.7.2"
+compatibility_minimum = "4.8"
 
 [libraries]
 

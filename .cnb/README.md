@@ -19,7 +19,7 @@ Run the entire CI suite locally in one command:
 bash .cnb/ci.sh all
 ```
 
-When Godot 4.7 is installed locally, run the headless Godot integration & Gallery suite with:
+When Godot 4.8 is installed locally, run the headless Godot integration & Gallery suite with:
 
 ```bash
 bash .cnb/ci.sh godot
