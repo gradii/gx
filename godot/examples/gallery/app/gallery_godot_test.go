@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gradii/gx/godot"
@@ -12,6 +13,7 @@ import (
 	"graphics.gd/classdb/BaseButton"
 	"graphics.gd/classdb/Control"
 	"graphics.gd/classdb/Engine"
+	"graphics.gd/classdb/Label"
 	"graphics.gd/classdb/SceneTree"
 	_ "graphics.gd/startup"
 	"graphics.gd/variant/Callable"
@@ -137,9 +139,43 @@ func TestGalleryFullMountThemeSwitchTabsPortalVisibilityCrashRecoveryAndCleanTea
 			t.Fatal("expected <Portal> in OverlayRoot to restore Visible == true when 'controls' tab reactivates")
 		}
 
-		// Close TSelect dropdown cleanly before exercising remaining tabs.
+		// Close TSelect dropdown cleanly before exercising imperative OpenOverlay, C++ Tween & remaining tabs.
 		Object.Call(selRootNode.GetChild(0), "emit_signal", "pressed")
 		gxApp.Flush()
+
+		// Exercise native C++ Pulse Tween micro-interaction and imperative OpenOverlay[string] typed result flow.
+		pulseBtnID, ok := gxApp.Host().FindByTestID("btn-pulse-tween")
+		if !ok {
+			t.Fatal("missing btn-pulse-tween")
+		}
+		pulseBtnNode, _ := gxApp.Host().NodeOf(pulseBtnID)
+		Object.Call(pulseBtnNode, "emit_signal", "pressed")
+		gxApp.Flush()
+
+		openOvBtnID, ok := gxApp.Host().FindByTestID("btn-imperative-overlay")
+		if !ok {
+			t.Fatal("missing btn-imperative-overlay")
+		}
+		openOvBtnNode, _ := gxApp.Host().NodeOf(openOvBtnID)
+		Object.Call(openOvBtnNode, "emit_signal", "pressed")
+		gxApp.Flush()
+
+		acceptBtnID, ok := gxApp.Host().FindByTestID("confirm-overlay-accept")
+		if !ok {
+			t.Fatal("expected imperative OpenOverlay dialog confirm-overlay-accept mounted")
+		}
+		acceptBtnNode, _ := gxApp.Host().NodeOf(acceptBtnID)
+		Object.Call(acceptBtnNode, "emit_signal", "pressed")
+		gxApp.Flush()
+
+		resLblID, ok := gxApp.Host().FindByTestID("lbl-overlay-result")
+		if !ok {
+			t.Fatal("missing lbl-overlay-result")
+		}
+		resLblNode, _ := gxApp.Host().NodeOf(resLblID)
+		if lbl, ok := Object.As[Label.Instance](resLblNode); !ok || !strings.Contains(lbl.Text(), "deployed:Asteroid Alpha") {
+			t.Fatalf("expected typed OpenOverlay result 'deployed:Asteroid Alpha', got %q", lbl.Text())
+		}
 
 		// Switch themes via themeSig -> LightTokens -> DarkTokens.
 		themeSig.Set(style.LightTokens())

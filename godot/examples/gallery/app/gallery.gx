@@ -15,6 +15,7 @@ component (g *GalleryView) GalleryView(
 		.topbar { padding: 10 16; radius: 8; bg: $surface.elevated; border: 1 $border.default; }
 		.brand { font-size: 18; bold: true; color: $text.primary; }
 		.subtitle { font-size: 13; color: $text.secondary; }
+		.hint { font-size: 12; color: $text.secondary; }
 	</style>
 
 	<Panel class="shell" expand="both" testID="gallery-root">
@@ -22,7 +23,7 @@ component (g *GalleryView) GalleryView(
 			<tkit.TToastViewport />
 			<Panel class="topbar" expand="h">
 				<HBox gap=10 expand="h">
-					<Label class="brand" text="gx — Signal-Driven UI Component Gallery" />
+					<Label class="brand" text="gx — Signal-Driven UI Component Gallery (Godot 4.8)" />
 					<Label class="subtitle" text={g.themeLabel()} expand="h" />
 					<tkit.TButton Label={g.toggleThemeButtonText()} @Click={g.toggleTheme()} testID="btn-toggle-theme" />
 					<tkit.TButton Label="Toast" @Click={g.pushSampleToast()} testID="btn-push-toast" />
@@ -38,25 +39,38 @@ component (g *GalleryView) GalleryView(
 				</:Bar>
 				<tkit.TTabPanel ID="controls" expand="both">
 					<HBox gap=12 expand="both">
-						<tkit.TCard Title="Two-Way Signal Controls" expand="both">
-							<tkit.TInput
-								model:Value={g.projectName}
-								Placeholder="Enter colony or project name..."
-								Error={g.projectNameError()}
-								Clearable=true
-								testID="gallery-input-name"
-							/>
-							<HBox gap=12 expand="h">
-								<tkit.TCheckbox model:Checked={g.autoSave} Label="Enable Auto-Save" />
-								<tkit.TSwitch model:Checked={g.telemetry} Label="Frame Telemetry" />
-							</HBox>
-							<Label text={fmt.Sprintf("Master Volume: %.0f%%", g.volume.Get())} />
-							<tkit.TSlider model:Value={g.volume} Min=0.0 Max=100.0 Step=1.0 />
-							<tkit.TNumberInput model:Value={g.volume} Min=0.0 Max=100.0 Step=5.0 />
-							<tkit.TProgress Value={g.volume.Get()} />
-						</tkit.TCard>
-						<tkit.TCard Title="Overlays, Menus & Tooltips" expand="both">
-							<Label text="Select Target Backend:" />
+						<Panel ref={&g.pulseCardRef} expand="both">
+							<tkit.TCard Title="Two-Way Signal Controls & C++ @tween" expand="both">
+								<tkit.TInput
+									model:Value={g.projectName}
+									Placeholder="Enter colony or project name..."
+									Error={g.projectNameError()}
+									Clearable=true
+									testID="gallery-input-name"
+								/>
+								<HBox gap=12 expand="h">
+									<tkit.TCheckbox model:Checked={g.autoSave} Label="Enable Auto-Save" />
+									<tkit.TSwitch model:Checked={g.telemetry} Label="Frame Telemetry" />
+								</HBox>
+								@let volText = fmt.Sprintf("Master Volume: %.0f%%", g.volume.Get())
+								<Label text={volText} />
+								<tkit.TSlider model:Value={g.volume} Min=0.0 Max=100.0 Step=1.0 />
+								<tkit.TNumberInput model:Value={g.volume} Min=0.0 Max=100.0 Step=5.0 />
+								<ProgressBar
+									value={g.volume.Get()}
+									@tween:value="180ms cubic"
+									ariaLabel="Master volume meter"
+									expand="h"
+									testID="gallery-tween-progress"
+								/>
+								<HBox gap=8 expand="h">
+									<tkit.TButton Label="Pulse Card (C++ Tween)" @Click={g.pulseControlsCard()} testID="btn-pulse-tween" />
+									<Label class="hint" text="Shortcuts: Cmd/Ctrl+T Theme · Cmd/Ctrl+K Confirm · Cmd/Ctrl+M Modal" expand="h" />
+								</HBox>
+							</tkit.TCard>
+						</Panel>
+						<tkit.TCard Title="Overlays, Portals, Menus & FocusTrap" expand="both">
+							<Label text="Select Target Backend (Typeahead + Arrow Keys):" />
 							<tkit.TSelect Options={g.backendOptions} model:Value={g.selectedBackend} Searchable=true testID="gallery-select-backend" />
 							<HBox gap=10 expand="h">
 								<tkit.TMenu model:Open={g.menuOpen} Items={g.quickActions} @Select={g.onQuickAction}>
@@ -79,6 +93,10 @@ component (g *GalleryView) GalleryView(
 									<tkit.TButton Label="Hover Tooltip" />
 								</tkit.TTooltip>
 							</HBox>
+							<HBox gap=10 expand="h">
+								<tkit.TButton Label="Confirm Action (OpenOverlay)" Variant={g.primaryVariant()} @Click={g.openConfirmOverlay()} testID="btn-imperative-overlay" />
+								<Label class="hint" text={g.overlayResultText()} expand="h" testID="lbl-overlay-result" />
+							</HBox>
 						</tkit.TCard>
 					</HBox>
 				</tkit.TTabPanel>
@@ -97,9 +115,10 @@ component (g *GalleryView) GalleryView(
 						<:First>
 							<VBox gap=8 expand="both">
 								<tkit.TAccordion Title="Engine Architecture" model:Open={g.accArchOpen}>
-									<Label text="1. Zero-VDOM Block + Fine-Grained CreateWatch" />
-									<Label text="2. Depth-Sorted Topological Flush Queue" />
+									<Label text="1. Zero-VDOM Block + Fine-Grained CreateWatch (104 B BlockHead)" />
+									<Label text="2. Depth-Sorted Topological Flush Queue (0 allocs/op)" />
 									<Label text="3. Schedule-Time effHidden Zero-CPU Suspension" />
+									<Label text="4. Zero-Dep Static Role-Flow Analyzer (gx check)" />
 								</tkit.TAccordion>
 								<tkit.TAccordion Title="Active Colony Summary" model:Open={g.accStatsOpen}>
 									<Label text={fmt.Sprintf("Project: %s", g.projectName.Get())} />
@@ -128,7 +147,7 @@ component (g *GalleryView) GalleryView(
 					</HBox>
 				</tkit.TTabPanel>
 			</tkit.TTabs>
-			<tkit.TDialog model:Open={g.modalOpen} Title="Nested Overlay LIFO Stack Test">
+			<tkit.TDialog model:Open={g.modalOpen} Title="Nested Overlay LIFO Stack & FocusTrap Test">
 				<:Footer>
 					<tkit.TButton Label="Close" @Click={g.closeSettingsModal()} />
 				</:Footer>

@@ -1,29 +1,112 @@
-# `gx` — Signal-Driven Declarative UI & Component Library for Go + Godot 4.7
+# `gx` — Signal-Driven Declarative UI & Component Library for Go 1.27+ & Godot 4.8
 
-`github.com/gradii/gx` is a zero-VDOM, zero-reflection, fine-grained Signal UI framework and component library for **Go 1.27+** and **Godot 4.7 (`graphics.gd`)**.
+`github.com/gradii/gx` is a zero-VDOM, zero-reflection, fine-grained Signal UI framework and component library for **Go 1.27+** and **Godot 4.8 (`graphics.gd`)**.
 
 ## Highlights
 
-- **Unified Target (`runtime.View` + `runtime.BlockHead` in `gx/runtime`)**: Author UI either in **100% Pure Go (`gx/ui`, Option A)** or in **AOT-compiled `.gx` templates (`cmd/gx`, Option B)** — both compile to the exact same zero-VDOM `BlockHead` + `CreateWatch` instruction kernel and interoperate freely.
-- **0-Alloc Steady-State & 0-CPU Hidden Suspension**: Depth-sorted topological `Tree.Flush()` (`~63 ns/op, 0 B/op, 0 allocs/op`) and schedule-time `effHidden` suspension for hidden tabs, drawers, and panels.
+- **Dual-Track Isomorphic Target (`runtime.View` + 104-Byte `runtime.BlockHead`)**: Author UI either in **100% Pure Go (`gx/ui`)** or in **AOT-compiled `.gx` single-file templates (`cmd/gx`)** — both compile to the exact same zero-VDOM `BlockHead` + `CreateWatch` instruction kernel and interoperate seamlessly.
+- **Zero-Alloc Value/Model Type Unions & AOT `With*` Builders**: Go 1.27 generic union methods (`Elem.Text(sigOrLitOrFn)`, `Elem.ModelText(sig)`, `TButton{}.WithLabel(...).WithClick(...)`) keep static literals on a `0`-closure, `0`-Watch fast path while unifying signals, computed values, and closures under a single method name.
+- **0-Alloc Steady-State & 0-CPU Idle/Hidden Suspension**: Depth-sorted topological `Tree.Flush()` (`~60 ns/op, 0 B/op, 0 allocs/op`), schedule-time `effHidden` suspension for hidden tabs/panels, and edge-triggered Godot wakeup (`SetProcess(false)` across idle frames).
+- **100% Native Godot 4.8 C++ `Tween` Choreography (`gx/anim`)**: Declarative `@transition` (with two-phase `Slot`-bound `Leave` animations on `@if`/`@for`), zero-flush `@tween:<prop>` live property interpolation, and imperative `ControlHandle.Tween` (`Chain`, `Parallel`, `Pulse`, `Shake`) executed entirely by Godot's C++ `SceneTree` (`0` per-frame CGo callbacks).
+- **Angular CDK Portals, Multi-Overlay `FocusTrap` & Keyboard Shortcuts**:
+  - `gx/portal`: 1:1 port of `@angular/cdk/portal` (`ComponentPortal[T]`, `TemplatePortal[C]`, `NodePortal`, `HostOutlet`, `<PortalTemplate>`, `<PortalOutlet>`) plus imperative `headless.OpenOverlay[R]` with typed close results.
+  - `gx/headless` & Godot 4.8 Accessibility: Live scene-tree `FocusablesIn` modal+popover `Tab` focus trapping, Godot 4.8 `SetFocusBehaviorRecursive` background inertness (`SetInert`), WAI-ARIA roving tabindex (`TTabs`) & typeahead (`TMenu`/`TSelect`), `ariaLabel`/`ariaDescription`/`ariaLive`, and component-scoped `ShortcutRegistry` (`CmdOrCtrl+K` with US physical-key fallback for non-Latin input layouts).
+- **Built-In Zero-Dependency Static Role-Flow Analyzer (`gx check`)**: Pure Go stdlib `go/types` + in-memory `.gx` `SourceMap` analyzer enforcing 7 deterministic reactive, DI, repeater-key, slice-signal, and concurrency rules (`GX1001`–`GX1008`) at `0` false positives.
 - **Strict Dual-Module Isolation**:
-  - `github.com/gradii/gx` (root module): **100% pure Go (`CGO_ENABLED=0`)**, depending only on `github.com/gradii/signals` + Go stdlib — millisecond unit tests in `gx/gxtest`.
-  - `github.com/gradii/gx/godot` (`./godot` sub-module): Godot 4.7 + `graphics.gd` host with generational slot pooling, stack-keyed `ThemeCache` variation compilation + $O(K)$ live token hot-swap, CJK IME pre-edit guard, native C++ `Tween` transitions, 4-edge auto-flip overlay placement, and the 4-stage `UIRootNode` input funnel.
-- **16+ Core `T*` Components (`gx/tkit`)**: `TVBox`, `THBox`, `TBox`, `TCard`, `TSplitPane`, `TAccordion`, `TErrorBoundary`, `TButton`, `TInput`, `TNumberInput`, `TCheckbox`, `TSwitch`, `TSlider`, `TProgress`, `TTabs`/`TTab`/`TTabPanel`, `TSelect`, `TTree`, `TVirtualList` (16-way `HeightTree`, 100k+ rows), `TTable`, `TDialog`, `TPopover`, `TMenu`, `TTooltip`, `TToastViewport`, and `TRichText` (15-node strongly-typed AST + `SanitizePolicy`).
+  - `github.com/gradii/gx` (root module): **100% pure Go (`CGO_ENABLED=0`)**, depending **only** on `github.com/gradii/signals` + Go 1.27 stdlib — full `GOOS=js GOARCH=wasm` compatibility and sub-millisecond headless tests in `gx/gxtest`.
+  - `github.com/gradii/gx/godot` (`./godot` sub-module): Godot 4.8 + `graphics.gd` host with generational slot pooling, stack-keyed `ThemeCache` ($O(K)$ live token hot-swap), CJK IME pre-edit deferral, 4-edge auto-flip popup anchoring, and the 4-stage `UIRootNode` input funnel.
 
-## Quick Verification
+---
+
+## Dual-Track Authoring
+
+### Option A — Pure Go (`gx/ui` + `gx/tkit`)
+
+```go
+func CounterCard() runtime.View {
+	return ui.Comp("CounterCard", func(c *runtime.Ctx) runtime.View {
+		count := runtime.Signal(c, 0)
+		headless.BindShortcut(c, "CmdOrCtrl+K", func() { count.Set(0) })
+
+		return tkit.TCard{}.
+			WithTitle("Pure-Go Reactive Card").
+			WithChildren(
+				ui.Text(func() string { return fmt.Sprintf("Count: %d", count.Get()) }),
+				ui.ProgressBar().Value(func() float64 { return float64(count.Get() % 100) }).
+					TweenValue(180*time.Millisecond, anim.TransCubic, anim.EaseOut),
+				tkit.TButton{}.
+					WithLabel("Increment").
+					WithVariant(tkit.VariantPrimary).
+					WithClick(func() { count.Set(count.Get() + 1) }),
+			)
+	})
+}
+```
+
+### Option B — AOT `.gx` Single-File Templates (`cmd/gx`)
+
+```html
+package hud
+
+import "fmt"
+
+component (u *MeterCard) MeterCard(
+	in Title: string = "Reactor",
+	model Level: float64 = 50.0,
+	out Triggered(level float64),
+) {
+	<style>
+		.card { padding: 12; radius: 8; bg: $surface.card; border: 1 $border.default; }
+		.warn { border: 1 $danger; }
+	</style>
+
+	@let danger = u.Level.Get() >= 85.0
+	<VBox class="card" class:warn={danger} gap=8>
+		<Label text={fmt.Sprintf("%s: %.0f%%", u.Title.Get(), u.Level.Get())} />
+		<ProgressBar value={u.Level.Get()} @tween:value="180ms cubic" ariaLabel={u.Title.Get()} expand="h" />
+		<HSlider model:Value={u.Level} min=0 max=100 step=1 />
+		@if danger {
+			<Button text="Vent Pressure" @transition:fade=140ms @Click={u.Triggered.Emit(m.Runtime(), u.Level.Get())} />
+		}
+	</VBox>
+}
+```
+
+---
+
+## Static Role-Flow Analyzer (`gx check`)
+
+`gx check` compiles `.gx` templates **in memory** (without writing `*_gx.go` files), maps diagnostics back to `.gx:line:col`, and verifies Go + `.gx` code against 7 deterministic rules:
+
+| Rule | Description |
+|---|---|
+| `GX1001` | Direct `.Get()` or `fmt.Sprint*`/`Printf` on a `Signal`/`In`/`Model` during one-time `roleSetup` (wrap intentional snapshots in `Runtime().UntrackDo`) |
+| `GX1002` | Mutating a `Signal`/`LinkedSignal`/`Model` or emitting `Out`/`Action` inside a read-only tracked computation (`NG0600`) |
+| `GX1003` | Calling constructor-only `Token.Provide*`/`Inject*` or `Ctx.After*Render` outside `roleSetup`/`roleFactory` (`NG0203`) |
+| `GX1004` | Allocating `Signal`/`SliceSignal`/`Computed`/`LinkedSignal`/`Effect`/`NewRef` inside a tracked read-only closure |
+| `GX1006` | Constant repeater key (`NG0955`) or taking `&item` address of a local value variable in `ui.For` / `@for (...; track ...)` |
+| `GX1007` | Creating a slice or map `Signal` without `runtime.SliceSignal` or explicit `signals.SignalOptions{Equal: ...}` |
+| `GX1008` | Accessing main-thread `Signal`/`In`/`Model`/`Host`/`ControlHandle`/`Ref` from a background goroutine without `Runtime().ScheduleAsync` |
+
+Explicit per-line suppression (for intentional negative panic tests) requires an explicit rule code: `//gx:ignore GX1002`.
+
+---
+
+## CLI & Verification
 
 ```bash
-# 1. Pure-Go Core, Compiler, Headless & 16+ T* Components (CGO_ENABLED=0)
-CGO_ENABLED=0 go test -v ./...
-CGO_ENABLED=0 go test -tags=sigdebug ./...
-go test -race ./...
-CGO_ENABLED=0 go test -bench=. -benchmem ./gxtest ./headless
+# 1. Format, Static Role-Flow Vet & AOT Codegen (.gx -> *_gx.go)
+GOWORK=off CGO_ENABLED=0 go run ./cmd/gx fmt -l ./...
+GOWORK=off CGO_ENABLED=0 go run ./cmd/gx check -tests ./...
+GOWORK=off CGO_ENABLED=0 go run ./cmd/gx generate ./...
 
-# 2. Compile .gx Templates
-go run ./cmd/gx generate ./...
+# 2. Full Pure-Go CI Suite (vet, default/sigdebug/-race tests, js/wasm tests, all builds)
+bash .cnb/ci.sh all
 
-# 3. Godot 4.7 Integration Tests & Interactive Gallery
+# 3. 0-Alloc Steady-State Benchmarks
+GOWORK=off CGO_ENABLED=0 go test -run='^$' -bench=. -benchmem ./gxtest ./headless
+
+# 4. Godot 4.8 Headless Integration Tests & Interactive Gallery
 bash ./godot/scripts/gd-test.sh
-cd ./godot/examples/gallery && gd run
+cd ./godot/examples/gallery && go tool gd run
 ```

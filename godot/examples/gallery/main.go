@@ -1,13 +1,13 @@
-// Command gallery boots the standalone Godot 4.7 interactive Component Gallery
+// Command gallery boots the standalone Godot 4.8 interactive Component Gallery
 // for github.com/gradii/gx.
 //
 // Run interactively from this directory with:
 //
-//	gd run
+//	go tool gd run
 //
 // Or run headless smoke verification with:
 //
-//	gd run --headless -- --smoke-quit
+//	godot --headless --path ./graphics -- --smoke-quit
 package main
 
 import (

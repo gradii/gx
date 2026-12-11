@@ -13,3 +13,4 @@ godot/examples/gallery/graphics/**/*.uid
 **/releases/
 
 docs/internal/
+.agents/

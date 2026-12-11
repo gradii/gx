@@ -1,11 +1,15 @@
 // Package app provides the interactive gx Component Gallery view shared between
-// the standalone Godot 4.7 launcher and headless integration tests.
+// the standalone Godot 4.8 launcher and headless integration tests.
 package app
 
 import (
 	"cmp"
 	"fmt"
+	"time"
 
+	"github.com/gradii/gx/anim"
+	"github.com/gradii/gx/headless"
+	"github.com/gradii/gx/portal"
 	"github.com/gradii/gx/richtext"
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
@@ -32,20 +36,23 @@ type ServiceMetricRow struct {
 }
 
 type galleryViewState struct {
-	themeCtrl       *signals.Signal[style.Tokens]
-	toasts          *tkit.ToastService
-	activeTab       *signals.Signal[string]
-	projectName     *signals.Signal[string]
-	autoSave        *signals.Signal[bool]
-	telemetry       *signals.Signal[bool]
-	volume          *signals.Signal[float64]
-	selectedBackend *signals.Signal[string]
-	menuOpen        *signals.Signal[bool]
-	popoverOpen     *signals.Signal[bool]
-	modalOpen       *signals.Signal[bool]
-	accArchOpen     *signals.Signal[bool]
-	accStatsOpen    *signals.Signal[bool]
-	treeSpec        *signals.Signal[schema.TreeSpec]
+	origin            runtime.Origin
+	themeCtrl         *signals.Signal[style.Tokens]
+	toasts            *tkit.ToastService
+	activeTab         *signals.Signal[string]
+	projectName       *signals.Signal[string]
+	autoSave          *signals.Signal[bool]
+	telemetry         *signals.Signal[bool]
+	volume            *signals.Signal[float64]
+	selectedBackend   *signals.Signal[string]
+	menuOpen          *signals.Signal[bool]
+	popoverOpen       *signals.Signal[bool]
+	modalOpen         *signals.Signal[bool]
+	accArchOpen       *signals.Signal[bool]
+	accStatsOpen      *signals.Signal[bool]
+	lastOverlayResult *signals.Signal[string]
+	treeSpec          *signals.Signal[schema.TreeSpec]
+	pulseCardRef      runtime.Ref[runtime.ControlHandle]
 
 	backendOptions []tkit.SelectOption
 	quickActions   []tkit.MenuItem
@@ -53,6 +60,7 @@ type galleryViewState struct {
 }
 
 func (g *GalleryView) Init(c *runtime.Ctx) {
+	g.origin = c.Origin()
 	g.themeCtrl, _ = ThemeControllerToken.TryInject(c)
 	g.toasts = tkit.ToastToken.Inject(c)
 
@@ -61,23 +69,30 @@ func (g *GalleryView) Init(c *runtime.Ctx) {
 	g.autoSave = runtime.Signal(c, true)
 	g.telemetry = runtime.Signal(c, true)
 	g.volume = runtime.Signal(c, 75.0)
-	g.selectedBackend = runtime.Signal(c, "godot47")
+	g.selectedBackend = runtime.Signal(c, "godot48")
 	g.menuOpen = runtime.Signal(c, false)
 	g.popoverOpen = runtime.Signal(c, false)
 	g.modalOpen = runtime.Signal(c, false)
 	g.accArchOpen = runtime.Signal(c, true)
 	g.accStatsOpen = runtime.Signal(c, true)
+	g.lastOverlayResult = runtime.Signal(c, "Overlay result: none")
+
+	// Component-scoped keyboard shortcuts (auto-unregistered on destroy, isolated under active modals).
+	headless.BindShortcut(c, "CmdOrCtrl+T", g.toggleTheme)
+	headless.BindShortcut(c, "CmdOrCtrl+M", g.openSettingsModal)
+	headless.BindShortcut(c, "CmdOrCtrl+K", g.openConfirmOverlay)
+	headless.BindShortcut(c, "CmdOrCtrl+R", func() { g.onQuickAction("reset") })
 
 	g.backendOptions = []tkit.SelectOption{
-		{Value: "godot47", Label: "Godot 4.7 + graphics.gd"},
+		{Value: "godot48", Label: "Godot 4.8 + graphics.gd"},
 		{Value: "gxtest", Label: "Pure-Go Headless gxtest"},
 		{Value: "custom", Label: "Custom Retained Host"},
 	}
 	g.quickActions = []tkit.MenuItem{
-		{ID: "snapshot", Label: "Capture Frame Snapshot"},
-		{ID: "gc", Label: "Verify 0-Alloc Steady State"},
+		{ID: "snapshot", Label: "Capture Frame Snapshot", Shortcut: "CmdOrCtrl+Shift+S"},
+		{ID: "confirm", Label: "Confirm via OpenOverlay", Shortcut: "CmdOrCtrl+K"},
 		{Separator: true},
-		{ID: "reset", Label: "Reset Form Defaults"},
+		{ID: "reset", Label: "Reset Form Defaults", Shortcut: "CmdOrCtrl+R"},
 	}
 	g.treeSpec = runtime.Signal(c, schema.TreeSpec{
 		Columns:             []schema.TreeColumn{{Title: "Package", Expand: true}, {Title: "CGO", MinWidth: 80}},
@@ -89,14 +104,15 @@ func (g *GalleryView) Init(c *runtime.Ctx) {
 				Key:   "core",
 				Cells: []string{"github.com/gradii/gx", "0 (Pure Go)"},
 				Children: []schema.TreeRow{
-					{Key: "runtime", Cells: []string{"gx/runtime (Block + Depth Queue + DI)", "0"}, Selectable: true},
-					{Key: "compiler", Cells: []string{"gx/compiler (.gx AOT Codegen)", "0"}, Selectable: true},
-					{Key: "tkit", Cells: []string{"gx/tkit (16 Core T* Components)", "0"}, Selectable: true},
+					{Key: "runtime", Cells: []string{"gx/runtime (104 B BlockHead + Depth Queue + DI)", "0"}, Selectable: true},
+					{Key: "portal", Cells: []string{"gx/portal (Angular CDK Component/Template/NodePortal)", "0"}, Selectable: true},
+					{Key: "compiler", Cells: []string{"gx/compiler + vet (.gx AOT + 7 Static Role Rules)", "0"}, Selectable: true},
+					{Key: "tkit", Cells: []string{"gx/tkit (16+ Core T* Components + FocusTrap)", "0"}, Selectable: true},
 				},
 			},
 			{
 				Key:        "godot",
-				Cells:      []string{"github.com/gradii/gx/godot", "GDExtension"},
+				Cells:      []string{"github.com/gradii/gx/godot (Godot 4.8 + C++ Tween)", "GDExtension"},
 				Selectable: true,
 			},
 		},
@@ -160,6 +176,61 @@ func (g *GalleryView) pushSampleToast() {
 	g.toasts.Success("Signal Toast delivered via hierarchical ToastToken DI!")
 }
 
+func (g *GalleryView) pulseControlsCard() {
+	h, ok := g.pulseCardRef.Get()
+	if !ok || h == nil {
+		return
+	}
+	if len(g.projectName.Get()) == 0 {
+		h.Tween(anim.Shake(6, 220*time.Millisecond))
+		return
+	}
+	h.Tween(anim.Pulse(1.03, 160*time.Millisecond))
+}
+
+func (g *GalleryView) overlayResultText() string {
+	return g.lastOverlayResult.Get()
+}
+
+func (g *GalleryView) openConfirmOverlay() {
+	content := portal.NewComponentPortal(ui.Comp("ConfirmDeployModal", func(c *runtime.Ctx) runtime.View {
+		inj := c.Injector()
+		proj := ""
+		c.Runtime().UntrackDo(func() {
+			proj = g.projectName.Get()
+		})
+		return ui.Center(
+			tkit.TCard{}.
+				WithTitle("Confirm Colony Deployment").
+				WithTestID("confirm-overlay-card").
+				WithChildren(
+					ui.Label(fmt.Sprintf("Deploy configuration for %q with Godot 4.8 FocusTrap?", proj)),
+					ui.HBox(
+						tkit.TButton{}.
+							WithLabel("Cancel").
+							WithClick(func() { headless.CloseOverlay(inj) }).
+							WithTestID("confirm-overlay-cancel"),
+						tkit.TButton{}.
+							WithLabel("Deploy").
+							WithVariant(tkit.VariantPrimary).
+							WithClick(func() { headless.CloseOverlayWith(inj, "deployed:"+proj) }).
+							WithTestID("confirm-overlay-accept"),
+					).Gap(8),
+				),
+		).ExpandBoth()
+	}), portal.WithTransition(anim.Scale(140*time.Millisecond, 0.95)))
+
+	ref := headless.OpenOverlay[string](g.origin, content, headless.ModalOverlayConfig())
+	ref.OnClosed(func(res string, ok bool) {
+		if ok {
+			g.lastOverlayResult.Set("Overlay result: " + res)
+			g.toasts.Success("Confirmed: " + res)
+		} else {
+			g.lastOverlayResult.Set("Overlay result: dismissed")
+		}
+	})
+}
+
 func (g *GalleryView) openSettingsModal()  { g.modalOpen.Set(true) }
 func (g *GalleryView) closeSettingsModal() { g.modalOpen.Set(false) }
 func (g *GalleryView) toggleMenu()         { g.menuOpen.Set(!g.menuOpen.Get()) }
@@ -173,7 +244,11 @@ func (g *GalleryView) projectNameError() string {
 }
 
 func (g *GalleryView) onQuickAction(id string) {
-	if id == "reset" {
+	switch id {
+	case "confirm":
+		g.openConfirmOverlay()
+		return
+	case "reset":
 		g.projectName.Set("Asteroid Alpha")
 		g.volume.Set(75.0)
 	}
@@ -188,7 +263,7 @@ func (g *GalleryView) onTreeSelect(key string) {
 // TVirtualList, sortable TTable, and interactive TErrorBoundary crash demo.
 func BuildGalleryRoot(srt *signals.Runtime) runtime.View {
 	const totalVirtual = 100_000
-	subsystems := [4]string{"runtime.Flush", "headless.HeightTree", "godot.ThemeCache", "compiler.AOT"}
+	subsystems := [4]string{"runtime.Flush", "headless.HeightTree", "godot.ThemeCache", "compiler.vet"}
 	vData := make([]VirtualLogRow, totalVirtual)
 	for i := 0; i < totalVirtual; i++ {
 		vData[i] = VirtualLogRow{
@@ -292,9 +367,8 @@ func BuildGalleryRoot(srt *signals.Runtime) runtime.View {
 		},
 	).Gap(10)
 
-	return GalleryView{
-		VirtualDemo: virtualDemo,
-		TableDemo:   tableDemo,
-		CrashDemo:   crashDemo,
-	}
+	return GalleryView{}.
+		WithVirtualDemo(virtualDemo).
+		WithTableDemo(tableDemo).
+		WithCrashDemo(crashDemo)
 }
