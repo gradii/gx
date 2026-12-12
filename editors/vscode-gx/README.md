@@ -110,7 +110,7 @@ cd editors/vscode-gx
 pnpm install
 pnpm run compile   # tsc --noEmit + esbuild -> dist/extension.js
 pnpm test          # grammar/regex/contribution/tokenization/unit/bundle validation
-pnpm run package   # vsce package -> gx-<version>.vsix
+pnpm run package   # vsce package -> vscode-gx-<version>.vsix
 ```
 
 `pnpm test` (`test/validate_grammar.mjs`) checks the following:
@@ -123,8 +123,8 @@ pnpm run package   # vsce package -> gx-<version>.vsix
 
 ## Automated Publishing (GitHub Actions)
 
-`.github/workflows/publish-vscode.yml` builds, tests, packages, and publishes **`gradii.gx`** automatically on:
-1. **Version tags**: pushing `vX.Y.Z` or `vscode-vX.Y.Z` (syncs `package.json` version, publishes to registries, and attaches `gx-X.Y.Z.vsix` to the GitHub Release).
+`.github/workflows/publish-vscode.yml` builds, tests, packages, and publishes **`gradii.vscode-gx`** automatically on:
+1. **Version tags**: pushing `vX.Y.Z` or `vscode-vX.Y.Z` (syncs `package.json` version, publishes to registries, and attaches `vscode-gx-X.Y.Z.vsix` to the GitHub Release).
 2. **`main` version bumps**: pushing a changed `"version"` in `editors/vscode-gx/package.json` to `main`.
 3. **Manual trigger (`workflow_dispatch`)**: 1-click **Run workflow** in GitHub Actions (supports optional `version`, `pre_release`, and `dry_run` inputs).
 

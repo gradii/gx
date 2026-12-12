@@ -36,7 +36,7 @@ permissions:
 
 jobs:
   publish:
-    name: Package & Publish gradii.gx
+    name: Package & Publish gradii.vscode-gx
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -81,15 +81,15 @@ jobs:
             raw_ver="${REF_NAME}"
           else
             # Branch push to main touching editors/vscode-gx/package.json:
-            # only publish when package.json was newly added or its version changed.
-            prev_ver=""
+            # publish when package.json was newly added or its <publisher>.<name>@<version> changed.
+            prev_id_ver=""
             if [[ -n "${BEFORE_SHA:-}" && "${BEFORE_SHA}" != "0000000000000000000000000000000000000000" ]]; then
               if git cat-file -e "${BEFORE_SHA}:editors/vscode-gx/package.json" 2>/dev/null; then
-                prev_ver=$(git show "${BEFORE_SHA}:editors/vscode-gx/package.json" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).version||''))")
+                prev_id_ver=$(git show "${BEFORE_SHA}:editors/vscode-gx/package.json" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const p=JSON.parse(s);console.log((p.publisher+'.'+p.name+'@'+p.version)||'');})")
               fi
             fi
-            if [[ "${prev_ver}" == "${pkg_ver}" ]]; then
-              echo "package.json version (${pkg_ver}) did not change on main; skipping publish."
+            if [[ "${prev_id_ver}" == "${ext_id}@${pkg_ver}" ]]; then
+              echo "package.json identity (${ext_id}@${pkg_ver}) did not change on main; skipping publish."
               echo "should_publish=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -120,7 +120,7 @@ jobs:
             '
           fi
 
-          vsix="gx-${clean_ver}.vsix"
+          vsix="vscode-gx-${clean_ver}.vsix"
           {
             echo "should_publish=true"
             echo "ext_id=${ext_id}"
