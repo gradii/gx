@@ -114,6 +114,8 @@ if [[ ! -f "build/distributions/$zip" ]]; then
   exit 1
 fi
 ls -l "build/distributions/$zip"
+echo "==> bash scripts/verify-plugin.sh --skip-build --zip build/distributions/$zip"
+bash scripts/verify-plugin.sh --skip-build --zip "build/distributions/$zip"
 
 # Normalize the token into PUBLISH_TOKEN (build.gradle.kts publishing.token reads it),
 # plus optional signing material (CERTIFICATE_CHAIN, PRIVATE_KEY, PRIVATE_KEY_PASSWORD).

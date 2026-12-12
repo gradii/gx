@@ -1,10 +1,6 @@
 // New code: switch between <stem>.gx and its hand-written <stem>.go companion (also from
 // <stem>_gx.go), mirroring editors/vscode-gx/src/extension.ts openCompanionGo.
 
-// The synchronous FileEditorManager/OpenInRightSplitAction open APIs are deprecated in GO-263 in
-// favor of suspend/navigation overloads that IU-251 (sinceBuild) does not have.
-@file:Suppress("DEPRECATION")
-
 package com.gradii.gx.intellij.actions
 
 import com.gradii.gx.intellij.util.GxPaths
@@ -13,7 +9,6 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.fileEditor.FileDocumentManager
-import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
@@ -93,11 +88,11 @@ class GxOpenCompanionGoAction : DumbAwareAction() {
             return
         }
         VfsUtil.markDirtyAndRefresh(false, false, false, created)
-        FileEditorManager.getInstance(project).openTextEditor(OpenFileDescriptor(project, created, content.length), true)
+        OpenFileDescriptor(project, created, content.length).navigate(true)
     }
 
     private fun open(project: Project, file: VirtualFile) {
-        FileEditorManager.getInstance(project).openTextEditor(OpenFileDescriptor(project, file), true)
+        OpenFileDescriptor(project, file).navigate(true)
     }
 }
 

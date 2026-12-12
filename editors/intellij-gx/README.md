@@ -41,9 +41,10 @@ Requires JDK 21. The wrapper pins Gradle 9.9.4 (IntelliJ Platform Gradle Plugin 
 
 ```bash
 cd editors/intellij-gx
-./gradlew test          # GxPathsTest, GxLexerTest, GxPlatformEditorTest, GxLspAndActionsTest (headless)
-./gradlew buildPlugin   # -> build/distributions/intellij-gx-0.1.2.zip
-./gradlew runIde        # sandbox IDE with the plugin installed
+./gradlew test                 # GxPathsTest, GxLexerTest, GxPlatformEditorTest, GxLspAndActionsTest (headless)
+./gradlew buildPlugin          # -> build/distributions/intellij-gx-0.1.2.zip
+bash scripts/verify-plugin.sh  # JetBrains intellij-plugin-verifier 1.411 against installed / cached IDEs
+./gradlew runIde               # sandbox IDE with the plugin installed
 ```
 
 Which IDE the build compiles and tests against:
@@ -70,6 +71,7 @@ Override the plugin version with `-PpluginVersion=X.Y.Z` (the default is `plugin
 | `src/main/kotlin/.../lsp` | `gx lsp` server support, missing-binary banner, VFS refresh on save |
 | `src/main/kotlin/.../actions` | Tools &#124; gx actions |
 | `src/main/kotlin/.../util/GxPaths.kt` | pure helpers ported from `vscode-gx/src/paths.ts` and gx/go/gopls resolution |
+| `scripts/verify-plugin.sh` | standalone [JetBrains IntelliJ Plugin Verifier](https://github.com/JetBrains/intellij-plugin-verifier) (`verifier-cli-1.411-all.jar`) runner enforcing zero compatibility or internal-API issues |
 
 ## Publishing
 

@@ -1,19 +1,19 @@
 // New code: open <stem>_gx.go (the `gx generate` AOT output) in a right split, mirroring
 // editors/vscode-gx/src/extension.ts openGeneratedGo (ViewColumn.Beside).
 
-// The synchronous FileEditorManager/OpenInRightSplitAction open APIs are deprecated in GO-263 in
-// favor of suspend/navigation overloads that IU-251 (sinceBuild) does not have.
-@file:Suppress("DEPRECATION")
-
 package com.gradii.gx.intellij.actions
 
 import com.gradii.gx.intellij.lsp.GxNotifications
 import com.gradii.gx.intellij.util.GxPaths
-import com.intellij.ide.actions.OpenInRightSplitAction
 import com.intellij.notification.NotificationType
+import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.ActionPlaces
+import com.intellij.openapi.actionSystem.ActionUiKind
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
+import com.intellij.openapi.actionSystem.DataContext
+import com.intellij.openapi.actionSystem.ex.ActionUtil
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
@@ -72,12 +72,28 @@ class GxOpenGeneratedGoAction : DumbAwareAction() {
         }
     }
 
-    /** openBeside opens [file] in a right (vertical) split, falling back to a regular editor tab. */
+    /** openBeside opens [file] in a right (vertical) split via public ActionManager API, falling back to a regular editor tab. */
     private fun openBeside(project: Project, file: VirtualFile) {
         if (project.isDisposed) return
-        val window = runCatching { OpenInRightSplitAction.openInRightSplit(project, file, null, true) }.getOrNull()
-        if (window == null) {
-            FileEditorManager.getInstance(project).openTextEditor(OpenFileDescriptor(project, file), true)
+        val descriptor = OpenFileDescriptor(project, file)
+        val splitAction = ActionManager.getInstance().getAction("OpenInRightSplit")
+        if (splitAction != null) {
+            val ctx = DataContext { dataId ->
+                when {
+                    CommonDataKeys.PROJECT.`is`(dataId) -> project
+                    CommonDataKeys.VIRTUAL_FILE.`is`(dataId) -> file
+                    CommonDataKeys.VIRTUAL_FILE_ARRAY.`is`(dataId) -> arrayOf(file)
+                    CommonDataKeys.NAVIGATABLE.`is`(dataId) -> descriptor
+                    else -> null
+                }
+            }
+            runCatching {
+                val event = AnActionEvent.createEvent(splitAction, ctx, null, ActionPlaces.UNKNOWN, ActionUiKind.NONE, null)
+                ActionUtil.performActionDumbAwareWithCallbacks(splitAction, event)
+            }
+        }
+        if (!FileEditorManager.getInstance(project).isFileOpen(file)) {
+            descriptor.navigate(true)
         }
     }
 }

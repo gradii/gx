@@ -146,7 +146,7 @@ run_intellij() {
   java -version
   bash "$script_dir/setup-gradle-mirror.sh"
   echo "==> ./gradlew test buildPlugin --no-daemon (editors/intellij-gx)"
-  (cd editors/intellij-gx && ./gradlew test buildPlugin --no-daemon)
+  (cd editors/intellij-gx && ./gradlew test buildPlugin --no-daemon && bash scripts/verify-plugin.sh --skip-build)
 }
 
 case "$mode" in
