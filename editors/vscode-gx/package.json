@@ -1,8 +1,8 @@
 {
   "name": "vscode-gx",
-  "displayName": "gx — Godot 4.8 Signal UI (.gx)",
-  "description": "Language support for github.com/gradii/gx .gx single-file components: 4-zone syntax highlighting, gx lsp (completion, hover, diagnostics, GX1001–GX1008 quick fixes, formatting, color swatches), companion file navigation, and .gx source-level debugging in gxtest and Godot 4.8.",
-  "version": "0.1.0",
+  "displayName": "gx — Godot Go Signal UI (.gx)",
+  "description": "Language support for github.com/gradii/gx .gx single-file components: 4-zone syntax highlighting, gx lsp (completion, hover, diagnostics, GX1001–GX1008 quick fixes, formatting, color swatches), companion file navigation, and .gx source-level debugging in gxtest and Godot.",
+  "version": "0.1.2",
   "publisher": "gradii",
   "icon": "images/icon.png",
   "license": "SEE LICENSE IN README.md",

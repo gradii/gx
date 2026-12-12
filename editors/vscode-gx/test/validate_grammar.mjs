@@ -178,6 +178,7 @@ ok(`${foldCases.length} folding samples checked`);
 section('4. package.json contribution consistency');
 const c = pkg.contributes;
 check(`${pkg.publisher}.${pkg.name}` === 'gradii.vscode-gx', 'extension ID is gradii.vscode-gx');
+check(pkg.displayName === 'gx — Godot Go Signal UI (.gx)', 'displayName is gx — Godot Go Signal UI (.gx)');
 check(pkg.icon === 'images/icon.png' && fs.existsSync(path.join(root, pkg.icon)), 'extension icon images/icon.png exists');
 if (pkg.icon && fs.existsSync(path.join(root, pkg.icon))) {
   const png = fs.readFileSync(path.join(root, pkg.icon));

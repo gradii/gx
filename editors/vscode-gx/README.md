@@ -1,6 +1,6 @@
-# gx for Visual Studio Code
+# gx — Godot Go Signal UI (.gx)
 
-Language support for [`github.com/gradii/gx`](https://github.com/gradii/gx) `.gx` single-file components (Go 1.27+ / Godot 4.8):
+Language support for [`github.com/gradii/gx`](https://github.com/gradii/gx) `.gx` single-file components (Go + Godot):
 
 - 4-zone syntax highlighting (Go header, `<style>` DSL, template markup, embedded Go `{ ... }`).
 - Language features from `gx lsp`: completion, hover, diagnostics with GX1001–GX1008 quick fixes, formatting, color swatches, navigation, CodeLens, and inlay hints.
