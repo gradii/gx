@@ -9,6 +9,7 @@
 # `"$GODOT_BIN" --headless -test.v` inside `graphics/`, restoring the gallery
 # c-shared library cleanly on exit.
 set -eu
+export GOWORK=off
 
 gallery_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../examples/gallery" && pwd)
 cd "$gallery_dir"

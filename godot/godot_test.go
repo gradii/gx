@@ -2805,3 +2805,176 @@ func TestGodotRichTextInlineSpriteIconsAndUnresolvedFallback(t *testing.T) {
 		}
 	})
 }
+
+// 19. PropThemeVariation ("variation") composes cleanly with <style> compiled GX_* TypeVariations without clobbering.
+func TestGodotThemeVariationPreservesCompiledClassVariationAndExplicitOverride(t *testing.T) {
+	runOnMain(t, func(t testing.TB) {
+		tree := requireSceneTree(t)
+		stage := mountStage(t, tree)
+
+		img := Image.CreateEmpty(20, 20, false, Image.FormatRgba8)
+		texSlice := ImageTexture.CreateFromImage(img).AsTexture2D()
+		resolver := &testNineSliceResolver{
+			slices: map[string]nineSliceEntry{
+				"r3_slice": {tex: texSlice, border: style.InsetsAll(4)},
+			},
+		}
+
+		artistTheme := Theme.New()
+		artistTheme.SetTypeVariation("CustomVar", "Button")
+		customSB := StyleBoxFlat.New()
+		customColor := Color.RGBA{R: 0.85, G: 0.32, B: 0.18, A: 1.0}
+		customSB.SetBgColor(customColor)
+		artistTheme.SetStylebox("normal", "CustomVar", customSB.AsStyleBox())
+
+		btnBaseCls := style.NewClass("r3.btn_base",
+			style.NineSlice("r3_slice"),
+			style.NineSliceTint(style.Hex(0xFFFFFF)),
+			style.PaddingAll(6),
+		)
+		btnActiveCls := style.NewClass("r3.btn_active",
+			style.NineSliceTint(style.Hex(0x38BDF8)),
+		)
+		panelSliceCls := style.NewClass("r3.panel_slice",
+			style.NineSlice("r3_slice"),
+			style.PaddingAll(8),
+		)
+		panelFlatCls := style.NewClass("r3.panel_flat",
+			style.Bg(style.Hex(0x1E293B)),
+			style.Radius(6),
+			style.PaddingAll(8),
+		)
+
+		srt := godot.NewRuntime()
+		btnVarSig := srt.NewSignal("")
+		activeSig := srt.NewSignal(false)
+		phaseSig := srt.NewSignal(1)
+
+		app := godot.MountApp(stage, ui.VBox(
+			ui.Button("Action").
+				Class(btnBaseCls).
+				ClassWhen(btnActiveCls, activeSig).
+				Variation(btnVarSig).
+				TestID("r3-btn"),
+			ui.Panel(ui.Label("Slice Panel")).
+				Class(panelSliceCls).
+				Variation("").
+				TestID("r3-panel-slice"),
+			ui.Panel(ui.Label("Flat Panel")).
+				Class(panelFlatCls).
+				Variation("").
+				TestID("r3-panel-flat"),
+			ui.When(func() bool { return phaseSig.Get() == 1 },
+				ui.Button("Ephemeral").
+					Class(btnBaseCls).
+					Variation("CustomVar").
+					TestID("r3-ephemeral"),
+			),
+			ui.When(func() bool { return phaseSig.Get() == 2 },
+				ui.Button("Recycled").
+					TestID("r3-recycled"),
+			),
+		), godot.MountOptions{
+			Runtime: srt,
+			HostOptions: godot.HostOptions{
+				BaseTheme: artistTheme,
+				Textures:  resolver,
+			},
+		})
+
+		tc := app.Host().ThemeCache()
+
+		// 1. Initial mount with variation="" MUST retain compiled GX_* variations and StyleBoxTexture / StyleBoxFlat.
+		btnID, ok := app.Host().FindByTestID("r3-btn")
+		if !ok {
+			t.Fatal("missing r3-btn")
+		}
+		btnNode, _ := app.Host().NodeOf(btnID)
+		btnCtrl, _ := Object.As[Control.Instance](btnNode)
+		baseVar := string(btnCtrl.ThemeTypeVariation())
+		if !strings.HasPrefix(baseVar, "GX_Button_") || !tc.Theme().IsTypeVariation(baseVar, "Button") {
+			t.Fatalf("expected r3-btn with variation=\"\" to retain compiled GX_Button_* variation, got %q", baseVar)
+		}
+		if sbt, ok := Object.As[StyleBoxTexture.Instance](btnCtrl.GetThemeStylebox("normal")); !ok || sbt == StyleBoxTexture.Nil {
+			t.Fatal("expected r3-btn with variation=\"\" to resolve 9-slice StyleBoxTexture")
+		}
+
+		psID, _ := app.Host().FindByTestID("r3-panel-slice")
+		psNode, _ := app.Host().NodeOf(psID)
+		psCtrl, _ := Object.As[Control.Instance](psNode)
+		psVar := string(psCtrl.ThemeTypeVariation())
+		if !strings.HasPrefix(psVar, "GX_PanelContainer_") || !tc.Theme().IsTypeVariation(psVar, "PanelContainer") {
+			t.Fatalf("expected r3-panel-slice with variation=\"\" to retain compiled GX_PanelContainer_* variation, got %q", psVar)
+		}
+		if sbt, ok := Object.As[StyleBoxTexture.Instance](psCtrl.GetThemeStylebox("panel")); !ok || sbt == StyleBoxTexture.Nil {
+			t.Fatal("expected r3-panel-slice with variation=\"\" to resolve 9-slice StyleBoxTexture")
+		}
+
+		pfID, _ := app.Host().FindByTestID("r3-panel-flat")
+		pfNode, _ := app.Host().NodeOf(pfID)
+		pfCtrl, _ := Object.As[Control.Instance](pfNode)
+		pfVar := string(pfCtrl.ThemeTypeVariation())
+		if !strings.HasPrefix(pfVar, "GX_PanelContainer_") || !tc.Theme().IsTypeVariation(pfVar, "PanelContainer") {
+			t.Fatalf("expected r3-panel-flat with variation=\"\" to retain compiled GX_PanelContainer_* variation, got %q", pfVar)
+		}
+		if sbf, ok := Object.As[StyleBoxFlat.Instance](pfCtrl.GetThemeStylebox("panel")); !ok || sbf == StyleBoxFlat.Nil || !colorNear(sbf.BgColor(), toGDColorTest(style.Hex(0x1E293B))) {
+			t.Fatalf("expected r3-panel-flat with variation=\"\" to resolve StyleBoxFlat(#1E293B)")
+		}
+
+		// 2. Setting variation="CustomVar" overrides ThemeTypeVariation to "CustomVar".
+		btnVarSig.Set("CustomVar")
+		app.Flush()
+		if got := string(btnCtrl.ThemeTypeVariation()); got != "CustomVar" {
+			t.Fatalf("expected explicit variation=\"CustomVar\", got %q", got)
+		}
+		if sbf, ok := Object.As[StyleBoxFlat.Instance](btnCtrl.GetThemeStylebox("normal")); !ok || !colorNear(sbf.BgColor(), customColor) {
+			t.Fatalf("expected CustomVar StyleBoxFlat on r3-btn, got %+v", btnCtrl.GetThemeStylebox("normal"))
+		}
+
+		// 3. Toggling conditional classes while explicitVariation != "" preserves "CustomVar" while tracking classVariation.
+		activeSig.Set(true)
+		app.Flush()
+		if got := string(btnCtrl.ThemeTypeVariation()); got != "CustomVar" {
+			t.Fatalf("class toggle while explicitVariation=\"CustomVar\" clobbered ThemeTypeVariation: got %q", got)
+		}
+
+		// 4. Resetting variation="" restores the updated compiled classVariation (base + active).
+		btnVarSig.Set("")
+		app.Flush()
+		activeVar := string(btnCtrl.ThemeTypeVariation())
+		if !strings.HasPrefix(activeVar, "GX_Button_") || activeVar == baseVar {
+			t.Fatalf("expected resetting variation=\"\" to restore active GX_Button_* variation (!= %q), got %q", baseVar, activeVar)
+		}
+		sbtActive, ok := Object.As[StyleBoxTexture.Instance](btnCtrl.GetThemeStylebox("normal"))
+		if !ok || sbtActive == StyleBoxTexture.Nil || !colorNear(sbtActive.ModulateColor(), toGDColorTest(style.Hex(0x38BDF8))) {
+			t.Fatalf("expected active 9-slice tint #38BDF8 after resetting variation=\"\", got %+v", sbtActive.ModulateColor())
+		}
+
+		// Toggling conditional class off while variation="" returns to baseVar.
+		activeSig.Set(false)
+		app.Flush()
+		if got := string(btnCtrl.ThemeTypeVariation()); got != baseVar {
+			t.Fatalf("expected base GX_Button_* variation %q after unsetting active class, got %q", baseVar, got)
+		}
+
+		// 5. Slot release & reuse clears both classVariation and explicitVariation to "".
+		phaseSig.Set(0)
+		app.Flush()
+		phaseSig.Set(2)
+		app.Flush()
+		recID, ok := app.Host().FindByTestID("r3-recycled")
+		if !ok {
+			t.Fatal("missing r3-recycled")
+		}
+		recNode, _ := app.Host().NodeOf(recID)
+		recCtrl, _ := Object.As[Control.Instance](recNode)
+		if got := string(recCtrl.ThemeTypeVariation()); got != "" {
+			t.Fatalf("expected recycled unclassed slot to have empty ThemeTypeVariation, got %q", got)
+		}
+
+		app.Destroy()
+		if app.Host().LiveNodes() != 0 {
+			t.Fatalf("leaked %d live host slots", app.Host().LiveNodes())
+		}
+	})
+}

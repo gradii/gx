@@ -144,7 +144,8 @@ func (h *Host) SetClasses(id runtime.NodeID, base runtime.BaseThemeKind, classes
 		return
 	}
 	varName, baseVis := h.themeCache.ResolveVariation(base, classes)
-	s.ctrl.SetThemeTypeVariation(varName)
+	s.classVariation = varName
+	s.syncThemeVariation()
 	if (baseVis.Mask & style.VisHasGap) != 0 {
 		applySeparationOverride(s.node, s.ctrl, baseVis.Gap)
 	}
@@ -680,9 +681,8 @@ func (h *Host) SetString(id runtime.NodeID, prop runtime.PropID, v string) {
 			node.SetName(v)
 		}
 	case schema.PropThemeVariation.ID:
-		if ctrl != Control.Nil {
-			ctrl.SetThemeTypeVariation(v)
-		}
+		s.explicitVariation = v
+		s.syncThemeVariation()
 	case schema.PropTooltip.ID:
 		if ctrl != Control.Nil {
 			ctrl.SetTooltipText(v)

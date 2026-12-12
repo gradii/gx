@@ -63,9 +63,22 @@ type nodeSlot struct {
 	tree                   *treeState
 	custom                 CustomWidgetInstance
 	testID                 string
+	classVariation         string
+	explicitVariation      string
 	cancelTween            func()
 	propTweens             []slotTweenEntry
 	extTweens              []Tween.Instance
+}
+
+func (s *nodeSlot) syncThemeVariation() {
+	if s == nil || s.ctrl == Control.Nil {
+		return
+	}
+	eff := s.explicitVariation
+	if eff == "" {
+		eff = s.classVariation
+	}
+	s.ctrl.SetThemeTypeVariation(eff)
 }
 
 // slotPool manages O(1) generational runtime.NodeID allocation, validation, and free-list reuse.
