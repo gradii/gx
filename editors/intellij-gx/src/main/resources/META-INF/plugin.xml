@@ -1,0 +1,112 @@
+<idea-plugin>
+  <id>com.gradii.gx</id>
+  <name>gx - Godot Go Signal UI (.gx)</name>
+  <vendor url="https://github.com/gradii/gx">gradii</vendor>
+
+  <description><![CDATA[
+    <p>Language support for <a href="https://github.com/gradii/gx">github.com/gradii/gx</a> <code>.gx</code>
+    single-file components (Go + Godot 4.8), for GoLand, IntelliJ IDEA Ultimate and the other commercial
+    JetBrains IDEs with LSP support.</p>
+    <ul>
+      <li>4-zone syntax highlighting: the Go header, the <code>&lt;style&gt;</code> DSL, template markup, and
+          embedded Go <code>{ ... }</code> expressions. Colors are configurable.</li>
+      <li>Features from <code>gx lsp --stdio</code>: completion, hover, diagnostics with GX1001–GX1008 quick
+          fixes, formatting, go to definition, and color swatches.</li>
+      <li>Brace matching, folding, line and block comments, auto-closing tags, and <code>&lt;style&gt;</code>
+          color gutter icons.</li>
+      <li>gx actions (Tools | gx): open the companion <code>.go</code> file or the generated <code>_gx.go</code>,
+          run <code>gx generate ./...</code>, and restart the language server.</li>
+    </ul>
+    <p>Requires the <code>gx</code> CLI: <code>go install github.com/gradii/gx/cmd/gx@latest</code>.</p>
+  ]]></description>
+
+  <change-notes><![CDATA[
+    <p>0.1.2: first IntelliJ Platform release, at parity with the VS Code extension (highlighting, gx lsp, actions).</p>
+  ]]></change-notes>
+
+  <depends>com.intellij.modules.platform</depends>
+  <!--
+    LSP API (com.intellij.platform.lsp.api). IU-251 declares only com.intellij.modules.ultimate;
+    com.intellij.modules.lsp first appears in 2025.2+. GoLand 263 declares both. Depending on
+    `ultimate` therefore loads on every build from 251 on that ships the LSP API.
+  -->
+  <depends>com.intellij.modules.ultimate</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <!-- Language: file type, lexer/parser, highlighting -->
+    <fileType name="GX Template"
+              implementationClass="com.gradii.gx.intellij.lang.GxFileType"
+              fieldName="INSTANCE"
+              language="GX"
+              extensions="gx"/>
+    <lang.parserDefinition language="GX"
+                           implementationClass="com.gradii.gx.intellij.lang.GxParserDefinition"/>
+    <lang.syntaxHighlighterFactory language="GX"
+                                   implementationClass="com.gradii.gx.intellij.lang.GxSyntaxHighlighterFactory"/>
+    <colorSettingsPage implementation="com.gradii.gx.intellij.lang.GxColorSettingsPage"/>
+
+    <!-- Editor behavior -->
+    <lang.commenter language="GX"
+                    implementationClass="com.gradii.gx.intellij.editor.GxCommenter"/>
+    <lang.braceMatcher language="GX"
+                       implementationClass="com.gradii.gx.intellij.editor.GxBraceMatcher"/>
+    <lang.foldingBuilder language="GX"
+                         implementationClass="com.gradii.gx.intellij.editor.GxFoldingBuilder"/>
+    <typedHandler implementation="com.gradii.gx.intellij.editor.GxAutoCloseTypedHandler"/>
+    <codeInsight.lineMarkerProvider language="GX"
+                                    implementationClass="com.gradii.gx.intellij.editor.GxStyleColorLineMarkerProvider"/>
+
+    <!-- Settings -->
+    <projectService serviceImplementation="com.gradii.gx.intellij.settings.GxSettings"/>
+    <projectConfigurable parentId="language"
+                         instance="com.gradii.gx.intellij.settings.GxConfigurable"
+                         id="com.gradii.gx.intellij.settings"
+                         displayName="gx"/>
+
+    <!-- gx lsp -->
+    <platform.lsp.serverSupportProvider implementation="com.gradii.gx.intellij.lsp.GxLspServerSupportProvider"/>
+    <editorNotificationProvider implementation="com.gradii.gx.intellij.lsp.GxMissingBinaryNotificationProvider"/>
+
+    <notificationGroup id="gx" displayType="BALLOON"/>
+  </extensions>
+
+  <projectListeners>
+    <listener class="com.gradii.gx.intellij.lsp.GxSaveVfsRefreshListener"
+              topic="com.intellij.openapi.fileEditor.FileDocumentManagerListener"/>
+  </projectListeners>
+
+  <actions>
+    <group id="Gx.ToolsMenu" text="gx" description="gx (.gx) component tools" popup="true"
+           icon="com.gradii.gx.intellij.GxIcons.FILE">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+      <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+
+      <action id="Gx.OpenCompanionGo"
+              class="com.gradii.gx.intellij.actions.GxOpenCompanionGoAction"
+              text="Open Companion State"
+              description="Switch between foo.gx and its companion foo.go (creating it if missing)">
+        <!--
+          VS Code uses Ctrl/Cmd+Alt+O, but in JetBrains keymaps Ctrl+Alt+O is Optimize Imports and
+          Cmd+Alt+O is Go to Symbol (macOS). Shift is added to avoid both; this combination is free
+          in the default/macOS/GNOME/KDE/XWin keymaps of IU-251 and GO-263.
+        -->
+        <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift O"/>
+        <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta alt shift O" replace-all="true"/>
+        <keyboard-shortcut keymap="Mac OS X" first-keystroke="meta alt shift O" replace-all="true"/>
+      </action>
+      <action id="Gx.OpenGeneratedGo"
+              class="com.gradii.gx.intellij.actions.GxOpenGeneratedGoAction"
+              text="Open Generated AOT"
+              description="Open the foo_gx.go file generated by gx generate"/>
+      <action id="Gx.GenerateWorkspace"
+              class="com.gradii.gx.intellij.actions.GxGenerateWorkspaceAction"
+              text="Generate Workspace"
+              description="Run gx generate ./... in the project"/>
+      <separator/>
+      <action id="Gx.RestartLsp"
+              class="com.gradii.gx.intellij.actions.GxRestartLspAction"
+              text="Restart Language Server"
+              description="Restart the gx lsp --stdio language server"/>
+    </group>
+  </actions>
+</idea-plugin>

@@ -4,7 +4,7 @@ This directory defines the Cloud Native Build (`cnb.cool`) pipelines for `github
 
 ## Shared Test Pipeline (`.cnb/test.yml` & `.github/workflows/ci.yml`)
 
-Both CNB (`main: push` and `"**": pull_request`) and GitHub Actions run the exact same four parallel jobs via `.cnb/ci.sh` on Go 1.27:
+Both CNB (`main: push` and `"**": pull_request`) and GitHub Actions run the exact same parallel jobs via `.cnb/ci.sh` (four Go 1.27 jobs plus the JDK 21 IntelliJ plugin job):
 
 | Job | Command | Coverage |
 | --- | --- | --- |
@@ -12,6 +12,7 @@ Both CNB (`main: push` and `"**": pull_request`) and GitHub Actions run the exac
 | `Test` | `bash .cnb/ci.sh test` | Standard `CGO_ENABLED=0` tests, `-tags=sigdebug` diagnostic-guard tests, and `-race` tests |
 | `Wasm` | `bash .cnb/ci.sh wasm` | Live `GOOS=js GOARCH=wasm` pure-Go core tests (default + `-tags=sigdebug`) via Node + `go_js_wasm_exec` |
 | `Build` | `bash .cnb/ci.sh build` | Pure-Go `CGO_ENABLED=0` build, `GOOS=js GOARCH=wasm` build, `godot/` host module build, and `godot/examples/gallery` `-buildmode=c-shared` GDExtension library build |
+| `IntelliJ (JDK 21)` | `bash .cnb/ci.sh intellij` | `editors/intellij-gx` Gradle `./gradlew test buildPlugin --no-daemon` (`GxPathsTest`, `GxLexerTest`, `GxPlatformEditorTest`, and live `gx lsp --stdio` E2E `GxLspAndActionsTest`) in `.cnb/Dockerfile.intellij` (`eclipse-temurin:21-jdk` + `golang:1.27`) against IntelliJ IDEA Ultimate 2025.1; `/root/.gradle` and Go caches are mounted via copy-on-write |
 
 Run the entire CI suite locally in one command:
 
@@ -42,3 +43,25 @@ imports:
 ```
 
 Add `DEPLOY_GITHUB_GRADII_GX_TOKEN` (a GitHub Personal Access Token or fine-grained token with `Contents: Read and write` permission on `gradii/gx`) to `deploy-github/gradii.yml`. If the token is absent, `.cnb/mirror-github.sh` logs a notice and skips cleanly (`exit 0`) without failing the build.
+
+## IntelliJ Plugin Publish Pipeline (`.cnb/publish-intellij.yml` & `.cnb/publish-intellij.sh`)
+
+CNB (not GitHub Actions) publishes the IntelliJ IDEA / GoLand plugin `editors/intellij-gx` (JetBrains Marketplace ID `com.gradii.gx`) in `.cnb/Dockerfile.intellij` (`eclipse-temurin:21-jdk` + `golang:1.27`):
+
+- **`main` push** -> `bash .cnb/publish-intellij.sh branch`: compares `editors/intellij-gx/gradle.properties` with the commit before the push (`CNB_BEFORE_SHA`, falling back to `HEAD~1`). It publishes only when the file is new or its `pluginVersion=` changed; otherwise it exits `0` without building.
+- **`v*` / `intellij-v*` tag push** -> `bash .cnb/publish-intellij.sh tag`: derives the version from `CNB_BRANCH` by stripping `intellij-v` / `v` (`v0.2.0` -> `0.2.0`, `intellij-v0.1.3-rc.1` -> `0.1.3-rc.1`).
+
+Each run executes `./gradlew test buildPlugin --no-daemon -PpluginVersion="$VER"` and then `./gradlew publishPlugin --no-daemon -PpluginVersion="$VER"`. A version the Marketplace already has is reported and skipped.
+
+### Secret Configuration
+
+`.cnb/publish-intellij.yml` imports the Gradii IntelliJ deployment secret file:
+
+```yaml
+imports:
+  - https://cnb.cool/gradii/secret/-/blob/main/deploy-intellij/deploy-gx.yaml
+```
+
+Add `DEPLOY_INTELLIJ_GX_PLUGIN_TOKEN` (a JetBrains Marketplace Permanent Token from <https://plugins.jetbrains.com/author/me/tokens>) to `deploy-intellij/deploy-gx.yaml`, and make sure that file's `allow_slugs` covers this repository. `PUBLISH_TOKEN` and `JETBRAINS_MARKETPLACE_TOKEN` are accepted as fallbacks; the script exports the token as `PUBLISH_TOKEN` for `build.gradle.kts`. Optional signing material: `CERTIFICATE_CHAIN`, `PRIVATE_KEY`, and `PRIVATE_KEY_PASSWORD` (or the same names prefixed with `JETBRAINS_`). If the token is absent, the plugin is still built and tested, and the script prints `DEPLOY_INTELLIJ_GX_PLUGIN_TOKEN (or PUBLISH_TOKEN / JETBRAINS_MARKETPLACE_TOKEN) not configured ...; skipping publishPlugin` and exits `0`.
+
+The Marketplace API can only update existing plugins, so upload the first version of `com.gradii.gx` by hand at <https://plugins.jetbrains.com/plugin/add> (use `build/distributions/intellij-gx-<version>.zip`).

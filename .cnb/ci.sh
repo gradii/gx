@@ -10,12 +10,13 @@ set -euo pipefail
 #   bash .cnb/ci.sh wasm   GOOS=js GOARCH=wasm pure-Go core test suite via go_js_wasm_exec
 #   bash .cnb/ci.sh build  native pure-Go, cmd/gx CLI, WASM, godot host, and gallery c-shared builds
 #   bash .cnb/ci.sh godot  headless Godot 4.8 integration tests (requires GODOT_BIN / godot in PATH)
+#   bash .cnb/ci.sh intellij  JDK 21 Gradle test + buildPlugin for editors/intellij-gx (not part of all)
 #   bash .cnb/ci.sh all    run vet, test, wasm, and build in order
 
 mode=${1:-}
 case "$mode" in
-  vet|test|wasm|build|godot|all) ;;
-  *) printf 'Usage: %s vet|test|wasm|build|godot|all\n' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
+  vet|test|wasm|build|godot|intellij|all) ;;
+  *) printf 'Usage: %s vet|test|wasm|build|godot|intellij|all\n' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
 esac
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -134,12 +135,20 @@ run_godot() {
   bash godot/scripts/gd-test.sh
 }
 
+run_intellij() {
+  echo "==> java -version"
+  java -version
+  echo "==> ./gradlew test buildPlugin --no-daemon (editors/intellij-gx)"
+  (cd editors/intellij-gx && ./gradlew test buildPlugin --no-daemon)
+}
+
 case "$mode" in
   vet)   run_vet ;;
   test)  run_test ;;
   wasm)  run_wasm ;;
   build) run_build ;;
   godot) run_godot ;;
+  intellij) run_intellij ;;
   all)
     run_vet
     run_test

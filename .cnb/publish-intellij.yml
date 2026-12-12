@@ -1,0 +1,51 @@
+# Publishing pipeline for the IntelliJ Platform / GoLand plugin
+# (editors/intellij-gx, JetBrains Marketplace ID com.gradii.gx).
+#   main push      publish when editors/intellij-gx/gradle.properties is new or its
+#                  pluginVersion changed; otherwise exit 0 without building
+#   v* tag push    publish the tag version (v0.2.0 -> 0.2.0)
+#   intellij-v*    publish the tag version (intellij-v0.1.3 -> 0.1.3)
+# Logic lives in .cnb/publish-intellij.sh. DEPLOY_INTELLIJ_GX_PLUGIN_TOKEN comes from the
+# imported secret file; without it the plugin is built and tested, and publishing is skipped.
+
+.publish-intellij: &publish-intellij
+  runner:
+    tags: cnb:arch:amd64
+  docker:
+    build: .cnb/Dockerfile.intellij
+    volumes:
+      - main:/root/.gradle:copy-on-write
+      - main:/go/pkg/mod:copy-on-write
+      - main:/root/.cache/go-build:copy-on-write
+  imports:
+    - https://cnb.cool/gradii/secret/-/blob/main/deploy-intellij/deploy-gx.yaml
+  env:
+    # Builds against the downloaded IntelliJ IDEA Ultimate 2025.1 (see build.gradle.kts).
+    CI: "true"
+    GOPROXY: https://mirrors.cloud.tencent.com/go/,https://goproxy.cn,https://goproxy.io,direct
+
+main:
+  push:
+    - name: publish-intellij-plugin
+      <<: *publish-intellij
+      stages:
+        - name: build, test, and publish com.gradii.gx when pluginVersion changed
+          timeout: 30m
+          script: bash .cnb/publish-intellij.sh branch
+
+"v*":
+  tag_push:
+    - name: publish-intellij-plugin
+      <<: *publish-intellij
+      stages:
+        - name: build, test, and publish com.gradii.gx for the pushed tag
+          timeout: 30m
+          script: bash .cnb/publish-intellij.sh tag
+
+"intellij-v*":
+  tag_push:
+    - name: publish-intellij-plugin
+      <<: *publish-intellij
+      stages:
+        - name: build, test, and publish com.gradii.gx for the pushed tag
+          timeout: 30m
+          script: bash .cnb/publish-intellij.sh tag

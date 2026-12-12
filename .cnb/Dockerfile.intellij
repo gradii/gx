@@ -1,0 +1,9 @@
+# CNB build environment for editors/intellij-gx: Temurin JDK 21 + Go 1.27
+# (required by GxLspAndActionsTest to build and run a live `gx lsp --stdio` binary).
+# CNB `docker.build` hashes this Dockerfile and caches the image across build nodes.
+FROM eclipse-temurin:21-jdk
+
+COPY --from=golang:1.27 /usr/local/go /usr/local/go
+
+ENV GOPATH=/go \
+    PATH="/go/bin:/usr/local/go/bin:${PATH}"
