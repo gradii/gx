@@ -60,9 +60,6 @@ func MountKeyed[K comparable](
 					m.tree.host.StartTransition(id, anim.Enter, trans.Enter, func() {})
 				}
 			}
-			if (bh.flags & flagEffHidden) != 0 {
-				bSlot.setSubtreeVisible(m.tree.host, false)
-			}
 		})
 	}, false)
 }
@@ -130,9 +127,6 @@ func SyncKey[K comparable](k *KeyScope, key K, buildFn func() View) {
 			for _, id := range bSlot.collectTopRealNodes(buf[:0]) {
 				k.tree.host.StartTransition(id, anim.Enter, k.trans.Enter, func() {})
 			}
-		}
-		if (bh.flags & flagEffHidden) != 0 {
-			bSlot.setSubtreeVisible(k.tree.host, false)
 		}
 	})
 }

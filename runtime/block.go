@@ -12,8 +12,8 @@ type blockFlags uint16
 
 const (
 	flagQueued blockFlags = 1 << iota
-	flagSelfHidden
-	flagEffHidden
+	flagHidden
+	flagParentHidden
 	flagDirtyWhileHidden
 	flagCanProvide
 	flagCanInject
@@ -22,6 +22,8 @@ const (
 	flagExtModsApplied
 	flagHiddenApplied
 	flagStandaloneInjector
+
+	maskHidden = flagHidden | flagParentHidden
 )
 
 type portalTether struct {
@@ -91,8 +93,8 @@ func (b *BlockHead) init(tview *TView, tree *Tree, parent *BlockHead, slot *Slot
 	if parent != nil {
 		b.depth = parent.depth + 1
 		b.errBoundary = parent.errBoundary
-		if (parent.flags & flagEffHidden) != 0 {
-			b.flags |= flagEffHidden
+		if (parent.flags & maskHidden) != 0 {
+			b.flags |= flagParentHidden
 		}
 		b.nextSibling = parent.firstChild
 		parent.firstChild = b
@@ -162,8 +164,9 @@ func (b *BlockHead) unlinkChild(target *BlockHead) {
 }
 
 func (b *BlockHead) TView() *TView          { return b.tview }
-func (b *BlockHead) IsHidden() bool         { return (b.flags & flagSelfHidden) != 0 }
-func (b *BlockHead) IsSuspended() bool      { return (b.flags & flagEffHidden) != 0 }
+func (b *BlockHead) IsHidden() bool         { return (b.flags & flagHidden) != 0 }
+func (b *BlockHead) IsParentHidden() bool   { return (b.flags & flagParentHidden) != 0 }
+func (b *BlockHead) IsSuspended() bool      { return (b.flags & maskHidden) != 0 }
 func (b *BlockHead) IsDirtySuspended() bool { return (b.flags & flagDirtyWhileHidden) != 0 }
 func (b *BlockHead) UpdateCount() int       { return int(b.updateCount) }
 func (b *BlockHead) OwnedNodes() int        { return int(b.ownedNodes) }
@@ -227,80 +230,98 @@ func (b *BlockHead) Path() string {
 	return strings.Join(parts, " > ")
 }
 
-func (b *BlockHead) setSelfHidden(hidden bool) {
+func (b *BlockHead) setHidden(hidden bool) {
 	if (b.flags & flagDestroyed) != 0 {
 		return
 	}
-	wasSelf := (b.flags & flagSelfHidden) != 0
-	if wasSelf == hidden {
+	wasOwn := (b.flags & flagHidden) != 0
+	if wasOwn == hidden {
 		return
 	}
+	wasSuspended := (b.flags & maskHidden) != 0
 	if hidden {
-		b.flags |= flagSelfHidden
+		b.flags |= flagHidden
 	} else {
-		b.flags &^= flagSelfHidden
+		b.flags &^= flagHidden
 	}
-	parentEff := b.parent != nil && (b.parent.flags&flagEffHidden) != 0
-	b.applyEffectiveHidden(hidden || parentEff, true)
+	nowSuspended := (b.flags & maskHidden) != 0
+	if wasSuspended == nowSuspended {
+		// Ancestor is already hidden (flagParentHidden != 0): update own slot flag
+		// without walking descendants, since effective suspension did not change.
+		if b.slot != nil && !b.slot.isPortalRoot {
+			b.slot.setHidden(b.tree.host, hidden)
+		}
+		return
+	}
+	b.onEffectiveHiddenChanged(nowSuspended, true)
 }
 
-func (b *BlockHead) applyEffectiveHidden(nextEff bool, toggleOwnSlot bool) {
+func (b *BlockHead) setParentHidden(parentHidden bool) {
 	if (b.flags & flagDestroyed) != 0 {
 		return
 	}
-	wasEff := (b.flags & flagEffHidden) != 0
-	if wasEff != nextEff {
-		if nextEff {
-			b.flags |= flagEffHidden
-		} else {
-			b.flags &^= flagEffHidden
-			b.tree.markAfterRenderDirty()
-			// Becoming visible: flush deferred Watch BEFORE flipping SetVisible(true)
-			// so users never see a single frame of stale values!
-			if (b.flags&flagDirtyWhileHidden) != 0 && b.watch != nil {
-				b.flags &^= flagDirtyWhileHidden
-				b.tree.runWatchSafe(b)
-			}
-		}
-		if b.firstChild != nil {
-			var stackKids [16]*BlockHead
-			kids := stackKids[:0]
-			for ch := b.firstChild; ch != nil; ch = ch.nextSibling {
-				kids = append(kids, ch)
-			}
-			for _, ch := range kids {
-				if (ch.flags & flagDestroyed) != 0 {
-					continue
-				}
-				chSelf := (ch.flags & flagSelfHidden) != 0
-				ch.applyEffectiveHidden(nextEff || chSelf, false)
-			}
-		}
-		if b.slot != nil {
-			if toggleOwnSlot {
-				b.slot.setSubtreeVisible(b.tree.host, (b.flags&flagSelfHidden) == 0)
-			} else if b.slot.isPortalRoot {
-				// Gap A: Kite-string <Portal> is physically mounted in OverlayRoot (not
-				// under an ancestor container node), so toggling ancestor effHidden must
-				// explicitly hide/show the portaled overlay root after syncing watches!
-				b.slot.setSubtreeVisible(b.tree.host, !nextEff)
-			}
-		}
-		if b.hooks != nil {
-			if nextEff {
-				for _, fn := range b.hooks.onHide {
-					b.tree.rt.UntrackDo(fn)
-				}
-			} else {
-				for _, fn := range b.hooks.onShow {
-					b.tree.rt.UntrackDo(fn)
-				}
-			}
-		}
+	wasParent := (b.flags & flagParentHidden) != 0
+	if wasParent == parentHidden {
 		return
 	}
-	if toggleOwnSlot && b.slot != nil {
-		b.slot.setSubtreeVisible(b.tree.host, (b.flags&flagSelfHidden) == 0)
+	wasSuspended := (b.flags & maskHidden) != 0
+	if parentHidden {
+		b.flags |= flagParentHidden
+	} else {
+		b.flags &^= flagParentHidden
+	}
+	nowSuspended := (b.flags & maskHidden) != 0
+	if wasSuspended == nowSuspended {
+		// Subtree pruning: b itself has flagHidden != 0, so b and its entire
+		// descendant subtree remain suspended (children keep flagParentHidden == 1).
+		return
+	}
+	b.onEffectiveHiddenChanged(nowSuspended, false)
+}
+
+func (b *BlockHead) onEffectiveHiddenChanged(nowSuspended bool, toggleOwnSlot bool) {
+	if !nowSuspended {
+		b.tree.markAfterRenderDirty()
+		// Becoming visible: flush deferred Watch BEFORE flipping SetVisible(true)
+		// so users never see a single frame of stale values!
+		if (b.flags&flagDirtyWhileHidden) != 0 && b.watch != nil {
+			b.flags &^= flagDirtyWhileHidden
+			b.tree.runWatchSafe(b)
+		}
+	}
+	if b.firstChild != nil {
+		var stackKids [16]*BlockHead
+		kids := stackKids[:0]
+		for ch := b.firstChild; ch != nil; ch = ch.nextSibling {
+			kids = append(kids, ch)
+		}
+		for _, ch := range kids {
+			if (ch.flags & flagDestroyed) != 0 {
+				continue
+			}
+			ch.setParentHidden(nowSuspended)
+		}
+	}
+	if b.slot != nil {
+		if b.slot.isPortalRoot {
+			// Gap A: Kite-string <Portal> is physically mounted in OverlayRoot (not
+			// under an ancestor container node), so toggling ancestor ParentHidden must
+			// explicitly hide/show the portaled overlay root after syncing watches!
+			b.slot.setHidden(b.tree.host, nowSuspended)
+		} else if toggleOwnSlot {
+			b.slot.setHidden(b.tree.host, (b.flags&flagHidden) != 0)
+		}
+	}
+	if b.hooks != nil {
+		if nowSuspended {
+			for _, fn := range b.hooks.onHide {
+				b.tree.rt.UntrackDo(fn)
+			}
+		} else {
+			for _, fn := range b.hooks.onShow {
+				b.tree.rt.UntrackDo(fn)
+			}
+		}
 	}
 }
 
@@ -309,7 +330,7 @@ func (b *BlockHead) attachWatch(fn func(), allowSignalWrites bool) {
 		b.tree.enqueue(b)
 	}, allowSignalWrites)
 	b.watch = w
-	if (b.flags & flagEffHidden) != 0 {
+	if (b.flags & maskHidden) != 0 {
 		b.flags |= flagDirtyWhileHidden
 		return
 	}
@@ -329,13 +350,13 @@ func (b *BlockHead) dump(sb *strings.Builder, prefix string, isLast, isRoot bool
 		}
 	}
 	vis := "visible"
-	if (b.flags & flagSelfHidden) != 0 {
+	if (b.flags & flagHidden) != 0 {
 		vis = "HIDDEN"
-	} else if (b.flags & flagEffHidden) != 0 {
-		vis = "inherited-hidden"
+	} else if (b.flags & flagParentHidden) != 0 {
+		vis = "parent-hidden"
 	}
 	state := "active"
-	if (b.flags & flagEffHidden) != 0 {
+	if (b.flags & maskHidden) != 0 {
 		state = "SUSPENDED"
 	}
 	label := b.formatBlockLabel(true)

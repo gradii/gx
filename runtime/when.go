@@ -55,9 +55,6 @@ func (m *Assembler) MountConditional(clauses []CondClause, elseView View, defaul
 				m.tree.host.StartTransition(id, anim.Enter, trans.Enter, func() {})
 			}
 		}
-		if (bh.flags & flagEffHidden) != 0 {
-			bSlot.setSubtreeVisible(m.tree.host, false)
-		}
 	}
 
 	dirHead.attachWatch(func() {
@@ -171,9 +168,6 @@ func MountWhenVal[T any](
 						v.Mount(subAsm)
 					}()
 				}
-				if (bh.flags & flagEffHidden) != 0 {
-					bSlot.setSubtreeVisible(m.tree.host, false)
-				}
 			})
 			return
 		}
@@ -195,9 +189,6 @@ func MountWhenVal[T any](
 				defer m.tree.leaveSubtree(saved)
 				elseView.Mount(subAsm)
 			}()
-			if (bh.flags & flagEffHidden) != 0 {
-				bSlot.setSubtreeVisible(m.tree.host, false)
-			}
 		})
 	}, false)
 }
@@ -256,9 +247,6 @@ func MountSwitch[K comparable](
 				for _, id := range bSlot.collectTopRealNodes(buf[:0]) {
 					m.tree.host.StartTransition(id, anim.Enter, trans.Enter, func() {})
 				}
-			}
-			if (bh.flags & flagEffHidden) != 0 {
-				bSlot.setSubtreeVisible(m.tree.host, false)
 			}
 		})
 	}, false)

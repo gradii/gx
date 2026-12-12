@@ -195,6 +195,9 @@ func (a *PortalAnchor) MountView(cfg PortalMountConfig) *PortalMountRef {
 	physSlot := a.allocChildSlot(lifecycleParent)
 	pHead := &BlockHead{}
 	pHead.init(tview, tr, lifecycleParent, physSlot, cfg.Transition.Leave)
+	if physSlot.isPortalRoot && (pHead.flags&maskHidden) != 0 {
+		physSlot.hidden = true
+	}
 	if diParent != lifecycleParent {
 		pHead.setDIParent(diParent)
 	}
@@ -248,8 +251,8 @@ func (a *PortalAnchor) MountView(cfg PortalMountConfig) *PortalMountRef {
 			tr.host.StartTransition(id, anim.Enter, cfg.Transition.Enter, func() {})
 		}
 	}
-	if (pHead.flags & flagEffHidden) != 0 {
-		physSlot.setSubtreeVisible(tr.host, false)
+	if physSlot.isPortalRoot && (pHead.flags&maskHidden) != 0 {
+		physSlot.setHidden(tr.host, true)
 	}
 	return ref
 }

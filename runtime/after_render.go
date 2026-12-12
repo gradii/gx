@@ -271,7 +271,7 @@ func (t *Tree) runAfterRender() {
 			hasDead = true
 			continue
 		}
-		if (e.owner.flags & flagEffHidden) != 0 {
+		if (e.owner.flags & maskHidden) != 0 {
 			continue
 		}
 		var mask uint8

@@ -254,9 +254,6 @@ func (p provideScopeView) Mount(m *Assembler) {
 	prevBlock, prevSlot := m.curBlock, m.curSlot
 	m.curBlock, m.curSlot = head, slot
 	p.child.Mount(m)
-	if (head.flags & flagEffHidden) != 0 {
-		slot.setSubtreeVisible(m.tree.host, false)
-	}
 	m.curBlock, m.curSlot = prevBlock, prevSlot
 }
 

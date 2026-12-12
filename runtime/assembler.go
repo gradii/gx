@@ -184,8 +184,8 @@ func (m *Assembler) LeaveAOT() {
 		m.ApplyExternalMods(head, nil, f.extMods)
 	}
 	closeProvideScope(head)
-	if (head.flags & flagEffHidden) != 0 {
-		f.compSlot.setSubtreeVisible(m.tree.host, false)
+	if (head.flags & flagHidden) != 0 {
+		f.compSlot.setHidden(m.tree.host, true)
 	}
 	head.fireOnMount()
 
@@ -249,8 +249,8 @@ func (m *Assembler) MountDynamic(tview *TView, externalMods Mods, initFn func(*C
 			}
 		}, false)
 	}
-	if (dyn.flags & flagEffHidden) != 0 {
-		compSlot.setSubtreeVisible(m.tree.host, false)
+	if (dyn.flags & flagHidden) != 0 {
+		compSlot.setHidden(m.tree.host, true)
 	}
 	dyn.fireOnMount()
 

@@ -45,9 +45,6 @@ func (eb *errorBoundaryState) mountPrimary() {
 	}()
 
 	eb.primary.Mount(subAsm)
-	if (ch.flags & flagEffHidden) != 0 {
-		cSlot.setSubtreeVisible(eb.tree.host, false)
-	}
 }
 
 func (eb *errorBoundaryState) trip(rec any, stack []byte) {
@@ -91,9 +88,6 @@ func (eb *errorBoundaryState) trip(rec any, stack []byte) {
 				defer eb.tree.leaveSubtree(saved)
 				fbView.Mount(subAsm)
 			}()
-		}
-		if (fh.flags & flagEffHidden) != 0 {
-			fSlot.setSubtreeVisible(eb.tree.host, false)
 		}
 	})
 }

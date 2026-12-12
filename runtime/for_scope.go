@@ -91,9 +91,6 @@ func (s *ForScope) ClearToEmpty() {
 			defer s.tree.leaveSubtree(saved)
 			s.emptyFn(subAsm)
 		}()
-		if (eh.flags & flagEffHidden) != 0 {
-			eSlot.setSubtreeVisible(s.tree.host, false)
-		}
 	})
 }
 

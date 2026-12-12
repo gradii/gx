@@ -453,7 +453,7 @@ func BuildGalleryRoot(srt *signals.Runtime) runtime.View {
 				},
 			},
 		},
-	).Gap(8)
+	).Gap(8).ExpandBoth()
 
 	crashDemo := ui.VBox(
 		ui.Label("Triggering a panic inside TErrorBoundary isolates and replaces ONLY this widget:"),

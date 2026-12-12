@@ -131,6 +131,33 @@ func (tb TTable[T]) build(c *runtime.Ctx) runtime.View {
 		headerCells = append(headerCells, btn)
 	}
 
+	bodyScroll := ui.Scroll(
+		TVirtualList[T]{
+			Items:          runtime.S[[]T](sortedRows),
+			RowHeight:      tb.RowHeight,
+			ViewportHeight: tb.ViewportHeight,
+			Empty:          tb.Empty,
+			Row: func(rc VirtualRowCtx[T]) runtime.View {
+				cells := make([]runtime.View, 0, len(tb.Columns))
+				for _, col := range tb.Columns {
+					w := col.Width
+					if w <= 0 {
+						w = 120
+					}
+					var cellV runtime.View
+					if col.Cell != nil {
+						cellV = col.Cell(rc.Item)
+					}
+					cells = append(cells, ui.HBox(cellV).MinSize(w, 28))
+				}
+				return ui.HBox(cells...).Gap(4)
+			},
+		},
+	).ScrollModes(style.ScrollAuto, style.ScrollDisabled).ModelScrollX(scrollXModel).ExpandBoth()
+	if tb.ViewportHeight > 0 {
+		bodyScroll = bodyScroll.MinHeight(tb.ViewportHeight)
+	}
+
 	return ui.VBox(
 		ui.Scroll(
 			ui.HBox(headerCells...).Gap(4),
@@ -139,28 +166,6 @@ func (tb TTable[T]) build(c *runtime.Ctx) runtime.View {
 			ModelScrollX(scrollXModel).
 			ExpandH(),
 
-		ui.Scroll(
-			TVirtualList[T]{
-				Items:          runtime.S[[]T](sortedRows),
-				RowHeight:      tb.RowHeight,
-				ViewportHeight: tb.ViewportHeight,
-				Empty:          tb.Empty,
-				Row: func(rc VirtualRowCtx[T]) runtime.View {
-					cells := make([]runtime.View, 0, len(tb.Columns))
-					for _, col := range tb.Columns {
-						w := col.Width
-						if w <= 0 {
-							w = 120
-						}
-						var cellV runtime.View
-						if col.Cell != nil {
-							cellV = col.Cell(rc.Item)
-						}
-						cells = append(cells, ui.HBox(cellV).MinSize(w, 28))
-					}
-					return ui.HBox(cells...).Gap(4)
-				},
-			},
-		).ModelScrollX(scrollXModel).ExpandBoth(),
+		bodyScroll,
 	).Gap(0).ExpandBoth()
 }

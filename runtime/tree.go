@@ -135,8 +135,8 @@ func (t *Tree) enqueue(b *BlockHead) {
 	if b == nil || (b.flags&flagDestroyed) != 0 {
 		return
 	}
-	if (b.flags & flagEffHidden) != 0 {
-		// Zero-CPU suspension: do not enqueue or run Watch while hidden!
+	if (b.flags & maskHidden) != 0 {
+		// Zero-CPU suspension: do not enqueue or run Watch while hidden or parent-hidden!
 		b.flags |= flagDirtyWhileHidden
 		return
 	}
@@ -170,7 +170,7 @@ func (t *Tree) drainWatchBuckets() (ranAny bool) {
 			if (b.flags&flagDestroyed) != 0 || b.watch == nil {
 				continue
 			}
-			if (b.flags & flagEffHidden) != 0 {
+			if (b.flags & maskHidden) != 0 {
 				b.flags |= flagDirtyWhileHidden
 				continue
 			}
@@ -334,8 +334,9 @@ func (r *RootRef) Injector() Injector        { return Injector{block: r.root} }
 func (r *RootRef) Origin() Origin            { return Origin{block: r.root} }
 func (r *RootRef) PortalOrigin() Origin      { return Origin{block: r.root} }
 func (r *RootRef) Flush()                    { r.tree.Flush() }
-func (r *RootRef) SetHidden(h bool)          { r.root.setSelfHidden(h) }
+func (r *RootRef) SetHidden(h bool)          { r.root.setHidden(h) }
 func (r *RootRef) IsHidden() bool            { return r.root.IsHidden() }
+func (r *RootRef) IsParentHidden() bool      { return r.root.IsParentHidden() }
 func (r *RootRef) IsSuspended() bool         { return r.root.IsSuspended() }
 
 func (r *RootRef) Destroy() {

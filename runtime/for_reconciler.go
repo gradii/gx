@@ -96,9 +96,6 @@ func (r *forReconciler[T, K]) mountEmpty() {
 		defer r.tree.leaveSubtree(saved)
 		r.emptyMount(subAsm)
 	}()
-	if (eh.flags & flagEffHidden) != 0 {
-		eSlot.setSubtreeVisible(r.tree.host, false)
-	}
 }
 
 func (r *forReconciler[T, K]) clearRows() {
@@ -165,9 +162,6 @@ func (r *forReconciler[T, K]) createEntry(
 				r.tree.host.StartTransition(id, anim.Enter, r.trans.Enter, func() {})
 			}
 		}
-	}
-	if (rh.flags & flagEffHidden) != 0 {
-		rSlot.setSubtreeVisible(r.tree.host, false)
 	}
 	return entry
 }

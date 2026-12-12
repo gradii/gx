@@ -3,6 +3,7 @@ package app_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gradii/gx/godot"
 	"github.com/gradii/gx/godot/examples/gallery/app"
@@ -13,12 +14,17 @@ import (
 	"graphics.gd/classdb/BaseButton"
 	"graphics.gd/classdb/Control"
 	"graphics.gd/classdb/Engine"
+	"graphics.gd/classdb/Input"
+	"graphics.gd/classdb/InputEventMouseButton"
+	"graphics.gd/classdb/InputEventMouseMotion"
 	"graphics.gd/classdb/Label"
 	"graphics.gd/classdb/SceneTree"
 	_ "graphics.gd/startup"
 	"graphics.gd/variant/Callable"
+	"graphics.gd/variant/Float"
 	"graphics.gd/variant/Object"
 	"graphics.gd/variant/Vector2"
+	"graphics.gd/variant/Vector2i"
 )
 
 type galleryFatalSentinel struct{}
@@ -372,4 +378,156 @@ func TestGalleryFullMountThemeSwitchTabsPortalVisibilityCrashRecoveryAndCleanTea
 			}
 		}
 	})
+}
+
+// TestGalleryLiveMouseClickTabsWithoutManualFlush verifies real user mouse interaction
+// across all 5 TTabs buttons and clickable KPI StatCard tiles using Viewport.PushInput
+// (motion + left button press + real Godot frame tick + left button release, WITHOUT
+// calling gxApp.Flush() manually) when mounted detached via SceneTree.Add as in main.go.
+func TestGalleryLiveMouseClickTabsWithoutManualFlush(t *testing.T) {
+	var (
+		tree    SceneTree.Instance
+		gxApp   *godot.App
+		onFrame Callable.Function
+		armed   bool
+		doneCh  = make(chan struct{}, 1)
+	)
+	stepFrames := func(n int) {
+		t.Helper()
+		for i := 0; i < n; i++ {
+			runGalleryOnMain(t, func(_ testing.TB) {
+				armed = true
+			})
+			select {
+			case <-doneCh:
+			case <-time.After(5 * time.Second):
+				t.Fatalf("timed out waiting for Godot process frame %d/%d", i+1, n)
+			}
+		}
+	}
+
+	runGalleryOnMain(t, func(tb testing.TB) {
+		var ok bool
+		tree, ok = Object.As[SceneTree.Instance](Engine.GetMainLoop())
+		if !ok {
+			tb.Fatal("requires Godot 4.8 SceneTree")
+		}
+		tree.Root().SetSize(Vector2i.XY{X: 1440, Y: 860})
+		onFrame = Callable.New(func() {
+			if armed {
+				armed = false
+				select {
+				case doneCh <- struct{}{}:
+				default:
+				}
+			}
+		})
+		Object.Call(tree, "connect", "process_frame", onFrame)
+
+		srt := godot.NewRuntime()
+		themeSig := schema.NewThemeSignal(srt, style.DarkTokens())
+		toastSvc := tkit.NewToastService(srt)
+
+		gxApp = godot.MountApp(Control.Nil, app.BuildGalleryRoot(srt), godot.MountOptions{
+			Runtime:  srt,
+			ThemeSig: themeSig,
+			Bindings: []runtime.Binding{
+				app.ThemeControllerToken.Bind(themeSig),
+				tkit.ToastToken.Bind(toastSvc),
+			},
+		})
+		SceneTree.Add(gxApp.RootNode())
+	})
+	defer func() {
+		runGalleryOnMain(t, func(_ testing.TB) {
+			Object.Call(tree, "disconnect", "process_frame", onFrame)
+			if gxApp != nil {
+				gxApp.Destroy()
+			}
+		})
+	}()
+
+	stepFrames(2)
+
+	realClickTestID := func(clickTestID string) {
+		t.Helper()
+		var center Vector2.XY
+		runGalleryOnMain(t, func(tb testing.TB) {
+			id := mustFindTestID(tb, gxApp.Host(), clickTestID)
+			r := gxApp.Host().GlobalRect(id)
+			if r.Size.X <= 0 || r.Size.Y <= 0 {
+				tb.Fatalf("expected non-empty hit rect for %q, got %+v", clickTestID, r)
+			}
+			center = Vector2.XY{
+				X: Float.X(r.Pos.X + r.Size.X*0.5),
+				Y: Float.X(r.Pos.Y + r.Size.Y*0.5),
+			}
+			vp := tree.Root().AsViewport()
+			mm := InputEventMouseMotion.New()
+			mm.AsInputEventMouse().SetPosition(center)
+			mm.AsInputEventMouse().SetGlobalPosition(center)
+			vp.MoreArgs().PushInput(mm.AsInputEvent(), false)
+
+			down := InputEventMouseButton.New()
+			down.SetButtonIndex(Input.MouseButtonLeft)
+			down.SetPressed(true)
+			down.AsInputEventMouse().SetButtonMask(Input.MouseButtonMaskLeft)
+			down.AsInputEventMouse().SetPosition(center)
+			down.AsInputEventMouse().SetGlobalPosition(center)
+			vp.MoreArgs().PushInput(down.AsInputEvent(), false)
+		})
+		stepFrames(1)
+		runGalleryOnMain(t, func(_ testing.TB) {
+			vp := tree.Root().AsViewport()
+			up := InputEventMouseButton.New()
+			up.SetButtonIndex(Input.MouseButtonLeft)
+			up.SetPressed(false)
+			up.AsInputEventMouse().SetPosition(center)
+			up.AsInputEventMouse().SetGlobalPosition(center)
+			vp.MoreArgs().PushInput(up.AsInputEvent(), false)
+		})
+		stepFrames(2)
+	}
+
+	assertVisibleInTree := func(visibleID, hiddenID string) {
+		t.Helper()
+		runGalleryOnMain(t, func(tb testing.TB) {
+			vid := mustFindTestID(tb, gxApp.Host(), visibleID)
+			vn, _ := gxApp.Host().NodeOf(vid)
+			vc, _ := Object.As[Control.Instance](vn)
+			vRect := gxApp.Host().GlobalRect(vid)
+			if !vc.AsCanvasItem().IsVisibleInTree() || vRect.Size.X <= 0 || vRect.Size.Y <= 0 {
+				tb.Fatalf("expected %q visible in tree with non-zero size after tab click, got visInTree=%v rect=%+v",
+					visibleID, vc.AsCanvasItem().IsVisibleInTree(), vRect)
+			}
+
+			hid := mustFindTestID(tb, gxApp.Host(), hiddenID)
+			hn, _ := gxApp.Host().NodeOf(hid)
+			hc, _ := Object.As[Control.Instance](hn)
+			if hc.AsCanvasItem().IsVisibleInTree() {
+				tb.Fatalf("expected inactive tab node %q hidden in tree, got IsVisibleInTree()==true", hiddenID)
+			}
+		})
+	}
+
+	// Click through all 5 TTab buttons + KPI StatCard tile using real mouse events:
+	realClickTestID("tab-portals")
+	assertVisibleInTree("stateful-pod", "gallery-input-name")
+	assertVisibleInTree("diag-template-outlet", "gallery-input-name")
+
+	realClickTestID("tab-data")
+	assertVisibleInTree("tvirtuallist-scroll", "stateful-pod")
+
+	realClickTestID("tab-hierarchy")
+	assertVisibleInTree("task-board-add-btn", "tvirtuallist-scroll")
+
+	realClickTestID("tab-richtext")
+	assertVisibleInTree("btn-trigger-crash", "task-board-add-btn")
+
+	realClickTestID("tab-controls")
+	assertVisibleInTree("gallery-input-name", "btn-trigger-crash")
+
+	// Clicking the KPI StatCard ("MISSION CHECKLIST") must also switch TTabs to "hierarchy":
+	realClickTestID("kpi-card-tasks")
+	assertVisibleInTree("task-board-add-btn", "gallery-input-name")
 }

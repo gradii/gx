@@ -171,7 +171,7 @@ func (m *Assembler) applyComponentHidden(head *BlockHead, hidden In[bool]) {
 		return
 	}
 	if lit, ok := hidden.Static(); ok {
-		head.setSelfHidden(lit)
+		head.setHidden(lit)
 		return
 	}
 	parentBlock := head.parent
@@ -184,7 +184,7 @@ func (m *Assembler) applyComponentHidden(head *BlockHead, hidden In[bool]) {
 	ctrl.attachWatch(func() {
 		h := hidden.Get()
 		m.tree.rt.UntrackDo(func() {
-			head.setSelfHidden(h)
+			head.setHidden(h)
 		})
 	}, false)
 }
@@ -243,7 +243,7 @@ func (m *Assembler) MountHiddenChildren(containerID NodeID, hidden In[bool], chi
 	hBlock.init(&TViewHiddenScope, m.tree, m.curBlock, nil, anim.TransitionSpec{})
 	if hidden.IsSet() {
 		if lit, ok := hidden.Static(); ok {
-			hBlock.setSelfHidden(lit)
+			hBlock.setHidden(lit)
 			m.tree.host.SetVisible(containerID, !lit)
 		} else {
 			ctrl := &BlockHead{}
@@ -252,7 +252,7 @@ func (m *Assembler) MountHiddenChildren(containerID NodeID, hidden In[bool], chi
 			ctrl.attachWatch(func() {
 				h := hidden.Get()
 				m.tree.rt.UntrackDo(func() {
-					hBlock.setSelfHidden(h)
+					hBlock.setHidden(h)
 					m.tree.host.SetVisible(containerID, !h)
 				})
 			}, false)

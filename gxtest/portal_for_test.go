@@ -10,6 +10,7 @@ import (
 	"github.com/gradii/gx/anim"
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
+	"github.com/gradii/gx/style"
 	"github.com/gradii/signals"
 )
 
@@ -531,5 +532,258 @@ func TestAngularRepeaterRandomizedFuzzAndLiveClickCapture(t *testing.T) {
 	app.Destroy()
 	if app.Host.LiveNodes() != 0 {
 		t.Fatalf("leaked %d nodes after repeater fuzz", app.Host.LiveNodes())
+	}
+}
+
+// Regression test: mounting components, @if branches, @for rows, and inline PortalAnchor
+// views inside an initially hidden container (MountHiddenChildren, e.g. inactive TTabPanel)
+// MUST NOT overwrite descendant nodes' own Visible flags to false so unhiding the container
+// reveals the full subtree while preserving explicitly hidden inner children and nested
+// hidden multi-root Fragment components.
+func TestHiddenContainerAndNestedFragmentVisibilityPreservesDescendantVisibility(t *testing.T) {
+	srt := signals.NewRuntime()
+	panelHidden := srt.NewSignal(true)
+	showIfBranch := srt.NewSignal(true)
+	innerSelfHidden := srt.NewSignal(true)
+	outerFragHidden := srt.NewSignal(true)
+	innerFragHidden := srt.NewSignal(true)
+	itemsSig := srt.NewSignal([]string{"row-0", "row-1"}, signals.SignalOptions[[]string]{
+		Equal: runtime.AlwaysUpdate[[]string],
+	})
+
+	var inlineAnchor *runtime.PortalAnchor
+
+	view := runtime.ViewFunc(func(m *runtime.Assembler) {
+		m.ElemBegin(schema.VBox)
+		{
+			// 1. MountHiddenChildren (like <TTabPanel> inactive tab at startup):
+			tabBox := m.ElemBegin(schema.VBox)
+			m.Host().SetTestID(tabBox, "tab-panel-box")
+			m.MountHiddenChildren(tabBox, runtime.S[bool](panelHidden), runtime.ViewFunc(func(m *runtime.Assembler) {
+				// Child single-root component:
+				m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "ChildSection"}, runtime.Mods{}, nil, func(_ *runtime.Ctx) runtime.View {
+					return runtime.ViewFunc(func(m *runtime.Assembler) {
+						sec := m.ElemBegin(schema.Panel)
+						m.Host().SetTestID(sec, "child-section-root")
+						{
+							// @if branch inside hidden tab:
+							m.MountConditional([]runtime.CondClause{{
+								Cond: runtime.S[bool](showIfBranch),
+								Render: runtime.ViewFunc(func(m *runtime.Assembler) {
+									id := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
+									m.Host().SetTestID(id, "if-branch-lbl")
+								}),
+							}}, nil, anim.Transition{})
+
+							// @for rows inside hidden tab:
+							runtime.MountRepeater(m, runtime.RepeaterConfig[string, string]{
+								Items: runtime.S[[]string](itemsSig),
+								KeyFn: func(s string) string { return s },
+								Row: func(row *runtime.RowCtx[string, string]) runtime.View {
+									return runtime.ViewFunc(func(m *runtime.Assembler) {
+										id := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
+										m.Host().SetTestID(id, row.Key())
+									})
+								},
+							})
+
+							// Inline PortalAnchor (like <PortalOutlet> inside PortalsChoreoSection):
+							inlineAnchor = m.NewInlinePortalAnchor(nil)
+
+							// Explicitly hidden inner component MUST remain hidden even after tab unhides:
+							m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "ExplicitHiddenChild"},
+								runtime.Mods{Hidden: runtime.S[bool](innerSelfHidden)}, nil, func(_ *runtime.Ctx) runtime.View {
+									return runtime.ViewFunc(func(m *runtime.Assembler) {
+										id := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
+										m.Host().SetTestID(id, "explicit-hidden-child")
+									})
+								})
+						}
+						m.ElemEnd()
+					})
+				})
+			}))
+			m.ElemEnd()
+
+			// 2. Nested multi-root Fragment components sharing rootBox as hostParent:
+			m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "OuterFrag"},
+				runtime.Mods{Hidden: runtime.S[bool](outerFragHidden)}, nil, func(_ *runtime.Ctx) runtime.View {
+					return runtime.ViewFunc(func(m *runtime.Assembler) {
+						a := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
+						m.Host().SetTestID(a, "outer-frag-a")
+						m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "InnerFrag"},
+							runtime.Mods{Hidden: runtime.S[bool](innerFragHidden)}, nil, func(_ *runtime.Ctx) runtime.View {
+								return runtime.ViewFunc(func(m *runtime.Assembler) {
+									b := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
+									m.Host().SetTestID(b, "inner-frag-b")
+								})
+							})
+					})
+				})
+		}
+		m.ElemEnd()
+	})
+
+	app := MountWithRuntime(srt, view)
+	defer app.Destroy()
+
+	// Mount an inline portal view while tab-panel-box is still hidden:
+	inlineAnchor.MountView(runtime.PortalMountConfig{
+		View: runtime.ViewFunc(func(m *runtime.Assembler) {
+			id := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
+			m.Host().SetTestID(id, "inline-outlet-lbl")
+		}),
+	})
+
+	if app.Host.Node(app.Host.MustFind("tab-panel-box")).Visible {
+		t.Fatal("expected tab-panel-box initially Visible == false")
+	}
+
+	// Unhide tab-panel-box -> container AND all non-hidden descendants MUST have Visible == true!
+	panelHidden.Set(false)
+	app.Flush()
+
+	for _, idName := range []string{"tab-panel-box", "child-section-root", "if-branch-lbl", "row-0", "row-1", "inline-outlet-lbl"} {
+		id := app.Host.MustFind(idName)
+		if !app.Host.Node(id).Visible {
+			t.Fatalf("expected %q Visible == true after parent container unhid", idName)
+		}
+	}
+	if app.Host.Node(app.Host.MustFind("explicit-hidden-child")).Visible {
+		t.Fatal("expected explicit-hidden-child to preserve Visible == false when outer tab unhid")
+	}
+
+	// Nested Fragment visibility: initially both outer-frag-a and inner-frag-b are hidden.
+	outerAID := app.Host.MustFind("outer-frag-a")
+	innerBID := app.Host.MustFind("inner-frag-b")
+	if app.Host.Node(outerAID).Visible || app.Host.Node(innerBID).Visible {
+		t.Fatal("expected both outer and inner fragment leaves initially hidden")
+	}
+
+	// Unhiding innerFrag while outerFrag is STILL hidden must NOT reveal inner-frag-b!
+	innerFragHidden.Set(false)
+	app.Flush()
+	if app.Host.Node(innerBID).Visible {
+		t.Fatal("unhiding inner fragment while outer fragment is hidden must keep inner-frag-b hidden")
+	}
+	innerFragHidden.Set(true)
+	app.Flush()
+
+	// Unhiding outerFrag while innerFrag is hidden reveals outer-frag-a while keeping inner-frag-b hidden!
+	outerFragHidden.Set(false)
+	app.Flush()
+	if !app.Host.Node(outerAID).Visible {
+		t.Fatal("expected outer-frag-a Visible == true when outer fragment unhid")
+	}
+	if app.Host.Node(innerBID).Visible {
+		t.Fatal("expected inner-frag-b to stay Visible == false while inner fragment remains hidden")
+	}
+
+	// Finally unhiding innerFrag reveals inner-frag-b!
+	innerFragHidden.Set(false)
+	app.Flush()
+	if !app.Host.Node(innerBID).Visible {
+		t.Fatal("expected inner-frag-b Visible == true once both outer and inner fragments unhid")
+	}
+}
+
+func TestParentHiddenOrthogonalFlagsAndSubtreePruning(t *testing.T) {
+	srt := signals.NewRuntime()
+	gHide := srt.NewSignal(false)
+	pHide := srt.NewSignal(false)
+	valSig := srt.NewSignal("v0")
+
+	var (
+		gHead, pHead, cHead *runtime.BlockHead
+		childRuns           int
+	)
+
+	view := runtime.ViewFunc(func(m *runtime.Assembler) {
+		m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "Grandparent"},
+			runtime.Mods{Hidden: runtime.S[bool](gHide)},
+			func(_ *runtime.Ctx) { gHead = m.CurrentBlock() },
+			func(_ *runtime.Ctx) runtime.View {
+				return runtime.ViewFunc(func(m *runtime.Assembler) {
+					m.ElemBegin(schema.VBox)
+					m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "Parent"},
+						runtime.Mods{Hidden: runtime.S[bool](pHide)},
+						func(_ *runtime.Ctx) { pHead = m.CurrentBlock() },
+						func(_ *runtime.Ctx) runtime.View {
+							return runtime.ViewFunc(func(m *runtime.Assembler) {
+								m.ElemBegin(schema.VBox)
+								m.MountDynamic(&runtime.TView{Kind: "Comp", Name: "Child"},
+									runtime.Mods{},
+									func(_ *runtime.Ctx) { cHead = m.CurrentBlock() },
+									func(_ *runtime.Ctx) runtime.View {
+										return runtime.ViewFunc(func(m *runtime.Assembler) {
+											id := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
+											m.Host().SetTestID(id, "deep-leaf")
+											runtime.BindProp(m, id, schema.PropText, runtime.Fn(func() string {
+												childRuns++
+												return valSig.Get()
+											}))
+										})
+									})
+								m.ElemEnd()
+							})
+						})
+					m.ElemEnd()
+				})
+			})
+	})
+
+	app := MountWithRuntime(srt, view)
+	defer app.Destroy()
+
+	assertFlags := func(step string, b *runtime.BlockHead, wantH, wantPH, wantSusp bool) {
+		t.Helper()
+		if b.IsHidden() != wantH || b.IsParentHidden() != wantPH || b.IsSuspended() != wantSusp {
+			t.Fatalf("%s: got (Hidden=%v, ParentHidden=%v, Suspended=%v), want (%v, %v, %v)",
+				step, b.IsHidden(), b.IsParentHidden(), b.IsSuspended(), wantH, wantPH, wantSusp)
+		}
+	}
+
+	assertFlags("init G", gHead, false, false, false)
+	assertFlags("init P", pHead, false, false, false)
+	assertFlags("init C", cHead, false, false, false)
+
+	// 1. Collapse Parent first -> P(Hidden=true, ParentHidden=false), C(Hidden=false, ParentHidden=true).
+	pHide.Set(true)
+	app.Flush()
+	assertFlags("hide P -> P", pHead, true, false, true)
+	assertFlags("hide P -> C", cHead, false, true, true)
+
+	// 2. Collapse Grandparent -> P becomes (Hidden=true, ParentHidden=true), C stays (Hidden=false, ParentHidden=true).
+	gHide.Set(true)
+	app.Flush()
+	assertFlags("hide G -> G", gHead, true, false, true)
+	assertFlags("hide G -> P", pHead, true, true, true)
+	assertFlags("hide G -> C", cHead, false, true, true)
+
+	// 3. Expand Grandparent while Parent is STILL collapsed -> P becomes (Hidden=true, ParentHidden=false)
+	// and prunes subtree so C MUST remain (Hidden=false, ParentHidden=true) without flushing!
+	runsBefore := childRuns
+	valSig.Set("v1")
+	gHide.Set(false)
+	app.Flush()
+	assertFlags("unhide G while P hidden -> G", gHead, false, false, false)
+	assertFlags("unhide G while P hidden -> P", pHead, true, false, true)
+	assertFlags("unhide G while P hidden -> C", cHead, false, true, true)
+	if childRuns != runsBefore {
+		t.Fatalf("expected 0 child watch runs while Parent remained hidden, got %d", childRuns-runsBefore)
+	}
+
+	// 4. Reverse-order unhide: hide G again, unhide P via Root/Signal, then unhide G -> C resumes and syncs "v1"!
+	gHide.Set(true)
+	app.Flush()
+	pHide.Set(false)
+	app.Flush()
+	gHide.Set(false)
+	app.Flush()
+	assertFlags("both unhidden -> G", gHead, false, false, false)
+	assertFlags("both unhidden -> P", pHead, false, false, false)
+	assertFlags("both unhidden -> C", cHead, false, false, false)
+	if got := app.Host.TextOf(app.Host.MustFind("deep-leaf")); got != "v1" {
+		t.Fatalf("expected deep-leaf synced to 'v1' after full unhide, got %q", got)
 	}
 }

@@ -234,13 +234,17 @@ func (vl TVirtualList[T]) build(c *runtime.Ctx) runtime.View {
 		))
 	}
 
-	return ui.Scroll(
+	scrollElem := ui.Scroll(
 		ui.When(runtime.S[bool](isEmptySig),
 			vl.Empty,
 		).Else(
 			dynamicHeightCanvas(totalHeightSig, slotViews...),
 		),
 	).ModelScrollY(scrollY).ExpandBoth().TestID("tvirtuallist-scroll")
+	if vl.ViewportHeight > 0 {
+		scrollElem = scrollElem.MinHeight(vl.ViewportHeight)
+	}
+	return scrollElem
 }
 
 func positionedSlotView(

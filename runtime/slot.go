@@ -17,6 +17,7 @@ type Slot struct {
 	retired      bool
 	isPortalRoot bool
 	borrowed     bool
+	hidden       bool
 	leaveSpec    *anim.TransitionSpec
 	cancelLeave  func()
 }
@@ -135,6 +136,9 @@ func (s *Slot) attachNode(host Host, id NodeID) {
 	idx := s.startIndex()
 	host.AddChild(s.hostParent, id, s.subSlot, idx)
 	s.addRealCount(1)
+	if s.isRegionHidden() {
+		host.SetVisible(id, false)
+	}
 }
 
 // attachLeafNode attaches a childless widget directly onto s when s is an empty
@@ -169,14 +173,39 @@ func (s *Slot) moveRealNodesTo(host Host, targetIdx int) {
 	}
 }
 
-func (s *Slot) setSubtreeVisible(host Host, visible bool) {
+func (s *Slot) parentRegionHidden() bool {
+	if s.isPortalRoot {
+		return false
+	}
+	for p := s.parent; p != nil && p.hostParent == s.hostParent && p.subSlot == s.subSlot; p = p.parent {
+		if p.hidden {
+			return true
+		}
+		if p.isPortalRoot {
+			break
+		}
+	}
+	return false
+}
+
+func (s *Slot) isRegionHidden() bool {
+	return s.hidden || s.parentRegionHidden()
+}
+
+func (s *Slot) setHidden(host Host, hidden bool) {
+	s.hidden = hidden
+	s.syncRegionVisibility(host, s.parentRegionHidden())
+}
+
+func (s *Slot) syncRegionVisibility(host Host, parentHidden bool) {
+	hidden := parentHidden || s.hidden
 	if s.node != 0 {
-		host.SetVisible(s.node, visible)
+		host.SetVisible(s.node, !hidden)
 		return
 	}
 	for _, c := range s.children {
-		if c.hostParent == s.hostParent && c.subSlot == s.subSlot {
-			c.setSubtreeVisible(host, visible)
+		if !c.isPortalRoot && c.hostParent == s.hostParent && c.subSlot == s.subSlot {
+			c.syncRegionVisibility(host, hidden)
 		}
 	}
 }
