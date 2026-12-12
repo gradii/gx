@@ -70,6 +70,8 @@
   env:
     # Builds against the downloaded IntelliJ IDEA Ultimate 2025.1 (see build.gradle.kts).
     CI: "true"
+    MAVEN_MIRROR_URL: https://mirrors.cloud.tencent.com/nexus/repository/maven-public/
+    GRADLE_PLUGIN_MIRROR_URL: https://mirrors.cloud.tencent.com/nexus/repository/gradle-plugins/
     GOPROXY: https://mirrors.cloud.tencent.com/go/,https://goproxy.cn,https://goproxy.io,direct
   stages:
     - name: test and build the IntelliJ Platform plugin (editors/intellij-gx)

@@ -105,6 +105,7 @@ printf 'Resolved com.gradii.gx@%s (gradle.properties pluginVersion=%s)\n' "$VER"
 cd "$plugin_dir"
 echo "==> java -version"
 java -version
+bash "$script_dir/setup-gradle-mirror.sh"
 echo "==> ./gradlew test buildPlugin --no-daemon -PpluginVersion=$VER"
 ./gradlew test buildPlugin --no-daemon -PpluginVersion="$VER"
 if [[ ! -f "build/distributions/$zip" ]]; then

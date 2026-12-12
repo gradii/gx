@@ -12,7 +12,7 @@ Both CNB (`main: push` and `"**": pull_request`) and GitHub Actions run the exac
 | `Test` | `bash .cnb/ci.sh test` | Standard `CGO_ENABLED=0` tests, `-tags=sigdebug` diagnostic-guard tests, and `-race` tests |
 | `Wasm` | `bash .cnb/ci.sh wasm` | Live `GOOS=js GOARCH=wasm` pure-Go core tests (default + `-tags=sigdebug`) via Node + `go_js_wasm_exec` |
 | `Build` | `bash .cnb/ci.sh build` | Pure-Go `CGO_ENABLED=0` build, `GOOS=js GOARCH=wasm` build, `godot/` host module build, and `godot/examples/gallery` `-buildmode=c-shared` GDExtension library build |
-| `IntelliJ (JDK 21)` | `bash .cnb/ci.sh intellij` | `editors/intellij-gx` Gradle `./gradlew test buildPlugin --no-daemon` (`GxPathsTest`, `GxLexerTest`, `GxPlatformEditorTest`, and live `gx lsp --stdio` E2E `GxLspAndActionsTest`) in `.cnb/Dockerfile.intellij` (`eclipse-temurin:21-jdk` + `golang:1.27`) against IntelliJ IDEA Ultimate 2025.1; `/root/.gradle` and Go caches are mounted via copy-on-write |
+| `IntelliJ (JDK 21)` | `bash .cnb/ci.sh intellij` | `editors/intellij-gx` Gradle `./gradlew test buildPlugin --no-daemon` (`GxPathsTest`, `GxLexerTest`, `GxPlatformEditorTest`, and live `gx lsp --stdio` E2E `GxLspAndActionsTest`) in `.cnb/Dockerfile.intellij` (`eclipse-temurin:21-jdk` + `golang:1.27`) against IntelliJ IDEA Ultimate 2025.1; on CNB, `MAVEN_MIRROR_URL` / `GRADLE_PLUGIN_MIRROR_URL` generate `~/.gradle/init.d/mirrors.init.gradle.kts` via `.cnb/setup-gradle-mirror.sh` to proxy Maven Central & Gradle Plugin Portal through Tencent Cloud Mirrors |
 
 Run the entire CI suite locally in one command:
 

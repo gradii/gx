@@ -138,6 +138,7 @@ run_godot() {
 run_intellij() {
   echo "==> java -version"
   java -version
+  bash "$script_dir/setup-gradle-mirror.sh"
   echo "==> ./gradlew test buildPlugin --no-daemon (editors/intellij-gx)"
   (cd editors/intellij-gx && ./gradlew test buildPlugin --no-daemon)
 }
