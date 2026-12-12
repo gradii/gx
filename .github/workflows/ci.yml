@@ -71,3 +71,28 @@ jobs:
           go-version: ${{ matrix.go-version }}
       - name: Build native, WebAssembly, godot host, and gallery c-shared library
         run: bash .cnb/ci.sh build
+
+  vscode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: editors/vscode-gx
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: editors/vscode-gx/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: editors/vscode-gx/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck, bundle, and validate grammar & extension
+        run: |
+          pnpm run compile
+          pnpm test
+      - name: Verify VSIX packaging
+        run: pnpm run package

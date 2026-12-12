@@ -753,10 +753,15 @@ section('8. Activation smoke test (dist/extension.js against a mocked vscode API
       construct: () => deep(`new ${label}`),
     });
   const config = { get: (key, def) => (key === 'lsp.path' ? '/nonexistent/gx-for-smoke-test' : def) };
-  // esbuild's __toESM copies own property names, so expose every vscode.* name used by the bundle.
-  const apiNames = new Set(
-    [...fs.readFileSync(dist, 'utf8').matchAll(/\b(?:import_vscode\d*|vscode_\d+|vscode\d*)\.([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]),
-  );
+  // esbuild's __toESM copies own property names, so expose every vscode.* name used by the bundle (both dev & minified).
+  const apiNames = new Set([
+    'commands', 'workspace', 'window', 'languages', 'tasks', 'debug', 'extensions', 'env',
+    'Uri', 'Range', 'Position', 'RelativePattern', 'SnippetString', 'WorkspaceEdit', 'Task',
+    'ProcessExecution', 'TaskGroup', 'TaskRevealKind', 'TaskScope', 'ProgressLocation',
+    'ViewColumn', 'LanguageStatusSeverity', 'TextDocumentChangeReason',
+    'DebugConfigurationProviderTriggerKind', 'DebugAdapterExecutable',
+    ...[...fs.readFileSync(dist, 'utf8').matchAll(/\b(?:import_vscode\d*|vscode_\d+|vscode\d*)\.([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]),
+  ]);
   const vscodeMock = new Proxy(
     {
       commands: {

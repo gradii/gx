@@ -1,0 +1,219 @@
+name: Publish VS Code Extension
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "editors/vscode-gx/package.json"
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]*"
+      - "vscode-v[0-9]+.[0-9]+.[0-9]*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional version override (e.g. 0.1.0). Defaults to editors/vscode-gx/package.json."
+        required: false
+        type: string
+      pre_release:
+        description: "Publish as a Marketplace pre-release"
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: "Build & package VSIX only without publishing to registries"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: publish-vscode-gx-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  publish:
+    name: Package & Publish gradii.gx
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: editors/vscode-gx
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: editors/vscode-gx/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: editors/vscode-gx/pnpm-lock.yaml
+
+      - name: Resolve extension version & publish gate
+        id: meta
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRE_RELEASE: ${{ inputs.pre_release }}
+        run: |
+          set -euo pipefail
+          pkg_ver=$(node -p "require('./package.json').version")
+          ext_id=$(node -p "const p = require('./package.json'); p.publisher + '.' + p.name")
+          pre_release="${INPUT_PRE_RELEASE:-false}"
+          raw_ver=""
+
+          if [[ -n "${INPUT_VERSION:-}" ]]; then
+            raw_ver="${INPUT_VERSION}"
+          elif [[ "${REF_TYPE}" == "tag" ]]; then
+            raw_ver="${REF_NAME}"
+          else
+            # Branch push to main touching editors/vscode-gx/package.json:
+            # only publish when package.json was newly added or its version changed.
+            prev_ver=""
+            if [[ -n "${BEFORE_SHA:-}" && "${BEFORE_SHA}" != "0000000000000000000000000000000000000000" ]]; then
+              if git cat-file -e "${BEFORE_SHA}:editors/vscode-gx/package.json" 2>/dev/null; then
+                prev_ver=$(git show "${BEFORE_SHA}:editors/vscode-gx/package.json" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).version||''))")
+              fi
+            fi
+            if [[ "${prev_ver}" == "${pkg_ver}" ]]; then
+              echo "package.json version (${pkg_ver}) did not change on main; skipping publish."
+              echo "should_publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            raw_ver="${pkg_ver}"
+          fi
+
+          # Strip leading tag prefix (vscode-v / v). VS Code Marketplace requires strict X.Y.Z
+          # in package.json and uses --pre-release when a pre-release suffix (-rc.1, -beta.1) is present.
+          clean_ver="${raw_ver#vscode-v}"
+          clean_ver="${clean_ver#v}"
+          if [[ "${clean_ver}" == *-* ]]; then
+            pre_release="true"
+            clean_ver="${clean_ver%%-*}"
+          fi
+          clean_ver="${clean_ver%%+*}"
+
+          if [[ ! "${clean_ver}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid semantic version '${raw_ver}' (resolved '${clean_ver}', expected X.Y.Z)"
+            exit 1
+          fi
+
+          if [[ "${clean_ver}" != "${pkg_ver}" ]]; then
+            CLEAN_VER="${clean_ver}" node -e '
+              const fs = require("fs");
+              const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+              pkg.version = process.env.CLEAN_VER;
+              fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+            '
+          fi
+
+          vsix="gx-${clean_ver}.vsix"
+          {
+            echo "should_publish=true"
+            echo "ext_id=${ext_id}"
+            echo "version=${clean_ver}"
+            echo "vsix=${vsix}"
+            echo "pre_release=${pre_release}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Resolved ${ext_id}@${clean_ver} (vsix=${vsix}, pre_release=${pre_release})"
+
+      - name: Install, compile, test, and package VSIX
+        if: steps.meta.outputs.should_publish == 'true'
+        env:
+          VSIX: ${{ steps.meta.outputs.vsix }}
+          PRE_RELEASE: ${{ steps.meta.outputs.pre_release }}
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm run compile
+          pnpm test
+          pre_args=()
+          if [[ "${PRE_RELEASE}" == "true" ]]; then
+            pre_args+=(--pre-release)
+          fi
+          pnpm exec vsce package --no-dependencies --skip-license "${pre_args[@]}" -o "${VSIX}"
+          ls -lh "${VSIX}"
+
+      - name: Upload VSIX workflow artifact
+        if: steps.meta.outputs.should_publish == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.vsix }}
+          path: editors/vscode-gx/${{ steps.meta.outputs.vsix }}
+          if-no-files-found: error
+
+      - name: Publish to Visual Studio Code Marketplace (OIDC Trusted Publishing / PAT)
+        if: steps.meta.outputs.should_publish == 'true' && inputs.dry_run != true
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          EXT_ID: ${{ steps.meta.outputs.ext_id }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          VSIX: ${{ steps.meta.outputs.vsix }}
+          PRE_RELEASE: ${{ steps.meta.outputs.pre_release }}
+        run: |
+          set -euo pipefail
+          pre_args=()
+          if [[ "${PRE_RELEASE}" == "true" ]]; then
+            pre_args+=(--pre-release)
+          fi
+          if [[ -n "${VSCE_PAT:-}" ]]; then
+            pnpm exec vsce publish --packagePath "${VSIX}" --skip-duplicate --skip-license "${pre_args[@]}"
+            echo "### VS Code Marketplace: Published \`${EXT_ID}@${VERSION}\` (via VSCE_PAT)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            pnpm exec vsce publish --oidc --packagePath "${VSIX}" --skip-duplicate --skip-license "${pre_args[@]}"
+            echo "### VS Code Marketplace: Published \`${EXT_ID}@${VERSION}\` (via OIDC Trusted Publishing)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Publish to Open VSX Registry
+        if: steps.meta.outputs.should_publish == 'true' && inputs.dry_run != true
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          EXT_ID: ${{ steps.meta.outputs.ext_id }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          VSIX: ${{ steps.meta.outputs.vsix }}
+          PRE_RELEASE: ${{ steps.meta.outputs.pre_release }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${OVSX_PAT:-}" ]]; then
+            echo "OVSX_PAT secret is not configured; skipping Open VSX publish."
+            exit 0
+          fi
+          pre_args=()
+          if [[ "${PRE_RELEASE}" == "true" ]]; then
+            pre_args+=(--pre-release)
+          fi
+          pnpm dlx ovsx@0.10.1 publish "${VSIX}" --skip-duplicate "${pre_args[@]}"
+          echo "### Open VSX Registry: Published \`${EXT_ID}@${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Attach VSIX to GitHub Release
+        if: steps.meta.outputs.should_publish == 'true' && inputs.dry_run != true && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+          VSIX: ${{ steps.meta.outputs.vsix }}
+          PRE_RELEASE: ${{ steps.meta.outputs.pre_release }}
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" "${VSIX}" --clobber
+          else
+            rel_args=(--generate-notes --title "${TAG_NAME}")
+            if [[ "${PRE_RELEASE}" == "true" ]]; then
+              rel_args+=(--prerelease)
+            fi
+            gh release create "${TAG_NAME}" "${VSIX}" "${rel_args[@]}"
+          fi
+          echo "### GitHub Release: Attached \`${VSIX}\` to \`${TAG_NAME}\`" >> "$GITHUB_STEP_SUMMARY"

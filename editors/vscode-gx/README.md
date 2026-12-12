@@ -107,19 +107,31 @@ When the session starts, the `gx-godot` provider:
 
 ```bash
 cd editors/vscode-gx
-npm install
-npm run compile   # tsc --noEmit + esbuild -> dist/extension.js
-npm test          # grammar/regex/contribution/tokenization/unit/bundle validation
-npm run package   # vsce package -> vscode-gx-<version>.vsix
+pnpm install
+pnpm run compile   # tsc --noEmit + esbuild -> dist/extension.js
+pnpm test          # grammar/regex/contribution/tokenization/unit/bundle validation
+pnpm run package   # vsce package -> gx-<version>.vsix
 ```
 
-`npm test` (`test/validate_grammar.mjs`) checks the following:
+`pnpm test` (`test/validate_grammar.mjs`) checks the following:
 - every grammar regex compiles with Oniguruma;
 - includes resolve and the `package.json` contributions are consistent;
 - the language configuration's regexes compile and its folding markers behave correctly;
 - a 4-zone fixture and every `.gx` file in the gx repository tokenize to the expected scopes and end in the root state, using a stub Go grammar and, if one is installed, VS Code's real `source.go` grammar (set `GX_GO_GRAMMAR=/path/to/go.tmLanguage.json` to use a specific one);
 - the pure helpers in `src/paths.ts` pass their unit tests;
 - `tsc` and esbuild run clean.
+
+## Automated Publishing (GitHub Actions)
+
+`.github/workflows/publish-vscode.yml` builds, tests, packages, and publishes **`gradii.gx`** automatically on:
+1. **Version tags**: pushing `vX.Y.Z` or `vscode-vX.Y.Z` (syncs `package.json` version, publishes to registries, and attaches `gx-X.Y.Z.vsix` to the GitHub Release).
+2. **`main` version bumps**: pushing a changed `"version"` in `editors/vscode-gx/package.json` to `main`.
+3. **Manual trigger (`workflow_dispatch`)**: 1-click **Run workflow** in GitHub Actions (supports optional `version`, `pre_release`, and `dry_run` inputs).
+
+Authentication:
+- **OIDC Trusted Publishing (default, zero secrets)**: uses GitHub Actions `id-token: write` + `vsce publish --oidc` bound to publisher `gradii`, repository `gradii/gx`, workflow `publish-vscode.yml`.
+- **`VSCE_PAT`** *(optional fallback)*: Azure DevOps PAT (`Marketplace → Manage`), used only if explicitly set in GitHub Secrets.
+- **`OVSX_PAT`** *(optional)*: Open VSX Registry token for Cursor / VSCodium / Windsurf (`https://open-vsx.org`).
 
 ## License
 

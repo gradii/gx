@@ -568,21 +568,22 @@
     ]
   },
   "scripts": {
-    "vscode:prepublish": "npm run compile -- --production",
+    "vscode:prepublish": "pnpm run typecheck && node esbuild.mjs --production",
     "typecheck": "tsc -p . --noEmit",
     "bundle": "node esbuild.mjs",
-    "compile": "npm run typecheck && node esbuild.mjs",
+    "compile": "pnpm run typecheck && node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "test": "node test/validate_grammar.mjs",
     "package": "vsce package --no-dependencies --skip-license"
   },
+  "packageManager": "pnpm@12.29.0",
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
     "@types/vscode": "~1.85.0",
-    "@vscode/vsce": "^3.2.1",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.24.0",
     "typescript": "^5.6.3",
     "vscode-oniguruma": "^2.0.1",
