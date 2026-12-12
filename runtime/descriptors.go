@@ -170,7 +170,7 @@ func RegisterVec2Prop(name string) PropDesc[style.Vec2] {
 	return PropDesc[style.Vec2]{
 		ID:    pid,
 		Name:  name,
-		Equal: EqComparable[style.Vec2],
+		Equal: style.EqVec2,
 		Apply: func(h Host, id NodeID, val style.Vec2) { h.SetVec2(id, pid, val) },
 	}
 }

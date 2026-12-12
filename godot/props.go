@@ -242,9 +242,11 @@ func (h *Host) SetLayout(id runtime.NodeID, spec style.LayoutSpec) {
 		c.SetScale(Vector2.XY{X: Float.X(spec.Scale.X), Y: Float.X(spec.Scale.Y)})
 	}
 	if (m & style.LayoutHasPivot) != 0 {
+		s.hasExplicitPivot = true
 		c.SetPivotOffset(Vector2.XY{X: Float.X(spec.Pivot.X), Y: Float.X(spec.Pivot.Y)})
 	}
 	if (m & style.LayoutHasMouseFilter) != 0 {
+		s.hasExplicitMouseFilter = true
 		c.SetMouseFilter(Control.MouseFilter(spec.MouseFilter))
 	}
 	if (m & style.LayoutHasFocusMode) != 0 {
@@ -466,6 +468,10 @@ func (h *Host) SetBool(id runtime.NodeID, prop runtime.PropID, v bool) {
 		if pb, ok := Object.As[ProgressBar.Instance](node); ok {
 			pb.SetShowPercentage(v)
 		}
+	case schema.PropDrawCenter.ID:
+		if np, ok := Object.As[NinePatchRect.Instance](node); ok {
+			np.SetDrawCenter(v)
+		}
 	default:
 		if s.custom.SetCustom != nil {
 			s.custom.SetCustom(prop, v)
@@ -557,6 +563,14 @@ func (h *Host) SetInt(id runtime.NodeID, prop runtime.PropID, v int) {
 		if tr, ok := Object.As[TextureRect.Instance](node); ok {
 			tr.SetStretchMode(TextureRect.StretchMode(v))
 		}
+	case schema.PropAxisStretchH.ID:
+		if np, ok := Object.As[NinePatchRect.Instance](node); ok {
+			np.SetAxisStretchHorizontal(NinePatchRect.AxisStretchMode(v))
+		}
+	case schema.PropAxisStretchV.ID:
+		if np, ok := Object.As[NinePatchRect.Instance](node); ok {
+			np.SetAxisStretchVertical(NinePatchRect.AxisStretchMode(v))
+		}
 	case schema.PropCurrentTab.ID:
 		if tb, ok := Object.As[TabBar.Instance](node); ok {
 			box.withSuppress(func() {
@@ -607,6 +621,12 @@ func (h *Host) SetFloat(id runtime.NodeID, prop runtime.PropID, v float64) {
 	if prop == schema.PropRatio.ID {
 		if ar, ok := Object.As[AspectRatioContainer.Instance](s.node); ok && v > 0 {
 			ar.SetRatio(Float.X(v))
+		}
+		return
+	}
+	if prop == schema.PropRotation.ID {
+		if s.ctrl != Control.Nil {
+			s.ctrl.SetRotation(Float.X(v))
 		}
 		return
 	}
@@ -702,6 +722,17 @@ func (h *Host) SetString(id runtime.NodeID, prop runtime.PropID, v string) {
 			te.SetPlaceholderText(v)
 		}
 	case schema.PropTexture.ID, schema.PropIcon.ID:
+		if np, ok := Object.As[NinePatchRect.Instance](node); ok {
+			tex, border, hasBorder, found := resolveNineSliceAsset(h.textures, v)
+			np.SetTexture(tex)
+			if found && hasBorder && !s.hasExplicitPatch {
+				np.SetPatchMarginLeft(border.Left)
+				np.SetPatchMarginTop(border.Top)
+				np.SetPatchMarginRight(border.Right)
+				np.SetPatchMarginBottom(border.Bottom)
+			}
+			return
+		}
 		var tex Texture2D.Instance
 		if v != "" && h.textures != nil {
 			if resolved, ok := h.textures.ResolveTexture(v); ok {
@@ -712,8 +743,6 @@ func (h *Host) SetString(id runtime.NodeID, prop runtime.PropID, v string) {
 			btn.SetIcon(tex)
 		} else if tr, ok := Object.As[TextureRect.Instance](node); ok {
 			tr.SetTexture(tex)
-		} else if np, ok := Object.As[NinePatchRect.Instance](node); ok {
-			np.SetTexture(tex)
 		} else if tb, ok := Object.As[TextureButton.Instance](node); ok {
 			tb.SetTextureNormal(tex)
 		}
@@ -793,11 +822,31 @@ func (h *Host) SetVec2(id runtime.NodeID, prop runtime.PropID, v style.Vec2) {
 		fn(h, id, s.node, v)
 		return
 	}
-	if s.ctrl != Control.Nil {
-		s.ctrl.SetCustomMinimumSize(Vector2.XY{X: Float.X(v.X), Y: Float.X(v.Y)})
-	}
-	if s.custom.SetCustom != nil {
-		s.custom.SetCustom(prop, v)
+	vec := Vector2.XY{X: Float.X(v.X), Y: Float.X(v.Y)}
+	switch prop {
+	case schema.PropPos.ID:
+		s.hasExplicitPos = true
+		s.explicitPos = v
+		if s.ctrl != Control.Nil {
+			s.ctrl.SetPosition(vec)
+		}
+	case schema.PropSize.ID:
+		if s.ctrl != Control.Nil {
+			s.ctrl.SetSize(vec)
+		}
+	case schema.PropScale.ID:
+		if s.ctrl != Control.Nil {
+			s.ctrl.SetScale(vec)
+		}
+	case schema.PropPivot.ID:
+		s.hasExplicitPivot = true
+		if s.ctrl != Control.Nil {
+			s.ctrl.SetPivotOffset(vec)
+		}
+	default:
+		if s.custom.SetCustom != nil {
+			s.custom.SetCustom(prop, v)
+		}
 	}
 }
 
@@ -819,6 +868,7 @@ func (h *Host) SetInsets(id runtime.NodeID, prop runtime.PropID, v style.Insets)
 			s.ctrl.AddThemeConstantOverride("margin_bottom", v.Bottom)
 		}
 	case schema.PropPatchMargins.ID:
+		s.hasExplicitPatch = true
 		if np, ok := Object.As[NinePatchRect.Instance](s.node); ok {
 			np.SetPatchMarginLeft(v.Left)
 			np.SetPatchMarginTop(v.Top)
@@ -923,6 +973,16 @@ func init() {
 		if doc, ok := val.(richtext.Doc); ok {
 			if rtl, ok := Object.As[RichTextLabel.Instance](node); ok {
 				RenderRichText(rtl, doc, h.textures)
+			}
+		}
+	})
+	RegisterPropHandler(schema.PropRegionRect.ID, func(_ *Host, _ runtime.NodeID, node Node.Instance, val any) {
+		if r, ok := val.(style.Rect); ok {
+			if np, ok := Object.As[NinePatchRect.Instance](node); ok {
+				np.SetRegionRect(Rect2.PositionSize{
+					Position: Vector2.XY{X: Float.X(r.Pos.X), Y: Float.X(r.Pos.Y)},
+					Size:     Vector2.XY{X: Float.X(r.Size.X), Y: Float.X(r.Size.Y)},
+				})
 			}
 		}
 	})

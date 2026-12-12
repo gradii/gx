@@ -12,6 +12,9 @@ import (
 // AppOptions aliases HostOptions for callers constructing a headless test App with custom options.
 type AppOptions = HostOptions
 
+// MountOptions aliases HostOptions (1:1 with godot.MountOptions.ExtraPortalLayers).
+type MountOptions = HostOptions
+
 // App bundles a mounted *runtime.RootRef, *signals.Runtime, *Host, *headless.OverlayStack,
 // and *headless.ShortcutRegistry for ergonomic pure-Go component and kernel tests.
 type App struct {
@@ -40,7 +43,11 @@ func NewAppWithOptions(root runtime.View, opts HostOptions, extraBindings ...run
 	}
 	host := NewHostWithOptions(opts)
 	overlays := headless.NewOverlayStack()
-	overlays.SetBaseRoots(host, host.RootID())
+	extraIDs := host.ExtraPortalLayerIDs()
+	baseRoots := make([]runtime.NodeID, 0, 1+len(extraIDs))
+	baseRoots = append(baseRoots, host.RootID())
+	baseRoots = append(baseRoots, extraIDs...)
+	overlays.SetBaseRoots(host, baseRoots...)
 	shortcuts := headless.NewShortcutRegistry()
 
 	bindings := make([]runtime.Binding, 0, 2+len(opts.Bindings)+len(extraBindings))
@@ -59,13 +66,24 @@ func NewAppWithOptions(root runtime.View, opts HostOptions, extraBindings ...run
 	}
 	host.onUnhandledKey = app.handleStage3Key
 
+	extraNames := host.ExtraPortalLayers()
+	mountOpts := make([]runtime.MountOption, 0, 2+len(extraNames))
+	mountOpts = append(mountOpts,
+		runtime.WithEnv(runtime.NewEnv(bindings...)),
+		runtime.WithOverlayRoot(host.OverlayID()),
+	)
+	for _, name := range extraNames {
+		if id, ok := host.PortalLayerID(name); ok {
+			mountOpts = append(mountOpts, runtime.WithPortalLayer(name, id))
+		}
+	}
+
 	app.Root = runtime.MountRoot(
 		srt,
 		host,
 		host.RootID(),
 		root,
-		runtime.WithEnv(runtime.NewEnv(bindings...)),
-		runtime.WithOverlayRoot(host.OverlayID()),
+		mountOpts...,
 	)
 	return app
 }
@@ -85,6 +103,28 @@ func MountWithRuntime(srt *signals.Runtime, view runtime.View, extraBindings ...
 func MountWithOptions(srt *signals.Runtime, view runtime.View, opts HostOptions, extraBindings ...runtime.Binding) *App {
 	opts.Runtime = srt
 	return NewAppWithOptions(view, opts, extraBindings...)
+}
+
+// MountWithLayers mounts view onto a standalone headless App with custom named portal layers.
+func MountWithLayers(view runtime.View, layers []string, extraBindings ...runtime.Binding) *App {
+	return NewAppWithOptions(view, HostOptions{ExtraPortalLayers: layers}, extraBindings...)
+}
+
+// PortalLayerID returns the container NodeID registered for a named portal layer.
+func (a *App) PortalLayerID(name string) (runtime.NodeID, bool) {
+	return a.Host.PortalLayerID(name)
+}
+
+// PointerMove dispatches schema.EvPointerMove to node id and flushes pending reactive updates.
+func (a *App) PointerMove(id runtime.NodeID, ev schema.PointerEvent) {
+	a.Host.PointerMove(id, ev)
+	a.Flush()
+}
+
+// Wheel dispatches schema.EvWheel to node id and flushes pending reactive updates.
+func (a *App) Wheel(id runtime.NodeID, ev schema.WheelEvent) {
+	a.Host.Wheel(id, ev)
+	a.Flush()
 }
 
 func (a *App) Flush()                        { a.Root.Flush() }
@@ -144,6 +184,9 @@ func (a *App) handleStage3Key(ev schema.KeyEvent) bool {
 	if ev.Key == "Tab" && !ev.HasCommandMod() {
 		var list []runtime.Focusable
 		list = append(list, a.Host.FocusablesIn(a.Host.RootID())...)
+		for _, id := range a.Host.ExtraPortalLayerIDs() {
+			list = append(list, a.Host.FocusablesIn(id)...)
+		}
 		list = append(list, a.Host.FocusablesIn(a.Host.OverlayID())...)
 		if headless.CycleFocusables(list, ev.Shift) {
 			ev.Consume()

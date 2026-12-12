@@ -3,6 +3,7 @@ package schema
 import (
 	"github.com/gradii/gx/richtext"
 	"github.com/gradii/gx/runtime"
+	"github.com/gradii/gx/style"
 )
 
 // Standard Typed Property Descriptors.
@@ -25,6 +26,13 @@ var (
 	PropHScrollMode    = runtime.RegisterIntProp("h_scroll_mode")
 	PropVScrollMode    = runtime.RegisterIntProp("v_scroll_mode")
 
+	// Free-canvas 2D Control geometry properties
+	PropPos      = runtime.RegisterVec2Prop("pos")
+	PropSize     = runtime.RegisterVec2Prop("size")
+	PropScale    = runtime.RegisterVec2Prop("scale")
+	PropRotation = runtime.RegisterFloatProp("rotation")
+	PropPivot    = runtime.RegisterVec2Prop("pivot")
+
 	// Text & Media properties
 	PropText            = runtime.RegisterStringProp("text")
 	PropRichDoc         = runtime.RegisterCustomProp[richtext.Doc]("rich_doc", richtext.Equal)
@@ -42,6 +50,10 @@ var (
 	PropTexture         = runtime.RegisterStringProp("texture")
 	PropIcon            = runtime.RegisterStringProp("icon")
 	PropPatchMargins    = runtime.RegisterInsetsProp("patch_margins")
+	PropRegionRect      = runtime.RegisterCustomProp[style.Rect]("region_rect", style.EqRect)
+	PropDrawCenter      = runtime.RegisterBoolProp("draw_center")
+	PropAxisStretchH    = runtime.RegisterIntProp("axis_stretch_h")
+	PropAxisStretchV    = runtime.RegisterIntProp("axis_stretch_v")
 	PropStretchMode     = runtime.RegisterIntProp("stretch_mode")
 
 	// Interactive, Focus, Accessibility & Value properties

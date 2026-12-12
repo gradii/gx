@@ -19,6 +19,14 @@ type DocVal interface {
 		runtime.In[richtext.Doc]
 }
 
+// RectVal unifies static style.Rect values, reactive closures, signals, and runtime.In[style.Rect].
+type RectVal interface {
+	style.Rect | func() style.Rect |
+		*signals.Signal[style.Rect] | *signals.Computed[style.Rect] |
+		*signals.LinkedSignal[style.Rect] | signals.ReadonlySignal[style.Rect] |
+		runtime.In[style.Rect]
+}
+
 // --- Common Built-In Widget Properties, Two-Way Models & Event Helpers ---
 
 func (e Elem) Name(name string) Elem { return Set(e, schema.PropCustomName, name) }
@@ -45,6 +53,36 @@ func (e Elem) Columns[V runtime.IntVal](cols V) Elem {
 }
 func (e Elem) Margins[V runtime.InsetsVal](in V) Elem {
 	return Bind(e, schema.PropMargins, runtime.ToInInsets(in))
+}
+func (e Elem) Pos[V runtime.Vec2Val](v V) Elem {
+	return Bind(e, schema.PropPos, runtime.ToInVec2(v))
+}
+func (e Elem) BindPos(in runtime.In[style.Vec2]) Elem {
+	return Bind(e, schema.PropPos, in)
+}
+func (e Elem) Size[V runtime.Vec2Val](v V) Elem {
+	return Bind(e, schema.PropSize, runtime.ToInVec2(v))
+}
+func (e Elem) BindSize(in runtime.In[style.Vec2]) Elem {
+	return Bind(e, schema.PropSize, in)
+}
+func (e Elem) Scale[V runtime.Vec2Val](v V) Elem {
+	return Bind(e, schema.PropScale, runtime.ToInVec2(v))
+}
+func (e Elem) BindScale(in runtime.In[style.Vec2]) Elem {
+	return Bind(e, schema.PropScale, in)
+}
+func (e Elem) Rotation[V runtime.FloatVal](rad V) Elem {
+	return Bind(e, schema.PropRotation, runtime.ToInFloat(rad))
+}
+func (e Elem) BindRotation(in runtime.In[float64]) Elem {
+	return Bind(e, schema.PropRotation, in)
+}
+func (e Elem) Pivot[V runtime.Vec2Val](v V) Elem {
+	return Bind(e, schema.PropPivot, runtime.ToInVec2(v))
+}
+func (e Elem) BindPivot(in runtime.In[style.Vec2]) Elem {
+	return Bind(e, schema.PropPivot, in)
 }
 func (e Elem) SplitOffset[V runtime.IntVal](px V) Elem {
 	return Bind(e, schema.PropSplitOffset, runtime.ToInInt(px))
@@ -119,6 +157,37 @@ func (e Elem) Icon[V runtime.StringVal](key V) Elem {
 func (e Elem) BindIcon(in runtime.In[string]) Elem { return Bind(e, schema.PropIcon, in) }
 func (e Elem) ExpandIcon[V runtime.BoolVal](v V) Elem {
 	return Bind(e, schema.PropExpandIcon, runtime.ToInBool(v))
+}
+func (e Elem) PatchMargins[V runtime.InsetsVal](in V) Elem {
+	return Bind(e, schema.PropPatchMargins, runtime.ToInInsets(in))
+}
+func (e Elem) BindPatchMargins(in runtime.In[style.Insets]) Elem {
+	return Bind(e, schema.PropPatchMargins, in)
+}
+func (e Elem) RegionRect[V RectVal](r V) Elem {
+	return Bind(e, schema.PropRegionRect, runtime.ToIn[style.Rect](r))
+}
+func (e Elem) BindRegionRect(in runtime.In[style.Rect]) Elem {
+	return Bind(e, schema.PropRegionRect, in)
+}
+func (e Elem) DrawCenter[V runtime.BoolVal](v V) Elem {
+	return Bind(e, schema.PropDrawCenter, runtime.ToInBool(v))
+}
+func (e Elem) BindDrawCenter(in runtime.In[bool]) Elem {
+	return Bind(e, schema.PropDrawCenter, in)
+}
+func (e Elem) AxisStretchH[V runtime.IntVal](mode V) Elem {
+	return Bind(e, schema.PropAxisStretchH, runtime.ToInInt(mode))
+}
+func (e Elem) AxisStretchV[V runtime.IntVal](mode V) Elem {
+	return Bind(e, schema.PropAxisStretchV, runtime.ToInInt(mode))
+}
+func (e Elem) AxisStretch(h, v style.AxisStretchMode) Elem {
+	hm, vm := int(h), int(v)
+	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
+		runtime.SetStatic(m, id, schema.PropAxisStretchH, hm)
+		runtime.SetStatic(m, id, schema.PropAxisStretchV, vm)
+	})
 }
 
 func (e Elem) Disabled[V runtime.BoolVal](v V) Elem {
@@ -233,6 +302,12 @@ func (e Elem) OnTreeCollapse(fn func(schema.TreeCollapseEvent)) Elem {
 func (e Elem) OnTreeButton(fn func(schema.TreeButtonEvent)) Elem {
 	return On(e, schema.EvTreeButton, fn)
 }
+func (e Elem) OnPointerMove(fn func(schema.PointerEvent)) Elem {
+	return On(e, schema.EvPointerMove, fn)
+}
+func (e Elem) OnWheel(fn func(schema.WheelEvent)) Elem {
+	return On(e, schema.EvWheel, fn)
+}
 
 // --- Native C++ PropertyTweener Live Property Modifiers (0 Go Interpolation) ---
 
@@ -321,6 +396,90 @@ func (e Elem) TweenMinSize[V runtime.Vec2Val](sz V, dur time.Duration, trans ...
 					return
 				}
 				h.StartTween(id, applyOptTrans(anim.MinSizeTo(next.X, next.Y, dur), trans), nil)
+			},
+		}, in)
+	})
+}
+
+// TweenPos binds PropPos so initial mount applies statically and subsequent
+// reactive changes interpolate via Godot C++ PropertyTweener over dur.
+func (e Elem) TweenPos[V runtime.Vec2Val](pos V, dur time.Duration, trans ...anim.TransType) Elem {
+	in := runtime.ToInVec2(pos)
+	if !in.IsSet() {
+		return e
+	}
+	if lit, ok := in.Static(); ok {
+		return Set(e, schema.PropPos, lit)
+	}
+	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
+		initApplied := false
+		runtime.BindProp(m, id, runtime.PropDesc[style.Vec2]{
+			ID:    schema.PropPos.ID,
+			Name:  schema.PropPos.Name,
+			Equal: schema.PropPos.Equal,
+			Apply: func(h runtime.Host, id runtime.NodeID, next style.Vec2) {
+				if !initApplied {
+					initApplied = true
+					h.SetVec2(id, schema.PropPos.ID, next)
+					return
+				}
+				h.StartTween(id, applyOptTrans(anim.PositionTo(next.X, next.Y, dur), trans), nil)
+			},
+		}, in)
+	})
+}
+
+// TweenScale binds PropScale so initial mount applies statically and subsequent
+// reactive changes interpolate via Godot C++ PropertyTweener over dur.
+func (e Elem) TweenScale[V runtime.Vec2Val](sc V, dur time.Duration, trans ...anim.TransType) Elem {
+	in := runtime.ToInVec2(sc)
+	if !in.IsSet() {
+		return e
+	}
+	if lit, ok := in.Static(); ok {
+		return Set(e, schema.PropScale, lit)
+	}
+	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
+		initApplied := false
+		runtime.BindProp(m, id, runtime.PropDesc[style.Vec2]{
+			ID:    schema.PropScale.ID,
+			Name:  schema.PropScale.Name,
+			Equal: schema.PropScale.Equal,
+			Apply: func(h runtime.Host, id runtime.NodeID, next style.Vec2) {
+				if !initApplied {
+					initApplied = true
+					h.SetVec2(id, schema.PropScale.ID, next)
+					return
+				}
+				h.StartTween(id, applyOptTrans(anim.ScaleTo(next.X, next.Y, dur), trans), nil)
+			},
+		}, in)
+	})
+}
+
+// TweenSize binds PropSize so initial mount applies statically and subsequent
+// reactive changes interpolate via Godot C++ PropertyTweener over dur.
+func (e Elem) TweenSize[V runtime.Vec2Val](sz V, dur time.Duration, trans ...anim.TransType) Elem {
+	in := runtime.ToInVec2(sz)
+	if !in.IsSet() {
+		return e
+	}
+	if lit, ok := in.Static(); ok {
+		return Set(e, schema.PropSize, lit)
+	}
+	return e.withOp(func(m *runtime.Assembler, id runtime.NodeID) {
+		initApplied := false
+		runtime.BindProp(m, id, runtime.PropDesc[style.Vec2]{
+			ID:    schema.PropSize.ID,
+			Name:  schema.PropSize.Name,
+			Equal: schema.PropSize.Equal,
+			Apply: func(h runtime.Host, id runtime.NodeID, next style.Vec2) {
+				if !initApplied {
+					initApplied = true
+					h.SetVec2(id, schema.PropSize.ID, next)
+					return
+				}
+				h.StartTween(id, applyOptTrans(anim.SizeTo(next.X, next.Y, dur), trans), nil)
 			},
 		}, in)
 	})

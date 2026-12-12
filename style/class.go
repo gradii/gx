@@ -40,6 +40,18 @@ const (
 	VisHasBold
 	VisHasGap
 	VisHasTexture9Slice
+	VisHasNineSliceCenter
+	VisHasNineSliceStretch
+)
+
+// AxisStretchMode controls how 9-slice edges and center patches scale or tile
+// along an axis (1:1 with Godot 4 StyleBoxTexture / NinePatchRect AxisStretchMode).
+type AxisStretchMode uint8
+
+const (
+	StretchScale AxisStretchMode = iota
+	StretchTile
+	StretchTileFit
 )
 
 const (
@@ -61,21 +73,25 @@ func RadiiAll(px int) CornerRadii {
 // VisualStyle describes visual surface, border, typography, and spacing rules
 // for a single PseudoState, supporting fine-grained property-level merging.
 type VisualStyle struct {
-	Mask          VisualMask
-	Bg            ColorVal
-	BorderWidth   Insets
-	BorderColor   ColorVal
-	Radius        CornerRadii
-	Padding       Insets
-	ShadowColor   ColorVal
-	ShadowSize    int
-	ShadowOffset  Vec2
-	FontColor     ColorVal
-	FontSize      int
-	Bold          bool
-	Gap           int
-	Texture9Slice string
-	PatchMargins  Insets
+	Mask             VisualMask
+	Bg               ColorVal
+	BorderWidth      Insets
+	BorderColor      ColorVal
+	Radius           CornerRadii
+	Padding          Insets
+	ShadowColor      ColorVal
+	ShadowSize       int
+	ShadowOffset     Vec2
+	FontColor        ColorVal
+	FontSize         int
+	Bold             bool
+	Gap              int
+	Texture9Slice    string
+	PatchMargins     Insets
+	HasExplicitPatch bool
+	NoDrawCenter     bool
+	AxisStretchH     AxisStretchMode
+	AxisStretchV     AxisStretchMode
 }
 
 // Merge overlays ONLY the explicitly set properties of other onto v (tailwind-merge semantics:
@@ -148,6 +164,14 @@ func (v VisualStyle) Merge(other VisualStyle) VisualStyle {
 	if m&VisHasTexture9Slice != 0 {
 		v.Texture9Slice = other.Texture9Slice
 		v.PatchMargins = other.PatchMargins
+		v.HasExplicitPatch = other.HasExplicitPatch
+	}
+	if m&VisHasNineSliceCenter != 0 {
+		v.NoDrawCenter = other.NoDrawCenter
+	}
+	if m&VisHasNineSliceStretch != 0 {
+		v.AxisStretchH = other.AxisStretchH
+		v.AxisStretchV = other.AxisStretchV
 	}
 	return v
 }
@@ -299,6 +323,43 @@ func Gap(px int) Rule {
 	return func(c *Class) { c.states[StateBase].Mask |= VisHasGap; c.states[StateBase].Gap = px }
 }
 
+// NineSlice configures a 9-slice texture surface on the base state. When margins is omitted,
+// hosts implementing NineSliceTextureResolver use the sprite's intrinsic 9-slice border.
+func NineSlice(tex string, margins ...Insets) Rule {
+	return func(c *Class) {
+		applyNineSlice(&c.states[StateBase], tex, margins)
+	}
+}
+
+// NineSliceStretch configures horizontal and vertical 9-slice patch stretch/tile modes.
+func NineSliceStretch(h, v AxisStretchMode) Rule {
+	return func(c *Class) {
+		c.states[StateBase].Mask |= VisHasNineSliceStretch
+		c.states[StateBase].AxisStretchH = h
+		c.states[StateBase].AxisStretchV = v
+	}
+}
+
+// NineSliceDrawCenter controls whether the center patch of a 9-slice StyleBoxTexture is drawn (default true).
+func NineSliceDrawCenter(draw bool) Rule {
+	return func(c *Class) {
+		c.states[StateBase].Mask |= VisHasNineSliceCenter
+		c.states[StateBase].NoDrawCenter = !draw
+	}
+}
+
+func applyNineSlice(v *VisualStyle, tex string, margins []Insets) {
+	v.Mask |= VisHasTexture9Slice
+	v.Texture9Slice = tex
+	if len(margins) > 0 {
+		v.PatchMargins = margins[0]
+		v.HasExplicitPatch = true
+	} else {
+		v.PatchMargins = Insets{}
+		v.HasExplicitPatch = false
+	}
+}
+
 func Layout(spec LayoutSpec) Rule {
 	return func(c *Class) { c.layout = c.layout.Merge(spec) }
 }
@@ -338,6 +399,22 @@ func StateFontColor(col RGBA) StateRule {
 }
 func StateFontToken(tok TokenColorID) StateRule {
 	return func(v *VisualStyle) { v.Mask |= VisHasFontColor; v.FontColor = TokenColor(tok) }
+}
+func StateNineSlice(tex string, margins ...Insets) StateRule {
+	return func(v *VisualStyle) { applyNineSlice(v, tex, margins) }
+}
+func StateNineSliceStretch(h, v AxisStretchMode) StateRule {
+	return func(vs *VisualStyle) {
+		vs.Mask |= VisHasNineSliceStretch
+		vs.AxisStretchH = h
+		vs.AxisStretchV = v
+	}
+}
+func StateNineSliceDrawCenter(draw bool) StateRule {
+	return func(vs *VisualStyle) {
+		vs.Mask |= VisHasNineSliceCenter
+		vs.NoDrawCenter = !draw
+	}
 }
 
 func applyState(state PseudoState, rules []StateRule) Rule {

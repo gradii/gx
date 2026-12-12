@@ -27,6 +27,8 @@ var (
 	EvTreeSelect   = runtime.RegisterEvent[string]("tree_select")
 	EvTreeCollapse = runtime.RegisterEvent[TreeCollapseEvent]("tree_collapse")
 	EvTreeButton   = runtime.RegisterEvent[TreeButtonEvent]("tree_button")
+	EvPointerMove  = runtime.RegisterEvent[PointerEvent]("pointer_move")
+	EvWheel        = runtime.RegisterEvent[WheelEvent]("wheel")
 )
 
 // Two-Way Controlled/Uncontrolled Model Descriptors.

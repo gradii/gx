@@ -65,6 +65,14 @@ func NinePatchRect[V1 runtime.StringVal, V2 runtime.InsetsVal](tex V1, patch V2)
 	return Bind(NewElem(schema.NinePatchRect).Texture(tex), schema.PropPatchMargins, runtime.ToInInsets(patch))
 }
 
+func NinePatch(tex ...string) Elem {
+	e := NewElem(schema.NinePatchRect)
+	if len(tex) > 0 {
+		e = e.Texture(tex[0])
+	}
+	return e
+}
+
 func ColorRect[V runtime.ColorVal](col V) Elem { return NewElem(schema.ColorRect).Color(col) }
 func HSeparator() Elem                         { return NewElem(schema.HSeparator) }
 func VSeparator() Elem                         { return NewElem(schema.VSeparator) }

@@ -180,8 +180,20 @@ func ComputePlacement(
 	}
 }
 
+type globalMinSizer interface {
+	GlobalMinSize(id runtime.NodeID) style.Vec2
+}
+
 func measurePopupSize(popup runtime.Measurable) style.Vec2 {
-	popSize := popup.CombinedMinSize()
+	var popSize style.Vec2
+	if host := popup.Host(); host != nil {
+		if gms, ok := host.(globalMinSizer); ok {
+			popSize = gms.GlobalMinSize(popup.NodeID())
+		}
+	}
+	if popSize.X <= 0 && popSize.Y <= 0 {
+		popSize = popup.CombinedMinSize()
+	}
 	if popSize.X <= 0 || popSize.Y <= 0 {
 		curRect := popup.GlobalRect()
 		if popSize.X <= 0 {

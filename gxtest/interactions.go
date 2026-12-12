@@ -21,6 +21,24 @@ func (h *Host) PointerEnter(id runtime.NodeID) { h.fireActionEvent(id, schema.Ev
 // PointerExit simulates cursor hover exit on node id.
 func (h *Host) PointerExit(id runtime.NodeID) { h.fireActionEvent(id, schema.EvPointerExit.ID) }
 
+// PointerMove simulates cursor motion over node id and dispatches schema.EvPointerMove.
+func (h *Host) PointerMove(id runtime.NodeID, ev schema.PointerEvent) {
+	for _, fn := range h.handlers(id, schema.EvPointerMove.ID) {
+		if cb, ok := fn.(func(schema.PointerEvent)); ok {
+			cb(ev)
+		}
+	}
+}
+
+// Wheel simulates mouse wheel or trackpad pan scrolling over node id and dispatches schema.EvWheel.
+func (h *Host) Wheel(id runtime.NodeID, ev schema.WheelEvent) {
+	for _, fn := range h.handlers(id, schema.EvWheel.ID) {
+		if cb, ok := fn.(func(schema.WheelEvent)); ok {
+			cb(ev)
+		}
+	}
+}
+
 // Toggle simulates toggling a CheckBox / CheckButton / toggleable Button.
 func (h *Host) Toggle(id runtime.NodeID, pressed bool) {
 	if n := h.nodes[id]; n != nil {

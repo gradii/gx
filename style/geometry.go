@@ -52,11 +52,19 @@ type Vec2 struct {
 // V2 constructs a Vec2.
 func V2(x, y float32) Vec2 { return Vec2{X: x, Y: y} }
 
+func eqF32(a, b float32) bool { return a == b || (a != a && b != b) }
+
+// EqVec2 compares two Vec2 values treating NaN == NaN as equal.
+func EqVec2(a, b Vec2) bool { return eqF32(a.X, b.X) && eqF32(a.Y, b.Y) }
+
 // Rect represents an axis-aligned 2D rectangle (top-left Pos + Size).
 type Rect struct {
 	Pos  Vec2
 	Size Vec2
 }
+
+// EqRect compares two Rect values treating NaN == NaN as equal.
+func EqRect(a, b Rect) bool { return EqVec2(a.Pos, b.Pos) && EqVec2(a.Size, b.Size) }
 
 func (r Rect) Right() float32  { return r.Pos.X + r.Size.X }
 func (r Rect) Bottom() float32 { return r.Pos.Y + r.Size.Y }

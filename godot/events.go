@@ -9,6 +9,7 @@ import (
 
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
+	"github.com/gradii/gx/style"
 	"graphics.gd/classdb/BaseButton"
 	"graphics.gd/classdb/Control"
 	"graphics.gd/classdb/FoldableContainer"
@@ -17,6 +18,8 @@ import (
 	"graphics.gd/classdb/InputEvent"
 	"graphics.gd/classdb/InputEventKey"
 	"graphics.gd/classdb/InputEventMouseButton"
+	"graphics.gd/classdb/InputEventMouseMotion"
+	"graphics.gd/classdb/InputEventPanGesture"
 	"graphics.gd/classdb/ItemList"
 	"graphics.gd/classdb/LineEdit"
 	"graphics.gd/classdb/Node"
@@ -126,6 +129,8 @@ type trampolineBox struct {
 	onTreeSelect   []func(string)
 	onTreeCollapse []func(schema.TreeCollapseEvent)
 	onTreeButton   []func(schema.TreeButtonEvent)
+	onPointerMove  []func(schema.PointerEvent)
+	onWheel        []func(schema.WheelEvent)
 }
 
 func (b *trampolineBox) withSuppress(fn func()) {
@@ -145,10 +150,33 @@ func (h *Host) ensureGuiInputHook(s *nodeSlot) {
 	}
 	box.boundGuiInput = true
 	ctrl := s.ctrl
+	if !s.hasExplicitMouseFilter && ctrl.MouseFilter() == Control.MouseFilterIgnore {
+		ctrl.SetMouseFilter(Control.MouseFilterPass)
+	}
 	_, isBaseButton := Object.As[BaseButton.Instance](s.node)
 
 	ctrl.OnGuiInput(func(ev InputEvent.Instance) {
 		if !box.canFire() || ev == InputEvent.Nil {
+			return
+		}
+		if mm, ok := Object.As[InputEventMouseMotion.Instance](ev); ok {
+			if len(box.onPointerMove) > 0 {
+				em := mm.AsInputEventMouse()
+				mods := mm.AsInputEventWithModifiers()
+				pev := schema.PointerEvent{
+					LocalPos:  fromGDVec2(em.Position()),
+					GlobalPos: fromGDVec2(em.GlobalPosition()),
+					Delta:     fromGDVec2(mm.Relative()),
+					Buttons:   uint8(em.ButtonMask()),
+					Alt:       mods.AltPressed(),
+					Shift:     mods.ShiftPressed(),
+					Ctrl:      mods.CtrlPressed(),
+					Meta:      mods.MetaPressed(),
+				}
+				for _, fn := range box.onPointerMove {
+					fn(pev)
+				}
+			}
 			return
 		}
 		if mb, ok := Object.As[InputEventMouseButton.Instance](ev); ok {
@@ -178,6 +206,69 @@ func (h *Host) ensureGuiInputHook(s *nodeSlot) {
 							fn()
 						}
 					}
+				}
+			case Input.MouseButtonWheelUp, Input.MouseButtonWheelDown, Input.MouseButtonWheelLeft, Input.MouseButtonWheelRight:
+				if len(box.onWheel) > 0 {
+					ctrl.AcceptEvent()
+					if mb.AsInputEvent().IsPressed() {
+						factor := float32(mb.Factor())
+						if factor <= 0 {
+							factor = 1.0
+						}
+						var delta style.Vec2
+						switch mb.ButtonIndex() {
+						case Input.MouseButtonWheelUp:
+							delta = style.V2(0, -factor)
+						case Input.MouseButtonWheelDown:
+							delta = style.V2(0, factor)
+						case Input.MouseButtonWheelLeft:
+							delta = style.V2(-factor, 0)
+						case Input.MouseButtonWheelRight:
+							delta = style.V2(factor, 0)
+						}
+						em := mb.AsInputEventMouse()
+						mods := mb.AsInputEventWithModifiers()
+						wev := schema.WheelEvent{
+							LocalPos:  fromGDVec2(em.Position()),
+							GlobalPos: fromGDVec2(em.GlobalPosition()),
+							Delta:     delta,
+							Factor:    factor,
+							Alt:       mods.AltPressed(),
+							Shift:     mods.ShiftPressed(),
+							Ctrl:      mods.CtrlPressed(),
+							Meta:      mods.MetaPressed(),
+						}
+						for _, fn := range box.onWheel {
+							fn(wev)
+						}
+					}
+				}
+			}
+			return
+		}
+		if pg, ok := Object.As[InputEventPanGesture.Instance](ev); ok {
+			if len(box.onWheel) > 0 {
+				ctrl.AcceptEvent()
+				eg := pg.AsInputEventGesture()
+				mods := pg.AsInputEventWithModifiers()
+				local := fromGDVec2(eg.Position())
+				global := local
+				if ctrl.AsNode().IsInsideTree() {
+					gr := fromGDRect(ctrl.GetGlobalRect())
+					global = style.V2(gr.Pos.X+local.X, gr.Pos.Y+local.Y)
+				}
+				wev := schema.WheelEvent{
+					LocalPos:  local,
+					GlobalPos: global,
+					Delta:     fromGDVec2(pg.Delta()),
+					Factor:    1.0,
+					Alt:       mods.AltPressed(),
+					Shift:     mods.ShiftPressed(),
+					Ctrl:      mods.CtrlPressed(),
+					Meta:      mods.MetaPressed(),
+				}
+				for _, fn := range box.onWheel {
+					fn(wev)
 				}
 			}
 			return
@@ -903,5 +994,25 @@ func init() {
 				})
 			}
 		}
+	})
+
+	RegisterEventBinder(schema.EvPointerMove.ID, func(h *Host, id runtime.NodeID, _ Node.Instance, handler any) {
+		fn, ok := handler.(func(schema.PointerEvent))
+		s := h.resolveSlot(id)
+		if !ok || s == nil {
+			return
+		}
+		s.box.onPointerMove = append(s.box.onPointerMove, fn)
+		h.ensureGuiInputHook(s)
+	})
+
+	RegisterEventBinder(schema.EvWheel.ID, func(h *Host, id runtime.NodeID, _ Node.Instance, handler any) {
+		fn, ok := handler.(func(schema.WheelEvent))
+		s := h.resolveSlot(id)
+		if !ok || s == nil {
+			return
+		}
+		s.box.onWheel = append(s.box.onWheel, fn)
+		h.ensureGuiInputHook(s)
 	})
 }

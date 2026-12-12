@@ -385,3 +385,20 @@ func main() {
 - After editing `.gx` or UI `.go` files, always run `gx fmt -w`, `gx check -tests ./...` (enforcing `GX1001`–`GX1008`), `gx generate ./...`, and `go test -tags=sigdebug ./...` / `go test -race ./...`.
 - Never read `.Get()` directly in one-time `Init(c)` setup without `c.Runtime().UntrackDo(...)` (`GX1001`), never mutate signals inside tracked getters/`@let`/`Computed` (`GX1002`), use `runtime.SliceSignal` for slice signals (`GX1007`), always provide stable domain track keys in `ui.For`/`@for` (`GX1006`), and marshal background goroutine updates via `srt.ScheduleAsync` (`GX1008`).
 ```
+
+---
+
+## 8. Native 9-Slice UI, Free-Canvas Controls, Custom Portal Layers & Sprite Icons
+
+- **Native 9-Slice `<style>` & `style.Class`**:
+  - `.gx` `<style>`: `nine-slice: "<key>";` or `nine-slice: "<key>" L T R B;` (0/1/2/4 `Insets` on base and `&:hover`, `&:pressed`, `&:focus`, `&:disabled`, `&:selected`), `nine-slice-center: true|false;`, `nine-slice-stretch: stretch|tile|tile-fit;`.
+  - Pure Go: `style.NineSlice(key, margins...)`, `style.NineSliceDrawCenter(draw)`, `style.NineSliceStretch(h, v)`, `style.StateNineSlice(...)`.
+  - `godot.NineSliceTextureResolver` (`ResolveNineSlice(key) (Texture2D.Instance, style.Insets, bool)`) supplies intrinsic sprite borders when explicit `PatchMargins` are omitted; `ThemeCache` binds `StyleBoxTexture` with O(K) `SetTokens` `ModulateColor` updates and automatically falls back to `StyleBoxFlat` when `Textures == nil` or a key is missing.
+  - `<NinePatchRect>` (`ui.NinePatch` / `ui.NinePatchRect`): supports `texture`, `patchMargins`, `regionRect` (`style.Rect`), `drawCenter`, `axisStretchH`, `axisStretchV` (auto-applying intrinsic border from `NineSliceTextureResolver` when `patchMargins` is unset).
+- **Free-Canvas Geometry & Pointer Events**:
+  - Reactive props: `pos` (`@tween:pos`), `size` (`@tween:size`), `scale` (`@tween:scale`), `rotation` (`float64` radians), `pivot` (`style.Vec2`).
+  - Canvas events: `@PointerMove` (`schema.PointerEvent`) and `@Wheel` (`schema.WheelEvent`).
+- **Custom Named Portal Layers & Scaled Popups**:
+  - `godot.MountOptions{ExtraPortalLayers: []string{"hud", "inspect", "drawer"}}` and `gxtest.MountWithLayers` create ordered full-rect `MouseFilterIgnore` layers between `GXContent` and `GXModals` (marked inert automatically while modals are open).
+  - `godot.PositionPopup` and `headless.BindPopupAnchor` scale `CombinedMinSize` by `Transform2D.Scale(GetGlobalTransformWithCanvas())` for pixel-exact 4-edge auto-flip under scaled root `Control`s.
+  - `RichTextSink.AppendIcon(key, sizePx, tint)` resolves inline sprite icons via `TextureResolver.ResolveTexture` (`RichTextLabel.AddImage`) and falls back to `[key]` text only when unresolved.

@@ -18,6 +18,28 @@ type TextureResolver interface {
 	ResolveTexture(key string) (Texture2D.Instance, bool)
 }
 
+// NineSliceTextureResolver extends TextureResolver with intrinsic 9-slice patch borders
+// (for example, offline sprite-bank border metadata).
+type NineSliceTextureResolver interface {
+	TextureResolver
+	ResolveNineSlice(key string) (tex Texture2D.Instance, border style.Insets, ok bool)
+}
+
+func resolveNineSliceAsset(r TextureResolver, key string) (tex Texture2D.Instance, border style.Insets, hasBorder bool, ok bool) {
+	if r == nil || key == "" {
+		return Texture2D.Nil, style.Insets{}, false, false
+	}
+	if nsr, isNS := r.(NineSliceTextureResolver); isNS {
+		if t, b, found := nsr.ResolveNineSlice(key); found && t != Texture2D.Nil {
+			return t, b, true, true
+		}
+	}
+	if t, found := r.ResolveTexture(key); found && t != Texture2D.Nil {
+		return t, style.Insets{}, false, true
+	}
+	return Texture2D.Nil, style.Insets{}, false, false
+}
+
 // RichTextSink renders a multi-node strongly-typed richtext.Doc directly into a
 // Godot 4.7 RichTextLabel via balanced push/pop C++ calls with BBCode permanently
 // disabled (zero raw string BBCode injection risk).
@@ -83,6 +105,9 @@ func (s *RichTextSink) AppendIcon(key string, sizePx int, tint style.RGBA) {
 			gdCol := Color.RGBA{R: 1, G: 1, B: 1, A: 1}
 			if tint != (style.RGBA{}) {
 				gdCol = toGDColor(tint)
+			}
+			if sizePx < 0 {
+				sizePx = 0
 			}
 			s.rtl.MoreArgs().AddImage(
 				tex,

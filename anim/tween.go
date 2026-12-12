@@ -25,6 +25,7 @@ const (
 	TargetColor
 	TargetScale
 	TargetPosition
+	TargetSize
 	TargetRotationDeg
 	TargetMinSize
 	TargetMinWidth
@@ -50,6 +51,8 @@ func (k TargetKind) PropertyPath(customPath string) string {
 		return "scale"
 	case TargetPosition:
 		return "position"
+	case TargetSize:
+		return "size"
 	case TargetRotationDeg:
 		return "rotation_degrees"
 	case TargetMinSize:
@@ -261,8 +264,24 @@ func ScaleTo(sx, sy float32, d time.Duration) Tween {
 	})
 }
 
+func ScaleVec2To(scale style.Vec2, d time.Duration) Tween {
+	return ScaleTo(scale.X, scale.Y, d)
+}
+
 func PositionTo(x, y float32, d time.Duration) Tween {
 	return singleStep(Step{Kind: StepProperty, Target: TargetPosition, Vec2To: style.V2(x, y), Duration: d})
+}
+
+func PositionVec2To(pos style.Vec2, d time.Duration) Tween {
+	return PositionTo(pos.X, pos.Y, d)
+}
+
+func SizeTo(w, h float32, d time.Duration) Tween {
+	return singleStep(Step{Kind: StepProperty, Target: TargetSize, Vec2To: style.V2(w, h), Duration: d})
+}
+
+func SizeVec2To(size style.Vec2, d time.Duration) Tween {
+	return SizeTo(size.X, size.Y, d)
 }
 
 func MoveBy(dx, dy float32, d time.Duration) Tween {

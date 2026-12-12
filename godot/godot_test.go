@@ -29,8 +29,12 @@ import (
 	"graphics.gd/classdb/ImageTexture"
 	"graphics.gd/classdb/Input"
 	"graphics.gd/classdb/InputEventKey"
+	"graphics.gd/classdb/InputEventMouseButton"
+	"graphics.gd/classdb/InputEventMouseMotion"
+	"graphics.gd/classdb/InputEventPanGesture"
 	"graphics.gd/classdb/Label"
 	"graphics.gd/classdb/LineEdit"
+	"graphics.gd/classdb/NinePatchRect"
 	"graphics.gd/classdb/Node"
 	"graphics.gd/classdb/PanelContainer"
 	"graphics.gd/classdb/ProgressBar"
@@ -38,6 +42,7 @@ import (
 	"graphics.gd/classdb/RichTextLabel"
 	"graphics.gd/classdb/SceneTree"
 	"graphics.gd/classdb/StyleBoxFlat"
+	"graphics.gd/classdb/StyleBoxTexture"
 	"graphics.gd/classdb/TextEdit"
 	"graphics.gd/classdb/Texture2D"
 	"graphics.gd/classdb/Theme"
@@ -47,6 +52,7 @@ import (
 	"graphics.gd/variant/Color"
 	"graphics.gd/variant/Float"
 	"graphics.gd/variant/Object"
+	"graphics.gd/variant/Rect2"
 	"graphics.gd/variant/Vector2"
 )
 
@@ -2169,6 +2175,598 @@ func TestGodot48Phase3FocusBehaviorAccessibilityPortalZOrderAndShortcuts(t *test
 		}
 		if !bgCtrl.HasFocus() {
 			t.Fatal("expected RestoreFocus back onto p3-bg-btn immediately upon modal close")
+		}
+
+		app.Destroy()
+		if app.Host().LiveNodes() != 0 {
+			t.Fatalf("leaked %d live host slots", app.Host().LiveNodes())
+		}
+	})
+}
+
+type nineSliceEntry struct {
+	tex    Texture2D.Instance
+	border style.Insets
+}
+
+type testNineSliceResolver struct {
+	slices map[string]nineSliceEntry
+	plain  map[string]Texture2D.Instance
+	calls  []string
+}
+
+func (r *testNineSliceResolver) ResolveTexture(key string) (Texture2D.Instance, bool) {
+	r.calls = append(r.calls, key)
+	if e, ok := r.slices[key]; ok {
+		return e.tex, true
+	}
+	tex, ok := r.plain[key]
+	return tex, ok
+}
+
+func (r *testNineSliceResolver) ResolveNineSlice(key string) (Texture2D.Instance, style.Insets, bool) {
+	r.calls = append(r.calls, "9s:"+key)
+	if e, ok := r.slices[key]; ok {
+		return e.tex, e.border, true
+	}
+	if tex, ok := r.plain[key]; ok {
+		return tex, style.Insets{}, true
+	}
+	return Texture2D.Nil, style.Insets{}, false
+}
+
+func colorNear(a, b Color.RGBA) bool {
+	return math.Abs(float64(a.R-b.R)) < 0.02 &&
+		math.Abs(float64(a.G-b.G)) < 0.02 &&
+		math.Abs(float64(a.B-b.B)) < 0.02 &&
+		math.Abs(float64(a.A-b.A)) < 0.02
+}
+
+func toGDColorTest(c style.RGBA) Color.RGBA {
+	return Color.RGBA{
+		R: Float.X(c.R) / 255.0,
+		G: Float.X(c.G) / 255.0,
+		B: Float.X(c.B) / 255.0,
+		A: Float.X(c.A) / 255.0,
+	}
+}
+
+// 14. First-Class Native 9-Slice ThemeCache (StyleBoxTexture + O(K) SetTokens + StyleBoxFlat fallback) & NinePatchRect full props.
+func TestGodotNineSliceThemeCacheStyleBoxTextureFallbackAndNinePatchRect(t *testing.T) {
+	runOnMain(t, func(t testing.TB) {
+		tree := requireSceneTree(t)
+		stage := mountStage(t, tree)
+
+		imgA := Image.CreateEmpty(24, 24, false, Image.FormatRgba8)
+		texFrame := ImageTexture.CreateFromImage(imgA).AsTexture2D()
+		imgB := Image.CreateEmpty(24, 24, false, Image.FormatRgba8)
+		texHover := ImageTexture.CreateFromImage(imgB).AsTexture2D()
+
+		resolver := &testNineSliceResolver{
+			slices: map[string]nineSliceEntry{
+				"oni_frame": {tex: texFrame, border: style.Insets{Left: 4, Top: 5, Right: 6, Bottom: 7}},
+				"oni_hover": {tex: texHover, border: style.Insets{Left: 3, Top: 3, Right: 3, Bottom: 3}},
+			},
+		}
+
+		// Class 1: intrinsic border from NineSliceTextureResolver, no Bg (must default ModulateColor to opaque white).
+		intrinsicPanelCls := style.NewClass("test.oni.intrinsic_panel",
+			style.NineSlice("oni_frame"),
+			style.PaddingXY(12, 8),
+		)
+		// Class 2: explicit PatchMargins override + Bg token + DrawCenter(false) + AxisStretch + Hover state 9-slice.
+		btnCls := style.NewClass("test.oni.kbutton",
+			style.NineSlice("oni_frame", style.Insets{Left: 9, Top: 10, Right: 11, Bottom: 12}),
+			style.NineSliceDrawCenter(false),
+			style.NineSliceStretch(style.StretchTile, style.StretchTileFit),
+			style.PaddingAll(6),
+			style.BgToken(style.TokenSurfaceCard),
+			style.OnHover(
+				style.StateNineSlice("oni_hover", style.InsetsAll(5)),
+				style.StateBgToken(style.TokenAccentPrimary),
+			),
+		)
+		// Class 3: missing texture key -> MUST automatically fall back to StyleBoxFlat using same VisualStyle!
+		missingTexCls := style.NewClass("test.oni.missing_fallback",
+			style.NineSlice("non_existent_slice"),
+			style.BgToken(style.TokenDanger),
+			style.Radius(7),
+			style.PaddingAll(10),
+		)
+
+		srt := godot.NewRuntime()
+		dark := style.DarkTokens()
+		light := style.LightTokens()
+		themeSig := schema.NewThemeSignal(srt, dark)
+
+		app := godot.MountApp(stage, ui.VBox(
+			ui.Panel(ui.Label("Intrinsic")).Class(intrinsicPanelCls).TestID("ns-intrinsic"),
+			ui.Button("KButton").Class(btnCls).TestID("ns-btn"),
+			ui.Panel(ui.Label("Fallback")).Class(missingTexCls).TestID("ns-fallback"),
+			ui.NinePatch("oni_frame").TestID("np-intrinsic"),
+			ui.NinePatch("oni_frame").
+				PatchMargins(style.Insets{Left: 8, Top: 9, Right: 10, Bottom: 11}).
+				RegionRect(style.Rect{Pos: style.V2(2, 4), Size: style.V2(16, 12)}).
+				DrawCenter(false).
+				AxisStretch(style.StretchTile, style.StretchTileFit).
+				TestID("np-explicit"),
+		), godot.MountOptions{
+			Runtime:  srt,
+			ThemeSig: themeSig,
+			HostOptions: godot.HostOptions{
+				Textures: resolver,
+			},
+		})
+
+		// 1. Verify intrinsic 9-slice Panel uses StyleBoxTexture with border (4,5,6,7), padding (12,8,12,8), and opaque white modulate.
+		pID, _ := app.Host().FindByTestID("ns-intrinsic")
+		pNode, _ := app.Host().NodeOf(pID)
+		pCtrl, _ := Object.As[Control.Instance](pNode)
+		sbPanel := pCtrl.GetThemeStylebox("panel")
+		sbtPanel, ok := Object.As[StyleBoxTexture.Instance](sbPanel)
+		if !ok || sbtPanel == StyleBoxTexture.Nil {
+			t.Fatal("expected StyleBoxTexture bound on ns-intrinsic PanelContainer")
+		}
+		if sbtPanel.TextureMarginLeft() != 4 || sbtPanel.TextureMarginTop() != 5 ||
+			sbtPanel.TextureMarginRight() != 6 || sbtPanel.TextureMarginBottom() != 7 {
+			t.Fatalf("expected intrinsic border (4,5,6,7), got (%v,%v,%v,%v)",
+				sbtPanel.TextureMarginLeft(), sbtPanel.TextureMarginTop(),
+				sbtPanel.TextureMarginRight(), sbtPanel.TextureMarginBottom())
+		}
+		if sbtPanel.AsStyleBox().ContentMarginLeft() != 12 || sbtPanel.AsStyleBox().ContentMarginTop() != 8 {
+			t.Fatalf("expected ContentMargin (12,8), got (%v,%v)",
+				sbtPanel.AsStyleBox().ContentMarginLeft(), sbtPanel.AsStyleBox().ContentMarginTop())
+		}
+		if !sbtPanel.DrawCenter() {
+			t.Fatal("expected default DrawCenter=true on StyleBoxTexture")
+		}
+		if !colorNear(sbtPanel.ModulateColor(), Color.RGBA{R: 1, G: 1, B: 1, A: 1}) {
+			t.Fatalf("expected opaque white (1,1,1,1) ModulateColor when VisHasBg unset, got %+v", sbtPanel.ModulateColor())
+		}
+
+		// 2. Verify explicit PatchMargins, DrawCenter=false, AxisStretch, Bg modulate, Hover state, and O(K) SetTokens hot-swap.
+		bID, _ := app.Host().FindByTestID("ns-btn")
+		bNode, _ := app.Host().NodeOf(bID)
+		bCtrl, _ := Object.As[Control.Instance](bNode)
+		sbtNorm, ok := Object.As[StyleBoxTexture.Instance](bCtrl.GetThemeStylebox("normal"))
+		if !ok || sbtNorm == StyleBoxTexture.Nil {
+			t.Fatal("expected StyleBoxTexture bound on ns-btn normal")
+		}
+		if sbtNorm.TextureMarginLeft() != 9 || sbtNorm.TextureMarginTop() != 10 ||
+			sbtNorm.TextureMarginRight() != 11 || sbtNorm.TextureMarginBottom() != 12 {
+			t.Fatalf("expected explicit PatchMargins (9,10,11,12), got (%v,%v,%v,%v)",
+				sbtNorm.TextureMarginLeft(), sbtNorm.TextureMarginTop(),
+				sbtNorm.TextureMarginRight(), sbtNorm.TextureMarginBottom())
+		}
+		if sbtNorm.DrawCenter() {
+			t.Fatal("expected DrawCenter=false on ns-btn normal")
+		}
+		if sbtNorm.AxisStretchHorizontal() != StyleBoxTexture.AxisStretchModeTile ||
+			sbtNorm.AxisStretchVertical() != StyleBoxTexture.AxisStretchModeTileFit {
+			t.Fatalf("unexpected AxisStretch modes: h=%v v=%v",
+				sbtNorm.AxisStretchHorizontal(), sbtNorm.AxisStretchVertical())
+		}
+		if !colorNear(sbtNorm.ModulateColor(), toGDColorTest(dark.SurfaceCard)) {
+			t.Fatalf("expected dark SurfaceCard ModulateColor, got %+v", sbtNorm.ModulateColor())
+		}
+
+		sbtHover, ok := Object.As[StyleBoxTexture.Instance](bCtrl.GetThemeStylebox("hover"))
+		if !ok || sbtHover == StyleBoxTexture.Nil {
+			t.Fatal("expected StyleBoxTexture bound on ns-btn hover")
+		}
+		if sbtHover.TextureMarginLeft() != 5 || !colorNear(sbtHover.ModulateColor(), toGDColorTest(dark.AccentPrimary)) {
+			t.Fatalf("unexpected hover StyleBoxTexture: marginL=%v mod=%+v", sbtHover.TextureMarginLeft(), sbtHover.ModulateColor())
+		}
+
+		varCountBefore := app.Host().ThemeCache().VariationCount()
+		normIDBefore := sbtNorm.ID()
+		themeSig.Set(light)
+		app.Flush()
+		if app.Host().ThemeCache().VariationCount() != varCountBefore {
+			t.Fatalf("SetTokens must mutate StyleBoxTexture in-place without allocating new variations (%d -> %d)",
+				varCountBefore, app.Host().ThemeCache().VariationCount())
+		}
+		if sbtNorm.ID() != normIDBefore || !colorNear(sbtNorm.ModulateColor(), toGDColorTest(light.SurfaceCard)) {
+			t.Fatalf("expected in-place ModulateColor update to light SurfaceCard, got %+v", sbtNorm.ModulateColor())
+		}
+		if !colorNear(sbtPanel.ModulateColor(), Color.RGBA{R: 1, G: 1, B: 1, A: 1}) {
+			t.Fatalf("expected un-tinted 9-slice panel to remain (1,1,1,1) after SetTokens, got %+v", sbtPanel.ModulateColor())
+		}
+
+		// 3. Verify missing texture key falls back cleanly to StyleBoxFlat with Bg, Radius, and Padding.
+		fbID, _ := app.Host().FindByTestID("ns-fallback")
+		fbNode, _ := app.Host().NodeOf(fbID)
+		fbCtrl, _ := Object.As[Control.Instance](fbNode)
+		sbf, ok := Object.As[StyleBoxFlat.Instance](fbCtrl.GetThemeStylebox("panel"))
+		if !ok || sbf == StyleBoxFlat.Nil {
+			t.Fatal("expected missing 9-slice key to fall back to StyleBoxFlat")
+		}
+		if sbf.CornerRadiusTopLeft() != 7 || sbf.AsStyleBox().ContentMarginLeft() != 10 ||
+			!colorNear(sbf.BgColor(), toGDColorTest(light.Danger)) {
+			t.Fatalf("unexpected StyleBoxFlat fallback properties: radius=%d pad=%v bg=%+v",
+				sbf.CornerRadiusTopLeft(), sbf.AsStyleBox().ContentMarginLeft(), sbf.BgColor())
+		}
+
+		// 4. Verify NinePatchRect intrinsic auto-apply vs explicit PatchMargins, RegionRect, DrawCenter, and AxisStretch.
+		npIntID, _ := app.Host().FindByTestID("np-intrinsic")
+		npIntNode, _ := app.Host().NodeOf(npIntID)
+		npInt, _ := Object.As[NinePatchRect.Instance](npIntNode)
+		if npInt.PatchMarginLeft() != 4 || npInt.PatchMarginTop() != 5 || npInt.PatchMarginRight() != 6 || npInt.PatchMarginBottom() != 7 {
+			t.Fatalf("expected NinePatchRect intrinsic border (4,5,6,7), got (%d,%d,%d,%d)",
+				npInt.PatchMarginLeft(), npInt.PatchMarginTop(), npInt.PatchMarginRight(), npInt.PatchMarginBottom())
+		}
+
+		npExpID, _ := app.Host().FindByTestID("np-explicit")
+		npExpNode, _ := app.Host().NodeOf(npExpID)
+		npExp, _ := Object.As[NinePatchRect.Instance](npExpNode)
+		if npExp.PatchMarginLeft() != 8 || npExp.PatchMarginTop() != 9 || npExp.PatchMarginRight() != 10 || npExp.PatchMarginBottom() != 11 {
+			t.Fatalf("expected NinePatchRect explicit margins (8,9,10,11), got (%d,%d,%d,%d)",
+				npExp.PatchMarginLeft(), npExp.PatchMarginTop(), npExp.PatchMarginRight(), npExp.PatchMarginBottom())
+		}
+		wantReg := Rect2.PositionSize{Position: Vector2.XY{X: 2, Y: 4}, Size: Vector2.XY{X: 16, Y: 12}}
+		if npExp.RegionRect() != wantReg {
+			t.Fatalf("expected NinePatchRect RegionRect=%+v, got %+v", wantReg, npExp.RegionRect())
+		}
+		if npExp.DrawCenter() {
+			t.Fatal("expected NinePatchRect DrawCenter=false")
+		}
+		if npExp.AxisStretchHorizontal() != NinePatchRect.AxisStretchModeTile ||
+			npExp.AxisStretchVertical() != NinePatchRect.AxisStretchModeTileFit {
+			t.Fatalf("unexpected NinePatchRect AxisStretch: h=%v v=%v",
+				npExp.AxisStretchHorizontal(), npExp.AxisStretchVertical())
+		}
+
+		app.Destroy()
+		if app.Host().LiveNodes() != 0 {
+			t.Fatalf("leaked %d live host slots", app.Host().LiveNodes())
+		}
+
+		// 5. Verify nil TextureResolver (no-assets CI!) automatically falls back to StyleBoxFlat with 0 errors.
+		noAssetsStage := mountStage(t, tree)
+		appNoAssets := godot.MountApp(noAssetsStage,
+			ui.Button("CI Fallback").Class(btnCls).TestID("ci-btn"),
+			godot.MountOptions{}, // Textures == nil
+		)
+		ciBtnID, _ := appNoAssets.Host().FindByTestID("ci-btn")
+		ciBtnNode, _ := appNoAssets.Host().NodeOf(ciBtnID)
+		ciBtnCtrl, _ := Object.As[Control.Instance](ciBtnNode)
+		if _, ok := Object.As[StyleBoxFlat.Instance](ciBtnCtrl.GetThemeStylebox("normal")); !ok {
+			t.Fatal("expected StyleBoxFlat fallback when HostOptions.Textures == nil")
+		}
+		appNoAssets.Destroy()
+	})
+}
+
+// 15. Free-Canvas Reactive Geometry (pos, size, scale, rotation, pivot + Tweens) and @PointerMove / @Wheel GUI Input.
+func TestGodotFreeCanvasReactiveGeometryTweensAndPointerWheelEvents(t *testing.T) {
+	runOnMain(t, func(t testing.TB) {
+		tree := requireSceneTree(t)
+		stage := mountStage(t, tree)
+
+		srt := godot.NewRuntime()
+		posSig := srt.NewSignal(style.V2(32, 48))
+		sizeSig := srt.NewSignal(style.V2(140, 80))
+		scaleSig := srt.NewSignal(style.V2(1.25, 1.25))
+		rotSig := srt.NewSignal(0.5) // radians
+		pivotSig := srt.NewSignal(style.V2(25, 15))
+
+		var (
+			gotMoves  []schema.PointerEvent
+			gotWheels []schema.WheelEvent
+		)
+
+		app := godot.MountApp(stage,
+			ui.Control(
+				ui.Panel(ui.Label("SkillNode")).
+					BindPivot(runtime.S(pivotSig)).
+					TweenPos(posSig, 60*time.Millisecond).
+					BindSize(runtime.S(sizeSig)).
+					TweenScale(scaleSig, 60*time.Millisecond).
+					BindRotation(runtime.S(rotSig)).
+					TestID("gd-free-node"),
+			).
+				ExpandBoth().
+				OnPointerMove(func(ev schema.PointerEvent) { gotMoves = append(gotMoves, ev) }).
+				OnWheel(func(ev schema.WheelEvent) { gotWheels = append(gotWheels, ev) }).
+				TestID("gd-free-canvas"),
+			godot.MountOptions{Runtime: srt},
+		)
+
+		nodeID, _ := app.Host().FindByTestID("gd-free-node")
+		gdNode, _ := app.Host().NodeOf(nodeID)
+		nodeCtrl, _ := Object.As[Control.Instance](gdNode)
+
+		if nodeCtrl.Position() != (Vector2.XY{X: 32, Y: 48}) {
+			t.Fatalf("expected Position=(32,48), got %+v", nodeCtrl.Position())
+		}
+		if nodeCtrl.Size() != (Vector2.XY{X: 140, Y: 80}) {
+			t.Fatalf("expected Size=(140,80), got %+v", nodeCtrl.Size())
+		}
+		if nodeCtrl.Scale() != (Vector2.XY{X: 1.25, Y: 1.25}) {
+			t.Fatalf("expected Scale=(1.25,1.25), got %+v", nodeCtrl.Scale())
+		}
+		if math.Abs(float64(nodeCtrl.Rotation())-0.5) > 0.001 {
+			t.Fatalf("expected Rotation=0.5 rad, got %v", nodeCtrl.Rotation())
+		}
+		if nodeCtrl.PivotOffset() != (Vector2.XY{X: 25, Y: 15}) {
+			t.Fatalf("expected PivotOffset=(25,15), got %+v", nodeCtrl.PivotOffset())
+		}
+
+		// Trigger reactive @tween:scale and @tween:pos -> explicit PivotOffset=(25,15) MUST NOT be clobbered!
+		scaleSig.Set(style.V2(2.0, 2.0))
+		posSig.Set(style.V2(100, 120))
+		sizeSig.Set(style.V2(180, 96))
+		rotSig.Set(-0.25)
+		app.Flush()
+		if nodeCtrl.PivotOffset() != (Vector2.XY{X: 25, Y: 15}) {
+			t.Fatalf("expected explicit PivotOffset=(25,15) preserved during scale tween, got %+v", nodeCtrl.PivotOffset())
+		}
+		if nodeCtrl.Size() != (Vector2.XY{X: 180, Y: 96}) || math.Abs(float64(nodeCtrl.Rotation())-(-0.25)) > 0.001 {
+			t.Fatalf("expected immediate Size=(180,96) & Rotation=-0.25, got size=%+v rot=%v", nodeCtrl.Size(), nodeCtrl.Rotation())
+		}
+
+		// Dispatch real Godot InputEventMouseMotion, InputEventMouseButton (WheelUp/Down), and InputEventPanGesture.
+		canvasID, _ := app.Host().FindByTestID("gd-free-canvas")
+		canvasNode, _ := app.Host().NodeOf(canvasID)
+		canvasCtrl, _ := Object.As[Control.Instance](canvasNode)
+
+		mm := InputEventMouseMotion.New()
+		mm.AsInputEventMouse().SetPosition(Vector2.XY{X: 55, Y: 77})
+		mm.AsInputEventMouse().SetGlobalPosition(Vector2.XY{X: 155, Y: 177})
+		mm.AsInputEventMouse().SetButtonMask(Input.MouseButtonMaskLeft | Input.MouseButtonMaskMiddle)
+		mm.SetRelative(Vector2.XY{X: 6, Y: -4})
+		mm.AsInputEventWithModifiers().SetShiftPressed(true)
+		mm.AsInputEventWithModifiers().SetAltPressed(true)
+		Object.Call(canvasCtrl, "emit_signal", "gui_input", mm.AsInputEvent())
+
+		if len(gotMoves) != 1 {
+			t.Fatalf("expected 1 PointerEvent, got %d", len(gotMoves))
+		}
+		wantButtons := uint8(schema.MouseMaskLeft | schema.MouseMaskMiddle)
+		if gotMoves[0].LocalPos != style.V2(55, 77) ||
+			gotMoves[0].GlobalPos != style.V2(155, 177) ||
+			gotMoves[0].Delta != style.V2(6, -4) ||
+			gotMoves[0].Buttons != wantButtons ||
+			!gotMoves[0].Shift || !gotMoves[0].Alt || gotMoves[0].Ctrl {
+			t.Fatalf("unexpected PointerEvent payload: %+v", gotMoves[0])
+		}
+
+		wb := InputEventMouseButton.New()
+		wb.SetButtonIndex(Input.MouseButtonWheelUp)
+		wb.SetPressed(true)
+		wb.SetFactor(2.5)
+		wb.AsInputEventMouse().SetPosition(Vector2.XY{X: 40, Y: 60})
+		wb.AsInputEventMouse().SetGlobalPosition(Vector2.XY{X: 140, Y: 160})
+		wb.AsInputEventWithModifiers().SetCtrlPressed(true)
+		Object.Call(canvasCtrl, "emit_signal", "gui_input", wb.AsInputEvent())
+
+		// Released wheel button event MUST be ignored (no duplicate firing on button release).
+		wbRelease := InputEventMouseButton.New()
+		wbRelease.SetButtonIndex(Input.MouseButtonWheelUp)
+		wbRelease.SetPressed(false)
+		Object.Call(canvasCtrl, "emit_signal", "gui_input", wbRelease.AsInputEvent())
+
+		pan := InputEventPanGesture.New()
+		pan.SetDelta(Vector2.XY{X: 1.5, Y: 3.0})
+		pan.AsInputEventGesture().SetPosition(Vector2.XY{X: 20, Y: 30})
+		Object.Call(canvasCtrl, "emit_signal", "gui_input", pan.AsInputEvent())
+
+		if len(gotWheels) != 2 {
+			t.Fatalf("expected 2 WheelEvents (1 pressed WheelUp + 1 PanGesture), got %d: %+v", len(gotWheels), gotWheels)
+		}
+		if gotWheels[0].Delta != style.V2(0, -2.5) || gotWheels[0].Factor != 2.5 || !gotWheels[0].Ctrl {
+			t.Fatalf("unexpected WheelUp event: %+v", gotWheels[0])
+		}
+		if gotWheels[1].Delta != style.V2(1.5, 3.0) || gotWheels[1].LocalPos != style.V2(20, 30) {
+			t.Fatalf("unexpected PanGesture WheelEvent: %+v", gotWheels[1])
+		}
+
+		app.Destroy()
+		if app.Host().LiveNodes() != 0 {
+			t.Fatalf("leaked %d live host slots", app.Host().LiveNodes())
+		}
+	})
+}
+
+// 16. Custom Named Portal Layers (ExtraPortalLayers Z-order between GXContent and GXModals + Modal Inertness).
+func TestGodotExtraPortalLayersZOrderAndModalInertness(t *testing.T) {
+	runOnMain(t, func(t testing.TB) {
+		tree := requireSceneTree(t)
+		stage := mountStage(t, tree)
+
+		srt := godot.NewRuntime()
+		dlgOpen := srt.NewSignal(false)
+
+		app := godot.MountApp(stage, ui.VBox(
+			ui.Button("Base Btn").TestID("ep-base-btn"),
+			ui.Portal("hud",
+				ui.Button("HUD Btn").TestID("ep-hud-btn"),
+			),
+			ui.Portal("inspect",
+				ui.Button("Inspect Btn").TestID("ep-inspect-btn"),
+			),
+			tkit.TDialog{}.
+				WithOpen(dlgOpen).
+				WithTitle("Confirm Colony").
+				WithChildren(
+					ui.Button("Confirm").
+						AutoFocus(true).
+						TestID("ep-dlg-confirm"),
+				),
+		), godot.MountOptions{
+			Runtime:           srt,
+			ExtraPortalLayers: []string{"hud", "inspect", "drawer", "modal", "hud"},
+		})
+
+		// 1. Verify exact SceneTree child order under GXRoot:
+		// GXContent -> GXLayer_hud -> GXLayer_inspect -> GXLayer_drawer -> GXModals -> GXPopovers -> GXTooltips -> GXToasts.
+		rootNode := app.Control().AsNode()
+		wantOrder := []string{
+			"GXContent",
+			"GXLayer_hud",
+			"GXLayer_inspect",
+			"GXLayer_drawer",
+			"GXModals",
+			"GXPopovers",
+			"GXTooltips",
+			"GXToasts",
+		}
+		if rootNode.GetChildCount() != len(wantOrder) {
+			t.Fatalf("expected %d children under GXRoot, got %d", len(wantOrder), rootNode.GetChildCount())
+		}
+		for i, wantName := range wantOrder {
+			ch := rootNode.GetChild(i)
+			if string(ch.Name()) != wantName {
+				t.Fatalf("child[%d]: expected %q, got %q", i, wantName, string(ch.Name()))
+			}
+			chCtrl, _ := Object.As[Control.Instance](ch)
+			if strings.HasPrefix(wantName, "GXLayer_") && chCtrl.MouseFilter() != Control.MouseFilterIgnore {
+				t.Fatalf("expected %s MouseFilterIgnore, got %v", wantName, chCtrl.MouseFilter())
+			}
+		}
+
+		// 2. Verify <Portal layer="hud"> and <Portal layer="inspect"> physically parent into their named Controls.
+		hudLayerCtrl, ok := app.PortalLayer("hud")
+		if !ok || hudLayerCtrl == Control.Nil {
+			t.Fatal("expected app.PortalLayer(\"hud\") to return live Control")
+		}
+		inspectLayerCtrl, ok := app.PortalLayer("inspect")
+		if !ok || inspectLayerCtrl == Control.Nil {
+			t.Fatal("expected app.PortalLayer(\"inspect\") to return live Control")
+		}
+		hudBtnID, _ := app.Host().FindByTestID("ep-hud-btn")
+		hudBtnNode, _ := app.Host().NodeOf(hudBtnID)
+		if hudBtnNode.GetParent().ID() != hudLayerCtrl.AsNode().ID() {
+			t.Fatalf("expected ep-hud-btn parented directly under GXLayer_hud")
+		}
+		inspectBtnID, _ := app.Host().FindByTestID("ep-inspect-btn")
+		inspectBtnNode, _ := app.Host().NodeOf(inspectBtnID)
+		if inspectBtnNode.GetParent().ID() != inspectLayerCtrl.AsNode().ID() {
+			t.Fatalf("expected ep-inspect-btn parented directly under GXLayer_inspect")
+		}
+
+		// 3. Open modal TDialog -> GXContent AND GXLayer_hud/inspect/drawer MUST become FocusBehaviorDisabled!
+		dlgOpen.Set(true)
+		app.Flush()
+		if hudLayerCtrl.FocusBehaviorRecursive() != Control.FocusBehaviorDisabled {
+			t.Fatalf("expected GXLayer_hud FocusBehaviorDisabled while modal is open, got %v", hudLayerCtrl.FocusBehaviorRecursive())
+		}
+		hudBtnCtrl, _ := Object.As[Control.Instance](hudBtnNode)
+		if hudBtnCtrl.GetFocusModeWithOverride() != Control.FocusNone {
+			t.Fatalf("expected ep-hud-btn GetFocusModeWithOverride=FocusNone while modal open, got %v", hudBtnCtrl.GetFocusModeWithOverride())
+		}
+
+		// Closing modal restores FocusBehaviorInherited on GXLayer_hud.
+		dlgOpen.Set(false)
+		app.Flush()
+		if hudLayerCtrl.FocusBehaviorRecursive() != Control.FocusBehaviorInherited {
+			t.Fatalf("expected GXLayer_hud restored to FocusBehaviorInherited, got %v", hudLayerCtrl.FocusBehaviorRecursive())
+		}
+
+		app.Destroy()
+		if app.Host().LiveNodes() != 0 {
+			t.Fatalf("leaked %d live host slots", app.Host().LiveNodes())
+		}
+	})
+}
+
+// 17. Root-Scale-Aware PositionPopup under a KCanvasScaler-scaled (2x) root Control.
+func TestGodotPositionPopupRootCanvasScaleAutoFlip(t *testing.T) {
+	runOnMain(t, func(t testing.TB) {
+		tree := requireSceneTree(t)
+		stage := mountStage(t, tree)
+
+		// Build a 2x-scaled root Control simulating KCanvasScaler.
+		scaler := Control.New()
+		scaler.SetScale(Vector2.XY{X: 2, Y: 2})
+		stage.AsNode().AddChild(scaler.AsNode())
+
+		var (
+			trigRef runtime.Ref[runtime.ControlHandle]
+			popRef  runtime.Ref[runtime.ControlHandle]
+		)
+		app := godot.MountApp(scaler, ui.Control(
+			ui.Button("Trigger").MinSize(40, 10).Ref(&trigRef), // 80x20 global pixels at 2x scale
+			ui.Portal("popover",
+				ui.Control().MinSize(50, 90).Ref(&popRef), // 100x180 global pixels at 2x scale!
+			),
+		), godot.MountOptions{})
+		defer app.Destroy()
+
+		vp := app.Host().ViewportRect()
+		trigH, _ := trigRef.Get()
+		popH, _ := popRef.Get()
+		trig, _ := godot.ControlOf(app.Host(), trigH)
+		popup, _ := godot.ControlOf(app.Host(), popH)
+		trig.SetSize(Vector2.XY{X: 40, Y: 10})
+		// Position trigger so 130 global pixels remain below its bottom edge (vp.Size.Y - 150 + 20 = vp.Size.Y - 130).
+		trig.SetGlobalPosition(Vector2.XY{X: 60, Y: Float.X(vp.Size.Y) - 150})
+
+		// At 1x scale, 90px + gap(4) + margin(8) = 102px <= 130px -> would NOT flip.
+		// At 2x scale, 90*2 = 180px + 4 + 8 = 192px > 130px -> MUST auto-flip to TopStart!
+		res := godot.PositionPopup(popup, trig, headless.BottomStart, 4, 8)
+		if !res.Flipped || res.Placement != headless.TopStart {
+			t.Fatalf("expected 2x-scaled popup (180px global height) to auto-flip to TopStart, got %+v (vp=%+v)", res, vp)
+		}
+		wantGlobalY := vp.Size.Y - 150 - 180 - 4
+		if math.Abs(float64(res.Pos.Y-wantGlobalY)) > 1.0 {
+			t.Fatalf("expected flipped global Y ~ %v, got %v", wantGlobalY, res.Pos.Y)
+		}
+	})
+}
+
+// 18. RichTextSink.AppendIcon inline sprite/atlas resolution via TextureResolver with text fallback.
+func TestGodotRichTextInlineSpriteIconsAndUnresolvedFallback(t *testing.T) {
+	runOnMain(t, func(t testing.TB) {
+		tree := requireSceneTree(t)
+		stage := mountStage(t, tree)
+
+		img := Image.CreateEmpty(16, 16, false, Image.FormatRgba8)
+		iconTex := ImageTexture.CreateFromImage(img).AsTexture2D()
+		resolver := &testNineSliceResolver{
+			plain: map[string]Texture2D.Instance{
+				"sprite_o2": iconTex,
+			},
+		}
+
+		doc := richtext.New(
+			richtext.Paragraph(style.AlignStart,
+				richtext.Text("Produce "),
+				richtext.Icon("sprite_o2", 28, style.Hex(0x38BDF8)),
+				richtext.Text(" and "),
+				richtext.Icon("sprite_unknown", 28, style.Hex(0xFFFFFF)),
+			),
+		)
+
+		app := godot.MountApp(stage,
+			ui.RichText(doc).TestID("rt-icons"),
+			godot.MountOptions{
+				HostOptions: godot.HostOptions{
+					Textures: resolver,
+				},
+			},
+		)
+
+		rtID, _ := app.Host().FindByTestID("rt-icons")
+		rtNode, _ := app.Host().NodeOf(rtID)
+		rtl, _ := Object.As[RichTextLabel.Instance](rtNode)
+
+		parsed := rtl.GetParsedText()
+		if strings.Contains(parsed, "[sprite_o2]") {
+			t.Fatalf("expected resolved sprite_o2 rendered via AddImage rather than text fallback, got parsed=%q", parsed)
+		}
+		if !strings.Contains(parsed, "[sprite_unknown]") {
+			t.Fatalf("expected unresolved sprite_unknown to fall back to '[sprite_unknown]', got parsed=%q", parsed)
+		}
+		foundO2Call := false
+		for _, k := range resolver.calls {
+			if k == "sprite_o2" {
+				foundO2Call = true
+				break
+			}
+		}
+		if !foundO2Call {
+			t.Fatalf("expected TextureResolver.ResolveTexture(\"sprite_o2\") called, got %v", resolver.calls)
 		}
 
 		app.Destroy()

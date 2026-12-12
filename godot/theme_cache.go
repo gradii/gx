@@ -9,8 +9,11 @@ import (
 
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/style"
+	"graphics.gd/classdb/StyleBox"
 	"graphics.gd/classdb/StyleBoxFlat"
 	"graphics.gd/classdb/StyleBoxLine"
+	"graphics.gd/classdb/StyleBoxTexture"
+	"graphics.gd/classdb/Texture2D"
 	"graphics.gd/classdb/Theme"
 	"graphics.gd/variant/Color"
 	"graphics.gd/variant/Float"
@@ -60,6 +63,7 @@ type cachedVariation struct {
 	baseKind runtime.BaseThemeKind
 	states   [style.PseudoStateCount]style.VisualStyle
 	boxes    [style.PseudoStateCount]StyleBoxFlat.Instance
+	texBoxes [style.PseudoStateCount]StyleBoxTexture.Instance
 }
 
 // ThemeCache compiles cascading style.Class slices into native Godot Theme
@@ -69,6 +73,7 @@ type ThemeCache struct {
 	theme      Theme.Instance
 	baseTheme  Theme.Instance
 	tokens     style.Tokens
+	textures   TextureResolver
 	entries    map[variationKey]*cachedVariation
 	list       []*cachedVariation
 	nextSerial int
@@ -88,6 +93,12 @@ type ThemeCache struct {
 // NewThemeCache creates a shared Theme.Instance seeded with token-driven control
 // styles and non-destructively merged with an optional artist base Theme.
 func NewThemeCache(base Theme.Instance, tokens style.Tokens) *ThemeCache {
+	return NewThemeCacheWithTextures(base, tokens, nil)
+}
+
+// NewThemeCacheWithTextures creates a shared Theme.Instance configured with an optional
+// TextureResolver / NineSliceTextureResolver for 9-slice StyleBoxTexture compilation.
+func NewThemeCacheWithTextures(base Theme.Instance, tokens style.Tokens, textures TextureResolver) *ThemeCache {
 	if tokens.Name == "" {
 		tokens = style.DarkTokens()
 	}
@@ -95,6 +106,7 @@ func NewThemeCache(base Theme.Instance, tokens style.Tokens) *ThemeCache {
 		theme:        Theme.New(),
 		baseTheme:    base,
 		tokens:       tokens,
+		textures:     textures,
 		entries:      make(map[variationKey]*cachedVariation, 64),
 		basePanelSB:  StyleBoxFlat.New(),
 		baseCardSB:   StyleBoxFlat.New(),
@@ -108,6 +120,31 @@ func NewThemeCache(base Theme.Instance, tokens style.Tokens) *ThemeCache {
 	}
 	tc.rebuildTheme()
 	return tc
+}
+
+// Textures returns the TextureResolver attached to tc (may be nil).
+func (tc *ThemeCache) Textures() TextureResolver {
+	if tc == nil {
+		return nil
+	}
+	return tc.textures
+}
+
+// SetTextures attaches or replaces the TextureResolver used for 9-slice StyleBoxTexture
+// resolution, re-allocating variation boxes so missing-asset StyleBoxFlat fallbacks
+// upgrade cleanly (and vice versa).
+func (tc *ThemeCache) SetTextures(textures TextureResolver) {
+	if tc == nil {
+		return
+	}
+	tc.textures = textures
+	for _, cv := range tc.list {
+		tc.allocateVariationBoxes(cv)
+	}
+	if tc.theme != Theme.Nil {
+		tc.theme = Theme.New()
+		tc.rebuildTheme()
+	}
 }
 
 // Theme returns the underlying Godot Theme.Instance attached to the UI root.
@@ -272,40 +309,136 @@ func toGDColor(c style.RGBA) Color.RGBA {
 }
 
 const surfaceBoxMask = style.VisHasBg | style.VisHasBorderWidth | style.VisHasBorderColor |
-	style.VisHasRadius | style.VisHasPadding | style.VisHasShadow
+	style.VisHasRadius | style.VisHasPadding | style.VisHasShadow | style.VisHasTexture9Slice
 
-func (tc *ThemeCache) allocateVariationBoxes(cv *cachedVariation) {
-	base := cv.states[style.StateBase]
-	hasBaseSurface := (base.Mask & surfaceBoxMask) != 0
-	if !hasBaseSurface {
-		return
-	}
-
-	switch cv.baseKind {
+func (tc *ThemeCache) activeStatesForBase(kind runtime.BaseThemeKind) []style.PseudoState {
+	switch kind {
 	case runtime.BasePanel, runtime.BaseProgressBar:
-		cv.boxes[style.StateBase] = StyleBoxFlat.New()
+		return []style.PseudoState{style.StateBase}
 	case runtime.BaseButton, runtime.BaseCheckBox, runtime.BaseCheckButton, runtime.BaseOptionButton:
-		for _, ps := range []style.PseudoState{
+		return []style.PseudoState{
 			style.StateBase,
 			style.StateHover,
 			style.StatePressed,
 			style.StateFocused,
 			style.StateDisabled,
-		} {
-			cv.boxes[ps] = StyleBoxFlat.New()
 		}
 	case runtime.BaseLineEdit, runtime.BaseTextEdit:
-		cv.boxes[style.StateBase] = StyleBoxFlat.New()
-		cv.boxes[style.StateFocused] = StyleBoxFlat.New()
-		cv.boxes[style.StateDisabled] = StyleBoxFlat.New()
+		return []style.PseudoState{
+			style.StateBase,
+			style.StateFocused,
+			style.StateDisabled,
+		}
+	case runtime.BaseTabBar:
+		return []style.PseudoState{
+			style.StateBase,
+			style.StateHover,
+			style.StateSelected,
+			style.StateFocused,
+			style.StateDisabled,
+		}
+	default:
+		return nil
 	}
+}
+
+func (tc *ThemeCache) allocateStateBox(cv *cachedVariation, ps style.PseudoState, effective style.VisualStyle) {
+	cv.boxes[ps] = StyleBoxFlat.Nil
+	cv.texBoxes[ps] = StyleBoxTexture.Nil
+	if (effective.Mask&style.VisHasTexture9Slice) != 0 && effective.Texture9Slice != "" {
+		if tex, intrinsicBorder, _, ok := resolveNineSliceAsset(tc.textures, effective.Texture9Slice); ok {
+			tb := StyleBoxTexture.New()
+			tc.configureStyleBoxTexture(tb, tex, intrinsicBorder, effective)
+			cv.texBoxes[ps] = tb
+			return
+		}
+	}
+	cv.boxes[ps] = StyleBoxFlat.New()
+}
+
+func (tc *ThemeCache) configureStyleBoxTexture(
+	tb StyleBoxTexture.Instance,
+	tex Texture2D.Instance,
+	intrinsicBorder style.Insets,
+	vs style.VisualStyle,
+) {
+	if tb == StyleBoxTexture.Nil {
+		return
+	}
+	tb.SetTexture(tex)
+	margins := intrinsicBorder
+	if vs.HasExplicitPatch {
+		margins = vs.PatchMargins
+	}
+	tb.SetTextureMarginLeft(Float.X(margins.Left))
+	tb.SetTextureMarginTop(Float.X(margins.Top))
+	tb.SetTextureMarginRight(Float.X(margins.Right))
+	tb.SetTextureMarginBottom(Float.X(margins.Bottom))
+
+	asSB := tb.AsStyleBox()
+	if (vs.Mask & style.VisHasPadding) != 0 {
+		asSB.SetContentMarginLeft(Float.X(vs.Padding.Left))
+		asSB.SetContentMarginTop(Float.X(vs.Padding.Top))
+		asSB.SetContentMarginRight(Float.X(vs.Padding.Right))
+		asSB.SetContentMarginBottom(Float.X(vs.Padding.Bottom))
+	} else {
+		asSB.SetContentMarginLeft(-1)
+		asSB.SetContentMarginTop(-1)
+		asSB.SetContentMarginRight(-1)
+		asSB.SetContentMarginBottom(-1)
+	}
+
+	tb.SetDrawCenter(!vs.NoDrawCenter)
+	tb.SetAxisStretchHorizontal(StyleBoxTexture.AxisStretchMode(vs.AxisStretchH))
+	tb.SetAxisStretchVertical(StyleBoxTexture.AxisStretchMode(vs.AxisStretchV))
+}
+
+func (tc *ThemeCache) allocateVariationBoxes(cv *cachedVariation) {
+	states := tc.activeStatesForBase(cv.baseKind)
+	if len(states) == 0 {
+		return
+	}
+	base := cv.states[style.StateBase]
+	hasAnySurface := (base.Mask & surfaceBoxMask) != 0
+	if !hasAnySurface {
+		for _, ps := range states {
+			if (cv.states[ps].Mask & surfaceBoxMask) != 0 {
+				hasAnySurface = true
+				break
+			}
+		}
+	}
+	if !hasAnySurface {
+		for ps := style.PseudoState(0); ps < style.PseudoStateCount; ps++ {
+			cv.boxes[ps] = StyleBoxFlat.Nil
+			cv.texBoxes[ps] = StyleBoxTexture.Nil
+		}
+		return
+	}
+	for _, ps := range states {
+		effective := base
+		if ps != style.StateBase {
+			effective = base.Merge(cv.states[ps])
+		}
+		tc.allocateStateBox(cv, ps, effective)
+	}
+}
+
+func (cv *cachedVariation) styleBoxForState(ps style.PseudoState) (StyleBox.Instance, bool) {
+	if tb := cv.texBoxes[ps]; tb != StyleBoxTexture.Nil {
+		return tb.AsStyleBox(), true
+	}
+	if sb := cv.boxes[ps]; sb != StyleBoxFlat.Nil {
+		return sb.AsStyleBox(), true
+	}
+	return StyleBox.Nil, false
 }
 
 func (tc *ThemeCache) bindVariationBoxes(cv *cachedVariation) {
 	switch cv.baseKind {
 	case runtime.BasePanel:
-		if sb := cv.boxes[style.StateBase]; sb != StyleBoxFlat.Nil {
-			tc.theme.SetStylebox("panel", cv.name, sb.AsStyleBox())
+		if sb, ok := cv.styleBoxForState(style.StateBase); ok {
+			tc.theme.SetStylebox("panel", cv.name, sb)
 		}
 	case runtime.BaseButton, runtime.BaseCheckBox, runtime.BaseCheckButton, runtime.BaseOptionButton:
 		for _, st := range []struct {
@@ -318,23 +451,38 @@ func (tc *ThemeCache) bindVariationBoxes(cv *cachedVariation) {
 			{style.StateFocused, "focus"},
 			{style.StateDisabled, "disabled"},
 		} {
-			if sb := cv.boxes[st.ps]; sb != StyleBoxFlat.Nil {
-				tc.theme.SetStylebox(st.slot, cv.name, sb.AsStyleBox())
+			if sb, ok := cv.styleBoxForState(st.ps); ok {
+				tc.theme.SetStylebox(st.slot, cv.name, sb)
 			}
 		}
 	case runtime.BaseLineEdit, runtime.BaseTextEdit:
-		if sb := cv.boxes[style.StateBase]; sb != StyleBoxFlat.Nil {
-			tc.theme.SetStylebox("normal", cv.name, sb.AsStyleBox())
+		if sb, ok := cv.styleBoxForState(style.StateBase); ok {
+			tc.theme.SetStylebox("normal", cv.name, sb)
 		}
-		if sb := cv.boxes[style.StateFocused]; sb != StyleBoxFlat.Nil {
-			tc.theme.SetStylebox("focus", cv.name, sb.AsStyleBox())
+		if sb, ok := cv.styleBoxForState(style.StateFocused); ok {
+			tc.theme.SetStylebox("focus", cv.name, sb)
 		}
-		if sb := cv.boxes[style.StateDisabled]; sb != StyleBoxFlat.Nil {
-			tc.theme.SetStylebox("read_only", cv.name, sb.AsStyleBox())
+		if sb, ok := cv.styleBoxForState(style.StateDisabled); ok {
+			tc.theme.SetStylebox("read_only", cv.name, sb)
 		}
 	case runtime.BaseProgressBar:
-		if sb := cv.boxes[style.StateBase]; sb != StyleBoxFlat.Nil {
-			tc.theme.SetStylebox("background", cv.name, sb.AsStyleBox())
+		if sb, ok := cv.styleBoxForState(style.StateBase); ok {
+			tc.theme.SetStylebox("background", cv.name, sb)
+		}
+	case runtime.BaseTabBar:
+		for _, st := range []struct {
+			ps   style.PseudoState
+			slot string
+		}{
+			{style.StateBase, "tab_unselected"},
+			{style.StateHover, "tab_hovered"},
+			{style.StateSelected, "tab_selected"},
+			{style.StateFocused, "tab_focus"},
+			{style.StateDisabled, "tab_disabled"},
+		} {
+			if sb, ok := cv.styleBoxForState(st.ps); ok {
+				tc.theme.SetStylebox(st.slot, cv.name, sb)
+			}
 		}
 	}
 }
@@ -381,6 +529,18 @@ func (tc *ThemeCache) applyVariationTokens(cv *cachedVariation) {
 	base := cv.states[style.StateBase]
 
 	for ps := style.PseudoState(0); ps < style.PseudoStateCount; ps++ {
+		if cv.texBoxes[ps] != StyleBoxTexture.Nil {
+			effective := base
+			if ps != style.StateBase {
+				effective = base.Merge(cv.states[ps])
+			}
+			if (effective.Mask & style.VisHasBg) != 0 {
+				cv.texBoxes[ps].SetModulateColor(toGDColor(effective.Bg.Resolve(tok)))
+			} else {
+				cv.texBoxes[ps].SetModulateColor(Color.RGBA{R: 1, G: 1, B: 1, A: 1})
+			}
+			continue
+		}
 		if cv.boxes[ps] != StyleBoxFlat.Nil {
 			effective := base
 			if ps != style.StateBase {

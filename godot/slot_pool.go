@@ -37,30 +37,35 @@ type slotTweenEntry struct {
 // nodeSlot stores a live or pooled Godot scene node entry inside Host's dense
 // generational table so zero Go pointers ever cross into Godot C++ metadata.
 type nodeSlot struct {
-	gen                  uint16
-	alive                bool
-	external             bool
-	titleBar             bool
-	disabled             bool
-	inert                bool
-	autoFocus            bool
-	leaving              bool
-	hasHoverHook         bool
-	pointerInside        bool
-	hasExplicitFocusMode bool
-	hasExplicitAnchors   bool
-	expandAxes           uint8
-	explicitFocusMode    style.FocusMode
-	widget               runtime.WidgetDesc
-	node                 Node.Instance
-	ctrl                 Control.Instance
-	box                  *trampolineBox
-	tree                 *treeState
-	custom               CustomWidgetInstance
-	testID               string
-	cancelTween          func()
-	propTweens           []slotTweenEntry
-	extTweens            []Tween.Instance
+	gen                    uint16
+	alive                  bool
+	external               bool
+	titleBar               bool
+	disabled               bool
+	inert                  bool
+	autoFocus              bool
+	leaving                bool
+	hasHoverHook           bool
+	pointerInside          bool
+	hasExplicitFocusMode   bool
+	hasExplicitMouseFilter bool
+	hasExplicitAnchors     bool
+	hasExplicitPatch       bool
+	hasExplicitPivot       bool
+	hasExplicitPos         bool
+	explicitPos            style.Vec2
+	expandAxes             uint8
+	explicitFocusMode      style.FocusMode
+	widget                 runtime.WidgetDesc
+	node                   Node.Instance
+	ctrl                   Control.Instance
+	box                    *trampolineBox
+	tree                   *treeState
+	custom                 CustomWidgetInstance
+	testID                 string
+	cancelTween            func()
+	propTweens             []slotTweenEntry
+	extTweens              []Tween.Instance
 }
 
 // slotPool manages O(1) generational runtime.NodeID allocation, validation, and free-list reuse.

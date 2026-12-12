@@ -127,6 +127,7 @@ type MountOptions struct {
 	Runtime             *signals.Runtime
 	ThemeSig            *signals.Signal[style.Tokens]
 	Bindings            []runtime.Binding
+	ExtraPortalLayers   []string
 	AutoQuitAfterFrames int
 }
 
@@ -291,6 +292,7 @@ type App struct {
 	themeSig        *signals.Signal[style.Tokens]
 	themeFx         *signals.EffectRef
 	contentLayer    Control.Instance
+	extraLayers     map[string]Control.Instance
 	modalLayer      Control.Instance
 	popoverLayer    Control.Instance
 	tooltipLayer    Control.Instance
@@ -350,8 +352,33 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 		return c
 	}
 
-	// Order layers strictly bottom-to-top: GXContent -> GXModals -> GXPopovers -> GXTooltips -> GXToasts
-	// so dropdowns/popovers/menus opened inside a modal dialog render ABOVE the modal and stay interactive.
+	// Order layers strictly bottom-to-top:
+	// GXContent -> ExtraPortalLayers (in slice order) -> GXModals -> GXPopovers -> GXTooltips -> GXToasts
+	// so game HUD/inspect/drawer layers stack cleanly below modals while dropdowns/popovers/menus
+	// opened inside a modal dialog render ABOVE the modal and stay interactive.
+	contentLayer := mkLayer("GXContent")
+
+	type namedExtraLayer struct {
+		name string
+		ctrl Control.Instance
+	}
+	var orderedExtras []namedExtraLayer
+	var extraLayerMap map[string]Control.Instance
+	if len(opts.ExtraPortalLayers) > 0 {
+		extraLayerMap = make(map[string]Control.Instance, len(opts.ExtraPortalLayers))
+		for _, rawName := range opts.ExtraPortalLayers {
+			if rawName == "" || isReservedPortalLayerName(rawName) {
+				continue
+			}
+			if _, exists := extraLayerMap[rawName]; exists {
+				continue
+			}
+			c := mkLayer("GXLayer_" + rawName)
+			extraLayerMap[rawName] = c
+			orderedExtras = append(orderedExtras, namedExtraLayer{name: rawName, ctrl: c})
+		}
+	}
+
 	app := &App{
 		node:            uiNode,
 		wakeNodeID:      Object.Instance(rootCtrl.AsObject()).ID(),
@@ -360,7 +387,8 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 		overlays:        headless.NewOverlayStack(),
 		shortcuts:       headless.NewShortcutRegistry(),
 		themeSig:        themeSig,
-		contentLayer:    mkLayer("GXContent"),
+		contentLayer:    contentLayer,
+		extraLayers:     extraLayerMap,
 		modalLayer:      mkLayer("GXModals"),
 		popoverLayer:    mkLayer("GXPopovers"),
 		tooltipLayer:    mkLayer("GXTooltips"),
@@ -373,11 +401,19 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 	app.detachSched = attachRuntimeWakeup(srt, app)
 
 	contentID := host.WrapExternalParent(app.contentLayer.AsNode())
+	baseRoots := make([]runtime.NodeID, 0, 1+len(orderedExtras))
+	baseRoots = append(baseRoots, contentID)
+	mountOpts := make([]runtime.MountOption, 0, 8+len(orderedExtras))
+	for _, ext := range orderedExtras {
+		extID := host.WrapExternalParent(ext.ctrl.AsNode())
+		baseRoots = append(baseRoots, extID)
+		mountOpts = append(mountOpts, runtime.WithPortalLayer(ext.name, extID))
+	}
 	modalID := host.WrapExternalParent(app.modalLayer.AsNode())
 	popoverID := host.WrapExternalParent(app.popoverLayer.AsNode())
 	tooltipID := host.WrapExternalParent(app.tooltipLayer.AsNode())
 	toastID := host.WrapExternalParent(app.toastLayer.AsNode())
-	app.overlays.SetBaseRoots(host, contentID)
+	app.overlays.SetBaseRoots(host, baseRoots...)
 
 	// Subscribe ThemeCache to themeSig so token changes hot-swap cached StyleBoxes in O(K).
 	app.themeFx = srt.Effect(func() {
@@ -395,11 +431,7 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 	)
 	bindings = append(bindings, opts.Bindings...)
 
-	app.rootRef = runtime.MountRoot(
-		srt,
-		host,
-		contentID,
-		view,
+	mountOpts = append(mountOpts,
 		runtime.WithEnv(runtime.NewEnv(bindings...)),
 		runtime.WithWakeup(app.wake),
 		runtime.WithOverlayRoot(popoverID),
@@ -408,6 +440,13 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 		runtime.WithPortalLayer("modal", modalID),
 		runtime.WithPortalLayer("tooltip", tooltipID),
 		runtime.WithPortalLayer("toast", toastID),
+	)
+	app.rootRef = runtime.MountRoot(
+		srt,
+		host,
+		contentID,
+		view,
+		mountOpts...,
 	)
 	app.rtDirty.Store(false)
 	app.mounting.Store(false)
@@ -456,6 +495,42 @@ func (a *App) syncHover() {
 		return
 	}
 	a.host.SyncHoveredControl(vp.GuiGetHoveredControl())
+}
+
+func isReservedPortalLayerName(name string) bool {
+	switch name {
+	case "content", "overlay", "popover", "modal", "tooltip", "toast":
+		return true
+	default:
+		return false
+	}
+}
+
+// PortalLayer returns the full-rect Control container for a built-in ("content",
+// "modal", "popover", "overlay", "tooltip", "toast") or ExtraPortalLayers layer name.
+func (a *App) PortalLayer(name string) (Control.Instance, bool) {
+	if a == nil {
+		return Control.Nil, false
+	}
+	switch name {
+	case "content":
+		return a.contentLayer, a.contentLayer != Control.Nil
+	case "modal":
+		return a.modalLayer, a.modalLayer != Control.Nil
+	case "popover", "overlay":
+		return a.popoverLayer, a.popoverLayer != Control.Nil
+	case "tooltip":
+		return a.tooltipLayer, a.tooltipLayer != Control.Nil
+	case "toast":
+		return a.toastLayer, a.toastLayer != Control.Nil
+	default:
+		if a.extraLayers != nil {
+			if c, ok := a.extraLayers[name]; ok && c != Control.Nil {
+				return c, true
+			}
+		}
+		return Control.Nil, false
+	}
 }
 
 func (a *App) RootNode() *UIRootNode                      { return a.node }

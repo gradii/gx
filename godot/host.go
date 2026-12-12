@@ -17,6 +17,7 @@ import (
 	"graphics.gd/classdb/Viewport"
 	"graphics.gd/variant/Float"
 	"graphics.gd/variant/Object"
+	"graphics.gd/variant/Transform2D"
 	"graphics.gd/variant/Vector2"
 )
 
@@ -68,9 +69,14 @@ type Host struct {
 func NewHost(opts HostOptions) *Host {
 	tc := opts.ThemeCache
 	if tc == nil {
-		tc = NewThemeCache(opts.BaseTheme, opts.InitialTokens)
-	} else if opts.BaseTheme != Theme.Nil {
-		tc.SetBaseTheme(opts.BaseTheme)
+		tc = NewThemeCacheWithTextures(opts.BaseTheme, opts.InitialTokens, opts.Textures)
+	} else {
+		if opts.Textures != nil && tc.Textures() == nil {
+			tc.SetTextures(opts.Textures)
+		}
+		if opts.BaseTheme != Theme.Nil {
+			tc.SetBaseTheme(opts.BaseTheme)
+		}
 	}
 	return &Host{
 		slotPool:        newSlotPool(128),
@@ -106,7 +112,7 @@ func (h *Host) SetBaseTheme(base Theme.Instance) {
 		prevTheme = h.themeCache.Theme()
 		h.themeCache.SetBaseTheme(base)
 	} else {
-		h.themeCache = NewThemeCache(base, style.DarkTokens())
+		h.themeCache = NewThemeCacheWithTextures(base, style.DarkTokens(), h.textures)
 	}
 	th := h.themeCache.Theme()
 	if th == Theme.Nil {
@@ -294,7 +300,11 @@ func (h *Host) Reparent(child, newParent runtime.NodeID, subSlot runtime.SubSlot
 		cs.node.MoreArgs().Reparent(np.node, false)
 	}
 	if cs.ctrl != Control.Nil {
-		cs.ctrl.SetPosition(Vector2.XY{})
+		if cs.hasExplicitPos {
+			cs.ctrl.SetPosition(Vector2.XY{X: Float.X(cs.explicitPos.X), Y: Float.X(cs.explicitPos.Y)})
+		} else {
+			cs.ctrl.SetPosition(Vector2.XY{})
+		}
 	}
 	count := np.node.GetChildCount()
 	if toIndex >= 0 && toIndex < count-1 {
@@ -808,6 +818,28 @@ func (h *Host) CombinedMinSize(id runtime.NodeID) style.Vec2 {
 	return style.Vec2{}
 }
 
+// GlobalMinSize returns id's combined minimum size scaled into global canvas/viewport
+// coordinates so popup 4-edge auto-flip is pixel-exact under scaled ancestor Controls.
+func (h *Host) GlobalMinSize(id runtime.NodeID) style.Vec2 {
+	s := h.resolveSlot(id)
+	if s == nil || s.ctrl == Control.Nil {
+		return style.Vec2{}
+	}
+	minSize := fromGDVec2(s.ctrl.GetCombinedMinimumSize())
+	scale := fromGDVec2(Transform2D.Scale(s.ctrl.AsCanvasItem().GetGlobalTransformWithCanvas()))
+	if scale.X > 0 {
+		minSize.X *= scale.X
+	} else if scale.X < 0 {
+		minSize.X *= -scale.X
+	}
+	if scale.Y > 0 {
+		minSize.Y *= scale.Y
+	} else if scale.Y < 0 {
+		minSize.Y *= -scale.Y
+	}
+	return minSize
+}
+
 // FocusedID returns the runtime.NodeID of the currently focused Godot Control
 // (if managed by this Host), enabling automatic modal RestoreFocus capture.
 func (h *Host) FocusedID() runtime.NodeID {
@@ -921,7 +953,7 @@ func (h *Host) StartTween(id runtime.NodeID, tw anim.Tween, onDone func()) func(
 	}
 	h.tweenSeq++
 	seq := h.tweenSeq
-	cancel := runNodePropTween(s.node, s.ctrl, tw, func() {
+	cancel := runNodePropTween(s.node, s.ctrl, s.hasExplicitPivot, tw, func() {
 		if cur := h.resolveSlot(id); cur != nil {
 			cur.removeTweenSeq(seq)
 		}

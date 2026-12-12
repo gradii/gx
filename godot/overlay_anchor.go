@@ -8,6 +8,7 @@ import (
 	"graphics.gd/classdb/Viewport"
 	"graphics.gd/variant/Float"
 	"graphics.gd/variant/Rect2"
+	"graphics.gd/variant/Transform2D"
 	"graphics.gd/variant/Vector2"
 )
 
@@ -108,6 +109,17 @@ func PositionPopup(
 		if minSize.Y <= 0 {
 			minSize.Y = curRect.Size.Y
 		}
+	}
+	scale := fromGDVec2(Transform2D.Scale(popup.AsCanvasItem().GetGlobalTransformWithCanvas()))
+	if scale.X > 0 {
+		minSize.X *= scale.X
+	} else if scale.X < 0 {
+		minSize.X *= -scale.X
+	}
+	if scale.Y > 0 {
+		minSize.Y *= scale.Y
+	} else if scale.Y < 0 {
+		minSize.Y *= -scale.Y
 	}
 
 	trigRect := fromGDRect(trigger.GetGlobalRect())

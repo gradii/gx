@@ -204,7 +204,7 @@ func runControlTween(ctrl Control.Instance, dir anim.Direction, spec anim.Transi
 	}
 }
 
-func runNodePropTween(node Node.Instance, ctrl Control.Instance, spec anim.Tween, onDone func()) func() {
+func runNodePropTween(node Node.Instance, ctrl Control.Instance, preservePivot bool, spec anim.Tween, onDone func()) func() {
 	if node == Node.Nil || spec.IsZero() {
 		if onDone != nil {
 			onDone()
@@ -212,7 +212,7 @@ func runNodePropTween(node Node.Instance, ctrl Control.Instance, spec anim.Tween
 		return func() {}
 	}
 	if !node.IsInsideTree() || (!spec.IsInfinite() && spec.TotalDuration() <= 0) {
-		applyTweenFinalGD(node, ctrl, spec)
+		applyTweenFinalGD(node, ctrl, preservePivot, spec)
 		if onDone != nil {
 			onDone()
 		}
@@ -221,7 +221,7 @@ func runNodePropTween(node Node.Instance, ctrl Control.Instance, spec anim.Tween
 
 	tw := node.CreateTween()
 	if tw == Tween.Nil {
-		applyTweenFinalGD(node, ctrl, spec)
+		applyTweenFinalGD(node, ctrl, preservePivot, spec)
 		if onDone != nil {
 			onDone()
 		}
@@ -230,9 +230,9 @@ func runNodePropTween(node Node.Instance, ctrl Control.Instance, spec anim.Tween
 
 	tw.Stop()
 	var subTweens []Tween.Instance
-	if !compileTweenStepsGD(tw, node, ctrl, spec.Steps(), &subTweens) {
+	if !compileTweenStepsGD(tw, node, ctrl, preservePivot, spec.Steps(), &subTweens) {
 		tw.Kill()
-		applyTweenFinalGD(node, ctrl, spec)
+		applyTweenFinalGD(node, ctrl, preservePivot, spec)
 		if onDone != nil {
 			onDone()
 		}
@@ -274,7 +274,7 @@ func runNodePropTween(node Node.Instance, ctrl Control.Instance, spec anim.Tween
 	}
 }
 
-func compileTweenStepsGD(tw Tween.Instance, node Node.Instance, ctrl Control.Instance, steps []anim.Step, subTweens *[]Tween.Instance) bool {
+func compileTweenStepsGD(tw Tween.Instance, node Node.Instance, ctrl Control.Instance, preservePivot bool, steps []anim.Step, subTweens *[]Tween.Instance) bool {
 	emitted := false
 	obj := node.AsObject()
 	for i := range steps {
@@ -297,7 +297,7 @@ func compileTweenStepsGD(tw Tween.Instance, node Node.Instance, ctrl Control.Ins
 				continue
 			}
 			// Per Godot 4.8 docs, never call Stop() on a subtween or the parent Tween stalls.
-			if compileTweenStepsGD(sub, node, ctrl, s.Sub.Steps(), subTweens) {
+			if compileTweenStepsGD(sub, node, ctrl, preservePivot, s.Sub.Steps(), subTweens) {
 				*subTweens = append(*subTweens, sub)
 				tw.TweenSubtween(sub)
 				emitted = true
@@ -306,7 +306,7 @@ func compileTweenStepsGD(tw Tween.Instance, node Node.Instance, ctrl Control.Ins
 			}
 
 		case anim.StepProperty:
-			if s.HasPivot && ctrl != Control.Nil {
+			if s.HasPivot && !preservePivot && ctrl != Control.Nil {
 				ctrl.SetPivotOffsetRatio(Vector2.XY{X: Float.X(s.PivotRatio.X), Y: Float.X(s.PivotRatio.Y)})
 			}
 			propPath := s.Target.PropertyPath(s.Path)
@@ -361,7 +361,7 @@ func stepVariantsGD(s *anim.Step) (finalVal, fromVal any) {
 		return Float.X(s.FloatTo), Float.X(s.FloatFrom)
 	case anim.TargetModulate, anim.TargetColor:
 		return toGDColor(s.ColorTo), toGDColor(s.ColorFrom)
-	case anim.TargetScale, anim.TargetPosition, anim.TargetMinSize:
+	case anim.TargetScale, anim.TargetPosition, anim.TargetSize, anim.TargetMinSize:
 		return Vector2.XY{X: Float.X(s.Vec2To.X), Y: Float.X(s.Vec2To.Y)},
 			Vector2.XY{X: Float.X(s.Vec2From.X), Y: Float.X(s.Vec2From.Y)}
 	case anim.TargetSplitOffset, anim.TargetScrollX, anim.TargetScrollY:
@@ -371,13 +371,13 @@ func stepVariantsGD(s *anim.Step) (finalVal, fromVal any) {
 	}
 }
 
-func applyTweenFinalGD(node Node.Instance, ctrl Control.Instance, spec anim.Tween) {
+func applyTweenFinalGD(node Node.Instance, ctrl Control.Instance, preservePivot bool, spec anim.Tween) {
 	for _, s := range spec.Steps() {
 		switch s.Kind {
 		case anim.StepSubtween:
-			applyTweenFinalGD(node, ctrl, s.Sub)
+			applyTweenFinalGD(node, ctrl, preservePivot, s.Sub)
 		case anim.StepProperty:
-			if s.HasPivot && ctrl != Control.Nil {
+			if s.HasPivot && !preservePivot && ctrl != Control.Nil {
 				ctrl.SetPivotOffsetRatio(Vector2.XY{X: Float.X(s.PivotRatio.X), Y: Float.X(s.PivotRatio.Y)})
 			}
 			switch s.Target {
@@ -419,6 +419,16 @@ func applyTweenFinalGD(node Node.Instance, ctrl Control.Instance, spec anim.Twee
 						v.Y += cur.Y
 					}
 					ctrl.SetPosition(v)
+				}
+			case anim.TargetSize:
+				if ctrl != Control.Nil {
+					v := Vector2.XY{X: Float.X(s.Vec2To.X), Y: Float.X(s.Vec2To.Y)}
+					if s.Relative {
+						cur := ctrl.Size()
+						v.X += cur.X
+						v.Y += cur.Y
+					}
+					ctrl.SetSize(v)
 				}
 			case anim.TargetRotationDeg:
 				if ctrl != Control.Nil {

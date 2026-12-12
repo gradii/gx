@@ -1,6 +1,9 @@
 package style
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func TestTailwindMergeClassCascade(t *testing.T) {
 	// Base button class defines padding (8, 16), radius 6, font-size 14, and card background.
@@ -37,5 +40,96 @@ func TestTailwindMergeClassCascade(t *testing.T) {
 	// Hover state from baseBtn must also survive if dangerOverride didn't touch hover.
 	if got := states[StateHover].Bg.Resolve(dark); got != dark.SurfaceHover {
 		t.Fatalf("expected hover bg preserved, got %+v", got)
+	}
+}
+
+func TestNineSliceStyleRulesAndMergeCascade(t *testing.T) {
+	intrinsicCard := NewClass("oni.card",
+		NineSlice("basic_bg_slices"),
+		PaddingXY(12, 8),
+	)
+	base := intrinsicCard.Base()
+	if (base.Mask & VisHasTexture9Slice) == 0 {
+		t.Fatal("expected VisHasTexture9Slice set by NineSlice")
+	}
+	if base.Texture9Slice != "basic_bg_slices" || base.HasExplicitPatch {
+		t.Fatalf("expected intrinsic 9-slice without explicit patch margins, got tex=%q explicit=%v",
+			base.Texture9Slice, base.HasExplicitPatch)
+	}
+	if base.NoDrawCenter {
+		t.Fatal("expected default NineSlice to draw center (NoDrawCenter=false)")
+	}
+
+	explicitFrame := NewClass("oni.frame",
+		NineSlice("frame_slices", Insets{Left: 6, Top: 8, Right: 10, Bottom: 12}),
+		NineSliceStretch(StretchTile, StretchTileFit),
+		NineSliceDrawCenter(false),
+		BgToken(TokenSurfaceCard),
+		OnHover(
+			StateNineSlice("frame_hover", InsetsAll(4)),
+			StateNineSliceStretch(StretchTile, StretchTile),
+			StateNineSliceDrawCenter(true),
+		),
+		OnPressed(
+			StateNineSlice("frame_pressed"),
+		),
+	)
+
+	tintOnly := NewClass("oni.alert_tint",
+		BgToken(TokenDanger),
+		PaddingX(20),
+	)
+
+	_, merged := MergeClasses(intrinsicCard, explicitFrame, tintOnly)
+	mBase := merged[StateBase]
+	if mBase.Texture9Slice != "frame_slices" || !mBase.HasExplicitPatch {
+		t.Fatalf("expected explicit 9-slice preserved across Bg/Padding override, got %+v", mBase)
+	}
+	if mBase.PatchMargins != (Insets{Left: 6, Top: 8, Right: 10, Bottom: 12}) {
+		t.Fatalf("unexpected PatchMargins: %+v", mBase.PatchMargins)
+	}
+	if mBase.AxisStretchH != StretchTile || mBase.AxisStretchV != StretchTileFit {
+		t.Fatalf("expected StretchTile / StretchTileFit, got h=%v v=%v", mBase.AxisStretchH, mBase.AxisStretchV)
+	}
+	if !mBase.NoDrawCenter {
+		t.Fatal("expected NineSliceDrawCenter(false) preserved as NoDrawCenter=true")
+	}
+	if mBase.Padding != (Insets{Left: 20, Top: 8, Right: 20, Bottom: 8}) {
+		t.Fatalf("expected Padding merged to {20,8,20,8}, got %+v", mBase.Padding)
+	}
+	dark := DarkTokens()
+	if got := mBase.Bg.Resolve(dark); got != dark.Danger {
+		t.Fatalf("expected Bg overridden to Danger, got %+v", got)
+	}
+
+	mHover := merged[StateHover]
+	if mHover.Texture9Slice != "frame_hover" || !mHover.HasExplicitPatch || mHover.PatchMargins != InsetsAll(4) {
+		t.Fatalf("unexpected hover 9-slice state: %+v", mHover)
+	}
+	if mHover.NoDrawCenter {
+		t.Fatal("expected hover StateNineSliceDrawCenter(true) to override base NoDrawCenter=true")
+	}
+	if mHover.AxisStretchH != StretchTile || mHover.AxisStretchV != StretchTile {
+		t.Fatalf("unexpected hover stretch modes: h=%v v=%v", mHover.AxisStretchH, mHover.AxisStretchV)
+	}
+
+	mPressed := merged[StatePressed]
+	if mPressed.Texture9Slice != "frame_pressed" || mPressed.HasExplicitPatch {
+		t.Fatalf("expected pressed 9-slice without margins to reset HasExplicitPatch=false, got %+v", mPressed)
+	}
+}
+
+func TestEqVec2AndEqRectNaNSafety(t *testing.T) {
+	nan := float32(math.NaN())
+	if !EqVec2(V2(nan, 10), V2(nan, 10)) {
+		t.Fatal("expected EqVec2 to treat NaN == NaN as equal")
+	}
+	if EqVec2(V2(nan, 10), V2(5, 10)) {
+		t.Fatal("expected EqVec2(NaN, 5) to be false")
+	}
+	r1 := Rect{Pos: V2(nan, 4), Size: V2(20, nan)}
+	r2 := Rect{Pos: V2(nan, 4), Size: V2(20, nan)}
+	if !EqRect(r1, r2) {
+		t.Fatal("expected EqRect to treat NaN == NaN as equal")
 	}
 }

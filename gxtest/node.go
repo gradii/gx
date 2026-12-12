@@ -38,7 +38,9 @@ type MockNode struct {
 	MinSize      style.Vec2
 	Opacity      float32
 	Scale        style.Vec2
+	Pivot        style.Vec2
 	RotationDeg  float32
+	RotationRad  float32
 	TweenProps   map[string]any
 	ExplicitSize bool
 	IMEActive    bool
@@ -165,6 +167,17 @@ func (n *MockNode) Custom(propID runtime.PropID) any {
 		return nil
 	}
 	return n.Customs[propID]
+}
+
+// RegionRect reads the NinePatchRect atlas sub-region written via schema.PropRegionRect.
+func (n *MockNode) RegionRect() style.Rect {
+	if n == nil {
+		return style.Rect{}
+	}
+	if r, ok := n.Customs[schema.PropRegionRect.ID].(style.Rect); ok {
+		return r
+	}
+	return style.Rect{}
 }
 
 // HasClass reports whether cls is currently attached to the node's style class list.

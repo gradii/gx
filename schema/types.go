@@ -1,6 +1,10 @@
 package schema
 
-import stdruntime "runtime"
+import (
+	stdruntime "runtime"
+
+	"github.com/gradii/gx/style"
+)
 
 // ListItem describes one selectable entry in ItemList.
 type ListItem struct {
@@ -185,4 +189,37 @@ type TreeButtonEvent struct {
 	Key      string
 	Column   int
 	ButtonID int
+}
+
+// Mouse button bitmask flags for PointerEvent.Buttons (1:1 with Godot Input.MouseButtonMask).
+const (
+	MouseMaskLeft   uint8 = 1 << 0
+	MouseMaskRight  uint8 = 1 << 1
+	MouseMaskMiddle uint8 = 1 << 2
+)
+
+// PointerEvent carries normalized pointer motion details in control-local and global viewport space.
+type PointerEvent struct {
+	LocalPos  style.Vec2
+	GlobalPos style.Vec2
+	Delta     style.Vec2
+	Buttons   uint8
+	Alt       bool
+	Shift     bool
+	Ctrl      bool
+	Meta      bool
+}
+
+// WheelEvent carries normalized mouse wheel / trackpad pan-scroll details.
+// Delta follows Godot 2D / W3C scroll coordinates: WheelUp -> Y < 0 (-Factor),
+// WheelDown -> Y > 0 (+Factor), WheelLeft -> X < 0 (-Factor), WheelRight -> X > 0 (+Factor).
+type WheelEvent struct {
+	LocalPos  style.Vec2
+	GlobalPos style.Vec2
+	Delta     style.Vec2
+	Factor    float32
+	Alt       bool
+	Shift     bool
+	Ctrl      bool
+	Meta      bool
 }

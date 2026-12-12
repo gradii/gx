@@ -2,6 +2,7 @@ package gxtest
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -25,10 +26,12 @@ const (
 
 // HostOptions configures deterministic geometry and runtime options for a pure-Go test Host or App.
 type HostOptions struct {
-	Viewport       style.Rect
-	DefaultMinSize style.Vec2
-	Runtime        *signals.Runtime
-	Bindings       []runtime.Binding
+	Viewport          style.Rect
+	DefaultMinSize    style.Vec2
+	RootScale         style.Vec2
+	ExtraPortalLayers []string
+	Runtime           *signals.Runtime
+	Bindings          []runtime.Binding
 }
 
 type scheduledAnim struct {
@@ -50,19 +53,23 @@ var (
 
 // Host implements runtime.Host deterministically in pure Go memory.
 type Host struct {
-	nextID         runtime.NodeID
-	rootID         runtime.NodeID
-	overlayID      runtime.NodeID
-	focusedID      runtime.NodeID
-	viewport       style.Rect
-	defaultMinSize style.Vec2
-	nodes          map[runtime.NodeID]*MockNode
-	byTestID       map[string]runtime.NodeID
-	now            time.Duration
-	anims          []*scheduledAnim
-	keyConsumed    [8]bool
-	keyDepth       uint8
-	onUnhandledKey func(schema.KeyEvent) bool
+	nextID          runtime.NodeID
+	containerCount  int
+	rootID          runtime.NodeID
+	overlayID       runtime.NodeID
+	extraLayers     map[string]runtime.NodeID
+	extraLayerOrder []string
+	focusedID       runtime.NodeID
+	viewport        style.Rect
+	defaultMinSize  style.Vec2
+	rootScale       style.Vec2
+	nodes           map[runtime.NodeID]*MockNode
+	byTestID        map[string]runtime.NodeID
+	now             time.Duration
+	anims           []*scheduledAnim
+	keyConsumed     [8]bool
+	keyDepth        uint8
+	onUnhandledKey  func(schema.KeyEvent) bool
 
 	CreateCount    int
 	FreeCount      int
@@ -92,19 +99,51 @@ func NewHostWithOptions(opts HostOptions) *Host {
 	if minSz.X <= 0 && minSz.Y <= 0 {
 		minSz = style.V2(DefaultNodeMinWidth, DefaultNodeMinHeight)
 	}
+	rootScale := opts.RootScale
+	if rootScale.X <= 0 {
+		rootScale.X = 1
+	}
+	if rootScale.Y <= 0 {
+		rootScale.Y = 1
+	}
 	h := &Host{
 		viewport:       vp,
 		defaultMinSize: minSz,
+		rootScale:      rootScale,
 		nodes:          make(map[runtime.NodeID]*MockNode, 64),
 		byTestID:       make(map[string]runtime.NodeID, 16),
 	}
 	h.rootID = h.allocContainer("Root")
+	for _, rawName := range opts.ExtraPortalLayers {
+		name := strings.TrimSpace(rawName)
+		if name == "" || isReservedPortalLayerName(name) {
+			continue
+		}
+		if _, dup := h.extraLayers[name]; dup {
+			continue
+		}
+		if h.extraLayers == nil {
+			h.extraLayers = make(map[string]runtime.NodeID, len(opts.ExtraPortalLayers))
+		}
+		h.extraLayers[name] = h.allocContainer("GXLayer_" + name)
+		h.extraLayerOrder = append(h.extraLayerOrder, name)
+	}
 	h.overlayID = h.allocContainer("OverlayRoot")
 	return h
 }
 
+func isReservedPortalLayerName(name string) bool {
+	switch name {
+	case "overlay", "modal", "popover", "tooltip", "toast":
+		return true
+	default:
+		return false
+	}
+}
+
 func (h *Host) allocContainer(name string) runtime.NodeID {
 	h.nextID++
+	h.containerCount++
 	id := h.nextID
 	h.nodes[id] = &MockNode{
 		ID:       id,
@@ -122,6 +161,53 @@ func (h *Host) RootID() runtime.NodeID    { return h.rootID }
 func (h *Host) OverlayID() runtime.NodeID { return h.overlayID }
 func (h *Host) FocusedID() runtime.NodeID { return h.focusedID }
 
+// PortalLayerID returns the container NodeID registered for a named portal layer.
+func (h *Host) PortalLayerID(name string) (runtime.NodeID, bool) {
+	if id, ok := h.extraLayers[name]; ok && id != 0 {
+		return id, true
+	}
+	if isReservedPortalLayerName(name) && h.overlayID != 0 {
+		return h.overlayID, true
+	}
+	return 0, false
+}
+
+// ExtraPortalLayers returns the ordered custom portal layer names configured via HostOptions.ExtraPortalLayers.
+func (h *Host) ExtraPortalLayers() []string {
+	if len(h.extraLayerOrder) == 0 {
+		return nil
+	}
+	cp := make([]string, len(h.extraLayerOrder))
+	copy(cp, h.extraLayerOrder)
+	return cp
+}
+
+// ExtraPortalLayerIDs returns the ordered container NodeIDs for custom portal layers.
+func (h *Host) ExtraPortalLayerIDs() []runtime.NodeID {
+	if len(h.extraLayerOrder) == 0 {
+		return nil
+	}
+	out := make([]runtime.NodeID, 0, len(h.extraLayerOrder))
+	for _, name := range h.extraLayerOrder {
+		out = append(out, h.extraLayers[name])
+	}
+	return out
+}
+
+// RootScale returns the simulated root canvas scale factor (defaults to 1, 1).
+func (h *Host) RootScale() style.Vec2 { return h.rootScale }
+
+// SetRootScale updates the simulated root canvas scale factor used by GlobalMinSize.
+func (h *Host) SetRootScale(scale style.Vec2) {
+	if scale.X <= 0 {
+		scale.X = 1
+	}
+	if scale.Y <= 0 {
+		scale.Y = 1
+	}
+	h.rootScale = scale
+}
+
 // ViewportRect returns the current simulated viewport rectangle.
 func (h *Host) ViewportRect() style.Rect { return h.viewport }
 
@@ -131,6 +217,11 @@ func (h *Host) SetViewportRect(r style.Rect) {
 	if root := h.nodes[h.rootID]; root != nil {
 		root.Rect = r
 	}
+	for _, id := range h.extraLayers {
+		if layer := h.nodes[id]; layer != nil {
+			layer.Rect = r
+		}
+	}
 	if ov := h.nodes[h.overlayID]; ov != nil {
 		ov.Rect = r
 	}
@@ -138,7 +229,7 @@ func (h *Host) SetViewportRect(r style.Rect) {
 
 // LiveNodes returns the number of non-root allocated nodes still alive (must return 0 after RootRef.Destroy()).
 func (h *Host) LiveNodes() int {
-	n := len(h.nodes) - 2
+	n := len(h.nodes) - h.containerCount
 	if n < 0 {
 		return 0
 	}
@@ -551,6 +642,10 @@ func (h *Host) SetFloat(id runtime.NodeID, prop runtime.PropID, val float64) {
 	if n := h.nodes[id]; n != nil {
 		h.recordPropWrite(id, prop)
 		n.Floats[prop] = val
+		if prop == schema.PropRotation.ID {
+			n.RotationRad = float32(val)
+			n.RotationDeg = float32(val * 180.0 / math.Pi)
+		}
 	}
 }
 
@@ -572,6 +667,18 @@ func (h *Host) SetVec2(id runtime.NodeID, prop runtime.PropID, val style.Vec2) {
 	if n := h.nodes[id]; n != nil {
 		h.recordPropWrite(id, prop)
 		n.Vec2s[prop] = val
+		switch prop {
+		case schema.PropPos.ID:
+			n.Rect.Pos = val
+		case schema.PropSize.ID:
+			n.Rect.Size = val
+			n.MinSize = val
+			n.ExplicitSize = true
+		case schema.PropScale.ID:
+			n.Scale = val
+		case schema.PropPivot.ID:
+			n.Pivot = val
+		}
 	}
 }
 
@@ -655,11 +762,22 @@ func (h *Host) CombinedMinSize(id runtime.NodeID) style.Vec2 {
 	return style.Vec2{}
 }
 
+// GlobalMinSize returns node id's CombinedMinSize multiplied by the simulated root canvas scale.
+func (h *Host) GlobalMinSize(id runtime.NodeID) style.Vec2 {
+	ms := h.CombinedMinSize(id)
+	return style.V2(ms.X*h.rootScale.X, ms.Y*h.rootScale.Y)
+}
+
 // FlushLayout propagates intrinsic multi-line text and explicit child MinSizes
 // bottom-up across simulated containers before AfterRender EarlyRead executes.
 func (h *Host) FlushLayout() {
 	if h.rootID != 0 {
 		h.measureMockSubtree(h.rootID)
+	}
+	for _, name := range h.extraLayerOrder {
+		if id := h.extraLayers[name]; id != 0 {
+			h.measureMockSubtree(id)
+		}
 	}
 	if h.overlayID != 0 {
 		h.measureMockSubtree(h.overlayID)
@@ -692,6 +810,19 @@ func (h *Host) measureMockSubtree(id runtime.NodeID) (style.Vec2, bool) {
 		return sz, hasFloor
 	}
 
+	if n.Widget.Name == "Root" || n.Widget.Name == "OverlayRoot" || strings.HasPrefix(n.Widget.Name, "GXLayer_") || n.Widget.Name == schema.Control.Name {
+		for _, list := range n.Children {
+			for _, ch := range list {
+				h.measureMockSubtree(ch)
+			}
+		}
+		sz, hasFloor := applyLayoutMinFloor(style.Vec2{})
+		if n.Widget.Name == schema.Control.Name {
+			n.MinSize = sz
+		}
+		return sz, hasFloor
+	}
+
 	switch n.Widget.Name {
 	case schema.Label.Name, schema.RichText.Name:
 		txt := n.Text()
@@ -703,18 +834,6 @@ func (h *Host) measureMockSubtree(id runtime.NodeID) (style.Vec2, bool) {
 		}
 		sz, hasFloor := applyLayoutMinFloor(h.defaultMinSize)
 		n.MinSize = sz
-		return sz, hasFloor
-
-	case "Root", "OverlayRoot", schema.Control.Name:
-		for _, list := range n.Children {
-			for _, ch := range list {
-				h.measureMockSubtree(ch)
-			}
-		}
-		sz, hasFloor := applyLayoutMinFloor(style.Vec2{})
-		if n.Widget.Name == schema.Control.Name {
-			n.MinSize = sz
-		}
 		return sz, hasFloor
 
 	case schema.Panel.Name, schema.Margin.Name, schema.VBox.Name, schema.HBox.Name:
@@ -906,8 +1025,15 @@ func (h *Host) applyTweenFrom(id runtime.NodeID, tw anim.Tween) {
 			n.Colors[schema.PropColor.ID] = s.ColorFrom
 		case anim.TargetScale:
 			n.Scale = s.Vec2From
+			n.Vec2s[schema.PropScale.ID] = s.Vec2From
 		case anim.TargetPosition:
 			n.Rect.Pos = s.Vec2From
+			n.Vec2s[schema.PropPos.ID] = s.Vec2From
+		case anim.TargetSize:
+			n.Rect.Size = s.Vec2From
+			n.MinSize = s.Vec2From
+			n.ExplicitSize = true
+			n.Vec2s[schema.PropSize.ID] = s.Vec2From
 		case anim.TargetRotationDeg:
 			n.RotationDeg = float32(s.FloatFrom)
 		case anim.TargetMinSize:
@@ -972,12 +1098,23 @@ func (h *Host) applyTweenFinal(id runtime.NodeID, tw anim.Tween) {
 					} else {
 						n.Scale = s.Vec2To
 					}
+					n.Vec2s[schema.PropScale.ID] = n.Scale
 				case anim.TargetPosition:
 					if s.Relative {
 						n.Rect.Pos = style.V2(n.Rect.Pos.X+s.Vec2To.X, n.Rect.Pos.Y+s.Vec2To.Y)
 					} else {
 						n.Rect.Pos = s.Vec2To
 					}
+					n.Vec2s[schema.PropPos.ID] = n.Rect.Pos
+				case anim.TargetSize:
+					if s.Relative {
+						n.Rect.Size = style.V2(n.Rect.Size.X+s.Vec2To.X, n.Rect.Size.Y+s.Vec2To.Y)
+					} else {
+						n.Rect.Size = s.Vec2To
+					}
+					n.MinSize = n.Rect.Size
+					n.ExplicitSize = true
+					n.Vec2s[schema.PropSize.ID] = n.Rect.Size
 				case anim.TargetRotationDeg:
 					if s.Relative {
 						n.RotationDeg += float32(s.FloatTo)
@@ -1068,10 +1205,16 @@ func (h *Host) TooltipOf(id runtime.NodeID) string {
 	return h.nodes[id].Tooltip()
 }
 
-// DumpScene formats the live physical widget hierarchy under RootID and OverlayID.
+// DumpScene formats the live physical widget hierarchy under RootID, any ExtraPortalLayers, and OverlayID.
 func (h *Host) DumpScene() string {
 	var sb strings.Builder
 	h.dumpNode(&sb, h.rootID, "", true, true)
+	for _, name := range h.extraLayerOrder {
+		id := h.extraLayers[name]
+		if len(h.ChildrenOf(id)) > 0 {
+			h.dumpNode(&sb, id, "", true, true)
+		}
+	}
 	if len(h.ChildrenOf(h.overlayID)) > 0 {
 		h.dumpNode(&sb, h.overlayID, "", true, true)
 	}

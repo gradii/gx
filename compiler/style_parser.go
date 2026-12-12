@@ -169,9 +169,15 @@ func parseRuleBody(body string, startLine int) ([]StylePropDecl, []StylePseudoDe
 		i++ // skip ':'
 		vStart := i
 		for i < len(body) && body[i] != ';' && body[i] != '\n' {
+			if body[i] == '"' || body[i] == '`' {
+				if next := skipStringOrCommentInSlice(body, i); next > i {
+					i = next
+					continue
+				}
+			}
 			i++
 		}
-		val := strings.Join(strings.Fields(body[vStart:i]), " ")
+		val := normalizeStylePropValue(body[vStart:i])
 		if i < len(body) && body[i] == '\n' {
 			line++
 			i++
@@ -183,6 +189,162 @@ func parseRuleBody(body string, startLine int) ([]StylePropDecl, []StylePseudoDe
 		}
 	}
 	return props, pseudos, nil
+}
+
+func normalizeStylePropValue(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(raw))
+	inSpace := false
+	for i := 0; i < len(raw); {
+		if raw[i] == '"' || raw[i] == '`' {
+			if inSpace && b.Len() > 0 {
+				b.WriteByte(' ')
+				inSpace = false
+			}
+			next := skipStringOrCommentInSlice(raw, i)
+			if next <= i {
+				b.WriteByte(raw[i])
+				i++
+				continue
+			}
+			b.WriteString(raw[i:next])
+			i = next
+			continue
+		}
+		ch := raw[i]
+		if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' {
+			inSpace = true
+			i++
+			continue
+		}
+		if inSpace && b.Len() > 0 {
+			b.WriteByte(' ')
+			inSpace = false
+		}
+		b.WriteByte(ch)
+		i++
+	}
+	return b.String()
+}
+
+func compileNineSliceRule(fnName, val string) (string, error) {
+	val = strings.TrimSpace(val)
+	if val == "" {
+		return "", fmt.Errorf("nine-slice expects `\"<key>\" [margins]`, got empty value")
+	}
+	var key string
+	var rest string
+	if val[0] == '"' || val[0] == '`' {
+		end := skipStringOrCommentInSlice(val, 0)
+		if end <= 1 || (val[0] == '"' && val[end-1] != '"') || (val[0] == '`' && val[end-1] != '`') {
+			return "", fmt.Errorf("unterminated string key in nine-slice %q", val)
+		}
+		unq, err := strconv.Unquote(val[:end])
+		if err != nil {
+			return "", fmt.Errorf("invalid string key in nine-slice %q: %w", val, err)
+		}
+		key = unq
+		rest = strings.TrimSpace(val[end:])
+	} else {
+		fields := strings.Fields(val)
+		key = fields[0]
+		rest = strings.Join(fields[1:], " ")
+	}
+	if key == "" {
+		return "", fmt.Errorf("nine-slice texture key must not be empty")
+	}
+	if rest == "" {
+		return fmt.Sprintf("%s(%s)", fnName, strconv.Quote(key)), nil
+	}
+	fields := strings.Fields(rest)
+	switch len(fields) {
+	case 1:
+		px, err := strconv.Atoi(fields[0])
+		if err != nil {
+			return "", fmt.Errorf("invalid nine-slice margin %q", val)
+		}
+		if px < 0 {
+			return "", fmt.Errorf("nine-slice margin must be >= 0, got %d", px)
+		}
+		return fmt.Sprintf("%s(%s, style.InsetsAll(%d))", fnName, strconv.Quote(key), px), nil
+	case 2:
+		py, err1 := strconv.Atoi(fields[0])
+		px, err2 := strconv.Atoi(fields[1])
+		if err1 != nil || err2 != nil {
+			return "", fmt.Errorf("invalid nine-slice 2-value margins %q", val)
+		}
+		if px < 0 || py < 0 {
+			return "", fmt.Errorf("nine-slice margins must be >= 0, got %q", val)
+		}
+		return fmt.Sprintf("%s(%s, style.InsetsXY(%d, %d))", fnName, strconv.Quote(key), px, py), nil
+	case 4:
+		l, e1 := strconv.Atoi(fields[0])
+		t, e2 := strconv.Atoi(fields[1])
+		r, e3 := strconv.Atoi(fields[2])
+		b, e4 := strconv.Atoi(fields[3])
+		if e1 != nil || e2 != nil || e3 != nil || e4 != nil {
+			return "", fmt.Errorf("invalid nine-slice 4-edge margins %q", val)
+		}
+		if l < 0 || t < 0 || r < 0 || b < 0 {
+			return "", fmt.Errorf("nine-slice margins must be >= 0, got %q", val)
+		}
+		return fmt.Sprintf("%s(%s, style.Insets{Left: %d, Top: %d, Right: %d, Bottom: %d})",
+			fnName, strconv.Quote(key), l, t, r, b), nil
+	default:
+		return "", fmt.Errorf("nine-slice expects `\"<key>\"` followed by 0, 1, 2, or 4 integer margins, got %q", val)
+	}
+}
+
+func parseAxisStretchToken(tok string) (string, error) {
+	switch tok {
+	case "stretch", "scale":
+		return "style.StretchScale", nil
+	case "tile":
+		return "style.StretchTile", nil
+	case "tile-fit":
+		return "style.StretchTileFit", nil
+	default:
+		return "", fmt.Errorf("nine-slice-stretch expects stretch, tile, or tile-fit, got %q", tok)
+	}
+}
+
+func compileNineSliceStretchRule(fnName, val string) (string, error) {
+	fields := strings.Fields(val)
+	switch len(fields) {
+	case 1:
+		m, err := parseAxisStretchToken(fields[0])
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s(%s, %s)", fnName, m, m), nil
+	case 2:
+		mh, err1 := parseAxisStretchToken(fields[0])
+		if err1 != nil {
+			return "", err1
+		}
+		mv, err2 := parseAxisStretchToken(fields[1])
+		if err2 != nil {
+			return "", err2
+		}
+		return fmt.Sprintf("%s(%s, %s)", fnName, mh, mv), nil
+	default:
+		return "", fmt.Errorf("nine-slice-stretch expects 1 or 2 modes (stretch|tile|tile-fit), got %q", val)
+	}
+}
+
+func compileNineSliceCenterRule(fnName, val string) (string, error) {
+	switch strings.TrimSpace(val) {
+	case "true", "1":
+		return fmt.Sprintf("%s(true)", fnName), nil
+	case "false", "0":
+		return fmt.Sprintf("%s(false)", fnName), nil
+	default:
+		return "", fmt.Errorf("nine-slice-center expects true or false, got %q", val)
+	}
 }
 
 func stripCSSComments(s string) string {
@@ -467,6 +629,16 @@ func registerDefaultStyleRules(c *Catalog) {
 		return fmt.Sprintf("style.MinSize(%v, %v)", w, h), nil
 	})
 
+	c.RegisterStyleProp("nine-slice", func(val string, _ *Catalog) (string, error) {
+		return compileNineSliceRule("style.NineSlice", val)
+	})
+	c.RegisterStyleProp("nine-slice-center", func(val string, _ *Catalog) (string, error) {
+		return compileNineSliceCenterRule("style.NineSliceDrawCenter", val)
+	})
+	c.RegisterStyleProp("nine-slice-stretch", func(val string, _ *Catalog) (string, error) {
+		return compileNineSliceStretchRule("style.NineSliceStretch", val)
+	})
+
 	// Pseudo-state properties
 	psBgFn := func(val string, cat *Catalog) (string, error) {
 		isTok, cExpr, err := CompileColorExpr(val, cat)
@@ -504,4 +676,13 @@ func registerDefaultStyleRules(c *Catalog) {
 	}
 	c.RegisterPseudoProp("color", psFgFn)
 	c.RegisterPseudoProp("font-color", psFgFn)
+	c.RegisterPseudoProp("nine-slice", func(val string, _ *Catalog) (string, error) {
+		return compileNineSliceRule("style.StateNineSlice", val)
+	})
+	c.RegisterPseudoProp("nine-slice-center", func(val string, _ *Catalog) (string, error) {
+		return compileNineSliceCenterRule("style.StateNineSliceDrawCenter", val)
+	})
+	c.RegisterPseudoProp("nine-slice-stretch", func(val string, _ *Catalog) (string, error) {
+		return compileNineSliceStretchRule("style.StateNineSliceStretch", val)
+	})
 }

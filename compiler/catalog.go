@@ -350,6 +350,11 @@ func DefaultCatalog() *Catalog {
 	c.RegisterWidgetProp("align", PropSpec{SchemaExpr: "schema.PropAlign", GoType: "int", HostSetter: "SetInt"})
 	c.RegisterWidgetProp("columns", PropSpec{SchemaExpr: "schema.PropColumns", GoType: "int", HostSetter: "SetInt"})
 	c.RegisterWidgetProp("margins", PropSpec{SchemaExpr: "schema.PropMargins", GoType: "style.Insets", HostSetter: "SetInsets", NeedsPkg: "style"})
+	c.RegisterWidgetProp("pos", PropSpec{SchemaExpr: "schema.PropPos", GoType: "style.Vec2", HostSetter: "SetVec2", NotEqFmt: "!style.EqVec2(%s, %s)", TweenEmitFmt: "anim.PositionVec2To(%s, %s)", NeedsPkg: "style"})
+	c.RegisterWidgetProp("size", PropSpec{SchemaExpr: "schema.PropSize", GoType: "style.Vec2", HostSetter: "SetVec2", NotEqFmt: "!style.EqVec2(%s, %s)", TweenEmitFmt: "anim.SizeVec2To(%s, %s)", NeedsPkg: "style"})
+	c.RegisterWidgetProp("scale", PropSpec{SchemaExpr: "schema.PropScale", GoType: "style.Vec2", HostSetter: "SetVec2", NotEqFmt: "!style.EqVec2(%s, %s)", TweenEmitFmt: "anim.ScaleVec2To(%s, %s)", NeedsPkg: "style"})
+	c.RegisterWidgetProp("rotation", PropSpec{SchemaExpr: "schema.PropRotation", GoType: "float64", HostSetter: "SetFloat"})
+	c.RegisterWidgetProp("pivot", PropSpec{SchemaExpr: "schema.PropPivot", GoType: "style.Vec2", HostSetter: "SetVec2", NotEqFmt: "!style.EqVec2(%s, %s)", NeedsPkg: "style"})
 	c.RegisterWidgetProp("splitOffset", PropSpec{SchemaExpr: "schema.PropSplitOffset", GoType: "int", HostSetter: "SetInt", TweenEmitFmt: "anim.SplitOffsetTo(%s, %s)"})
 	c.RegisterWidgetProp("folded", PropSpec{SchemaExpr: "schema.PropFolded", GoType: "bool", HostSetter: "SetBool"})
 	c.RegisterWidgetProp("title", PropSpec{SchemaExpr: "schema.PropTitle", GoType: "string", HostSetter: "SetString"})
@@ -370,6 +375,12 @@ func DefaultCatalog() *Catalog {
 	c.RegisterWidgetProp("color", PropSpec{SchemaExpr: "schema.PropColor", GoType: "style.RGBA", HostSetter: "SetColor", TweenEmitFmt: "anim.ColorTo(%s, %s)", NeedsPkg: "style"})
 	c.RegisterWidgetProp("texture", PropSpec{SchemaExpr: "schema.PropTexture", GoType: "string", HostSetter: "SetString"})
 	c.RegisterWidgetProp("icon", PropSpec{SchemaExpr: "schema.PropIcon", GoType: "string", HostSetter: "SetString"})
+	c.RegisterWidgetProp("patchMargins", PropSpec{SchemaExpr: "schema.PropPatchMargins", GoType: "style.Insets", HostSetter: "SetInsets", NeedsPkg: "style"})
+	c.RegisterWidgetProp("regionRect", PropSpec{SchemaExpr: "schema.PropRegionRect", GoType: "style.Rect", NotEqFmt: "!style.EqRect(%s, %s)", NeedsPkg: "style"})
+	c.RegisterWidgetProp("drawCenter", PropSpec{SchemaExpr: "schema.PropDrawCenter", GoType: "bool", HostSetter: "SetBool"})
+	c.RegisterWidgetProp("axisStretchH", PropSpec{SchemaExpr: "schema.PropAxisStretchH", GoType: "int", HostSetter: "SetInt"})
+	c.RegisterWidgetProp("axisStretchV", PropSpec{SchemaExpr: "schema.PropAxisStretchV", GoType: "int", HostSetter: "SetInt"})
+	c.RegisterWidgetProp("stretchMode", PropSpec{SchemaExpr: "schema.PropStretchMode", GoType: "int", HostSetter: "SetInt"})
 	c.RegisterWidgetProp("disabled", PropSpec{SchemaExpr: "schema.PropDisabled", GoType: "bool", HostSetter: "SetBool"})
 	c.RegisterWidgetProp("autofocus", PropSpec{SchemaExpr: "schema.PropAutoFocus", GoType: "bool", HostSetter: "SetBool"})
 	c.RegisterWidgetProp("ariaLabel", PropSpec{SchemaExpr: "schema.PropAriaLabel", GoType: "string", HostSetter: "SetString"})
@@ -440,6 +451,10 @@ func DefaultCatalog() *Catalog {
 		{"TreeSelect", "schema.EvTreeSelect", "string", false},
 		{"TreeCollapse", "schema.EvTreeCollapse", "schema.TreeCollapseEvent", false},
 		{"TreeButton", "schema.EvTreeButton", "schema.TreeButtonEvent", false},
+		{"PointerMove", "schema.EvPointerMove", "schema.PointerEvent", false},
+		{"pointerMove", "schema.EvPointerMove", "schema.PointerEvent", false},
+		{"Wheel", "schema.EvWheel", "schema.WheelEvent", false},
+		{"wheel", "schema.EvWheel", "schema.WheelEvent", false},
 	} {
 		c.RegisterWidgetEvent(ev.name, EventSpec{SchemaExpr: ev.expr, IsAction: ev.action, PayloadType: ev.payload, NeedsPkg: "schema"})
 	}
