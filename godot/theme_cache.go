@@ -74,7 +74,7 @@ type ThemeCache struct {
 	baseTheme  Theme.Instance
 	tokens     style.Tokens
 	textures   TextureResolver
-	entries    map[variationKey]*cachedVariation
+	entries    map[variationKey]int
 	list       []*cachedVariation
 	nextSerial int
 
@@ -107,7 +107,7 @@ func NewThemeCacheWithTextures(base Theme.Instance, tokens style.Tokens, texture
 		baseTheme:    base,
 		tokens:       tokens,
 		textures:     textures,
-		entries:      make(map[variationKey]*cachedVariation, 64),
+		entries:      make(map[variationKey]int, 64),
 		basePanelSB:  StyleBoxFlat.New(),
 		baseCardSB:   StyleBoxFlat.New(),
 		baseHeaderSB: StyleBoxFlat.New(),
@@ -227,7 +227,8 @@ func (tc *ThemeCache) ResolveVariation(baseKind runtime.BaseThemeKind, classes [
 	if key.count == 0 {
 		return "", style.VisualStyle{}
 	}
-	if hit, ok := tc.entries[key]; ok {
+	if idx, ok := tc.entries[key]; ok {
+		hit := tc.list[idx]
 		return hit.name, hit.states[style.StateBase]
 	}
 
@@ -247,7 +248,7 @@ func (tc *ThemeCache) ResolveVariation(baseKind runtime.BaseThemeKind, classes [
 	tc.bindVariationBoxes(cv)
 	tc.applyVariationTokens(cv)
 
-	tc.entries[key] = cv
+	tc.entries[key] = len(tc.list)
 	tc.list = append(tc.list, cv)
 	return cv.name, cv.states[style.StateBase]
 }
@@ -309,7 +310,7 @@ func toGDColor(c style.RGBA) Color.RGBA {
 }
 
 const surfaceBoxMask = style.VisHasBg | style.VisHasBorderWidth | style.VisHasBorderColor |
-	style.VisHasRadius | style.VisHasPadding | style.VisHasShadow | style.VisHasTexture9Slice
+	style.VisHasRadius | style.VisHasPadding | style.VisHasShadow | style.VisHasTexture9Slice | style.VisHasNineSliceTint
 
 func (tc *ThemeCache) activeStatesForBase(kind runtime.BaseThemeKind) []style.PseudoState {
 	switch kind {
@@ -376,15 +377,24 @@ func (tc *ThemeCache) configureStyleBoxTexture(
 	tb.SetTextureMarginBottom(Float.X(margins.Bottom))
 
 	asSB := tb.AsStyleBox()
-	if (vs.Mask & style.VisHasPadding) != 0 {
+	if (vs.Mask & style.VisHasPadLeft) != 0 {
 		asSB.SetContentMarginLeft(Float.X(vs.Padding.Left))
-		asSB.SetContentMarginTop(Float.X(vs.Padding.Top))
-		asSB.SetContentMarginRight(Float.X(vs.Padding.Right))
-		asSB.SetContentMarginBottom(Float.X(vs.Padding.Bottom))
 	} else {
 		asSB.SetContentMarginLeft(-1)
+	}
+	if (vs.Mask & style.VisHasPadTop) != 0 {
+		asSB.SetContentMarginTop(Float.X(vs.Padding.Top))
+	} else {
 		asSB.SetContentMarginTop(-1)
+	}
+	if (vs.Mask & style.VisHasPadRight) != 0 {
+		asSB.SetContentMarginRight(Float.X(vs.Padding.Right))
+	} else {
 		asSB.SetContentMarginRight(-1)
+	}
+	if (vs.Mask & style.VisHasPadBottom) != 0 {
+		asSB.SetContentMarginBottom(Float.X(vs.Padding.Bottom))
+	} else {
 		asSB.SetContentMarginBottom(-1)
 	}
 
@@ -534,8 +544,8 @@ func (tc *ThemeCache) applyVariationTokens(cv *cachedVariation) {
 			if ps != style.StateBase {
 				effective = base.Merge(cv.states[ps])
 			}
-			if (effective.Mask & style.VisHasBg) != 0 {
-				cv.texBoxes[ps].SetModulateColor(toGDColor(effective.Bg.Resolve(tok)))
+			if (effective.Mask & style.VisHasNineSliceTint) != 0 {
+				cv.texBoxes[ps].SetModulateColor(toGDColor(effective.NineSliceTint.Resolve(tok)))
 			} else {
 				cv.texBoxes[ps].SetModulateColor(Color.RGBA{R: 1, G: 1, B: 1, A: 1})
 			}

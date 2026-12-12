@@ -2249,26 +2249,35 @@ func TestGodotNineSliceThemeCacheStyleBoxTextureFallbackAndNinePatchRect(t *test
 			},
 		}
 
-		// Class 1: intrinsic border from NineSliceTextureResolver, no Bg (must default ModulateColor to opaque white).
+		// Class 1: pre-colored 9-slice panel with dark fallback Bg (#151F2E) and partial PaddingX(12)
+		// (NO NineSliceTint!). When texture resolves, ModulateColor MUST remain opaque white (1,1,1,1)
+		// (un-darkened original artwork!) and Top/Bottom ContentMargin MUST remain -1 (inheriting TextureMargin).
 		intrinsicPanelCls := style.NewClass("test.oni.intrinsic_panel",
 			style.NineSlice("oni_frame"),
-			style.PaddingXY(12, 8),
+			style.Bg(style.Hex(0x151F2E)),
+			style.PaddingX(12),
 		)
-		// Class 2: explicit PatchMargins override + Bg token + DrawCenter(false) + AxisStretch + Hover state 9-slice.
+		// Class 2: grayscale mask button with explicit PatchMargins + NineSliceTintToken + decoupled fallback Bg
+		// + DrawCenter(false) + AxisStretch + Hover/Pressed state 9-slice & tints.
 		btnCls := style.NewClass("test.oni.kbutton",
 			style.NineSlice("oni_frame", style.Insets{Left: 9, Top: 10, Right: 11, Bottom: 12}),
 			style.NineSliceDrawCenter(false),
 			style.NineSliceStretch(style.StretchTile, style.StretchTileFit),
+			style.NineSliceTintToken(style.TokenSurfaceCard),
 			style.PaddingAll(6),
-			style.BgToken(style.TokenSurfaceCard),
+			style.Bg(style.Hex(0x1E2A38)),
 			style.OnHover(
 				style.StateNineSlice("oni_hover", style.InsetsAll(5)),
-				style.StateBgToken(style.TokenAccentPrimary),
+				style.StateNineSliceTintToken(style.TokenAccentPrimary),
+			),
+			style.OnPressed(
+				style.StateNineSliceTint(style.Hex(0xFF80AA)),
 			),
 		)
-		// Class 3: missing texture key -> MUST automatically fall back to StyleBoxFlat using same VisualStyle!
+		// Class 3: missing texture key -> MUST automatically fall back to StyleBoxFlat using Bg (ignoring NineSliceTint)!
 		missingTexCls := style.NewClass("test.oni.missing_fallback",
 			style.NineSlice("non_existent_slice"),
+			style.NineSliceTint(style.Hex(0x00FF00)),
 			style.BgToken(style.TokenDanger),
 			style.Radius(7),
 			style.PaddingAll(10),
@@ -2298,7 +2307,8 @@ func TestGodotNineSliceThemeCacheStyleBoxTextureFallbackAndNinePatchRect(t *test
 			},
 		})
 
-		// 1. Verify intrinsic 9-slice Panel uses StyleBoxTexture with border (4,5,6,7), padding (12,8,12,8), and opaque white modulate.
+		// 1. Verify pre-colored 9-slice Panel uses StyleBoxTexture with border (4,5,6,7), partial PaddingX(12) ->
+		// ContentMargin (12, -1, 12, -1), and opaque white (1,1,1,1) ModulateColor even though fallback Bg=#151F2E is set!
 		pID, _ := app.Host().FindByTestID("ns-intrinsic")
 		pNode, _ := app.Host().NodeOf(pID)
 		pCtrl, _ := Object.As[Control.Instance](pNode)
@@ -2313,18 +2323,20 @@ func TestGodotNineSliceThemeCacheStyleBoxTextureFallbackAndNinePatchRect(t *test
 				sbtPanel.TextureMarginLeft(), sbtPanel.TextureMarginTop(),
 				sbtPanel.TextureMarginRight(), sbtPanel.TextureMarginBottom())
 		}
-		if sbtPanel.AsStyleBox().ContentMarginLeft() != 12 || sbtPanel.AsStyleBox().ContentMarginTop() != 8 {
-			t.Fatalf("expected ContentMargin (12,8), got (%v,%v)",
-				sbtPanel.AsStyleBox().ContentMarginLeft(), sbtPanel.AsStyleBox().ContentMarginTop())
+		if sbtPanel.AsStyleBox().ContentMarginLeft() != 12 || sbtPanel.AsStyleBox().ContentMarginRight() != 12 ||
+			sbtPanel.AsStyleBox().ContentMarginTop() != -1 || sbtPanel.AsStyleBox().ContentMarginBottom() != -1 {
+			t.Fatalf("expected partial PaddingX(12) ContentMargin (12,-1,12,-1), got (%v,%v,%v,%v)",
+				sbtPanel.AsStyleBox().ContentMarginLeft(), sbtPanel.AsStyleBox().ContentMarginTop(),
+				sbtPanel.AsStyleBox().ContentMarginRight(), sbtPanel.AsStyleBox().ContentMarginBottom())
 		}
 		if !sbtPanel.DrawCenter() {
 			t.Fatal("expected default DrawCenter=true on StyleBoxTexture")
 		}
 		if !colorNear(sbtPanel.ModulateColor(), Color.RGBA{R: 1, G: 1, B: 1, A: 1}) {
-			t.Fatalf("expected opaque white (1,1,1,1) ModulateColor when VisHasBg unset, got %+v", sbtPanel.ModulateColor())
+			t.Fatalf("expected opaque white (1,1,1,1) ModulateColor when NineSliceTint is unset (Bg must NOT darken texture!), got %+v", sbtPanel.ModulateColor())
 		}
 
-		// 2. Verify explicit PatchMargins, DrawCenter=false, AxisStretch, Bg modulate, Hover state, and O(K) SetTokens hot-swap.
+		// 2. Verify explicit PatchMargins, DrawCenter=false, AxisStretch, NineSliceTint modulate, Hover/Pressed states, and O(K) SetTokens hot-swap.
 		bID, _ := app.Host().FindByTestID("ns-btn")
 		bNode, _ := app.Host().NodeOf(bID)
 		bCtrl, _ := Object.As[Control.Instance](bNode)
@@ -2347,7 +2359,7 @@ func TestGodotNineSliceThemeCacheStyleBoxTextureFallbackAndNinePatchRect(t *test
 				sbtNorm.AxisStretchHorizontal(), sbtNorm.AxisStretchVertical())
 		}
 		if !colorNear(sbtNorm.ModulateColor(), toGDColorTest(dark.SurfaceCard)) {
-			t.Fatalf("expected dark SurfaceCard ModulateColor, got %+v", sbtNorm.ModulateColor())
+			t.Fatalf("expected dark SurfaceCard NineSliceTint ModulateColor, got %+v", sbtNorm.ModulateColor())
 		}
 
 		sbtHover, ok := Object.As[StyleBoxTexture.Instance](bCtrl.GetThemeStylebox("hover"))
@@ -2356,6 +2368,14 @@ func TestGodotNineSliceThemeCacheStyleBoxTextureFallbackAndNinePatchRect(t *test
 		}
 		if sbtHover.TextureMarginLeft() != 5 || !colorNear(sbtHover.ModulateColor(), toGDColorTest(dark.AccentPrimary)) {
 			t.Fatalf("unexpected hover StyleBoxTexture: marginL=%v mod=%+v", sbtHover.TextureMarginLeft(), sbtHover.ModulateColor())
+		}
+
+		sbtPressed, ok := Object.As[StyleBoxTexture.Instance](bCtrl.GetThemeStylebox("pressed"))
+		if !ok || sbtPressed == StyleBoxTexture.Nil {
+			t.Fatal("expected StyleBoxTexture bound on ns-btn pressed")
+		}
+		if !colorNear(sbtPressed.ModulateColor(), toGDColorTest(style.Hex(0xFF80AA))) {
+			t.Fatalf("unexpected pressed literal NineSliceTint ModulateColor: %+v", sbtPressed.ModulateColor())
 		}
 
 		varCountBefore := app.Host().ThemeCache().VariationCount()
@@ -2421,17 +2441,27 @@ func TestGodotNineSliceThemeCacheStyleBoxTextureFallbackAndNinePatchRect(t *test
 			t.Fatalf("leaked %d live host slots", app.Host().LiveNodes())
 		}
 
-		// 5. Verify nil TextureResolver (no-assets CI!) automatically falls back to StyleBoxFlat with 0 errors.
+		// 5. Verify nil TextureResolver (no-assets CI!) automatically falls back to StyleBoxFlat using decoupled Bg!
 		noAssetsStage := mountStage(t, tree)
-		appNoAssets := godot.MountApp(noAssetsStage,
+		appNoAssets := godot.MountApp(noAssetsStage, ui.VBox(
+			ui.Panel(ui.Label("CI Panel")).Class(intrinsicPanelCls).TestID("ci-panel"),
 			ui.Button("CI Fallback").Class(btnCls).TestID("ci-btn"),
-			godot.MountOptions{}, // Textures == nil
-		)
+		), godot.MountOptions{}) // Textures == nil
+
+		ciPanelID, _ := appNoAssets.Host().FindByTestID("ci-panel")
+		ciPanelNode, _ := appNoAssets.Host().NodeOf(ciPanelID)
+		ciPanelCtrl, _ := Object.As[Control.Instance](ciPanelNode)
+		sbfPanel, ok := Object.As[StyleBoxFlat.Instance](ciPanelCtrl.GetThemeStylebox("panel"))
+		if !ok || !colorNear(sbfPanel.BgColor(), toGDColorTest(style.Hex(0x151F2E))) {
+			t.Fatalf("expected ci-panel StyleBoxFlat fallback with dark Bg #151F2E, got ok=%v bg=%+v", ok, sbfPanel.BgColor())
+		}
+
 		ciBtnID, _ := appNoAssets.Host().FindByTestID("ci-btn")
 		ciBtnNode, _ := appNoAssets.Host().NodeOf(ciBtnID)
 		ciBtnCtrl, _ := Object.As[Control.Instance](ciBtnNode)
-		if _, ok := Object.As[StyleBoxFlat.Instance](ciBtnCtrl.GetThemeStylebox("normal")); !ok {
-			t.Fatal("expected StyleBoxFlat fallback when HostOptions.Textures == nil")
+		sbfBtn, ok := Object.As[StyleBoxFlat.Instance](ciBtnCtrl.GetThemeStylebox("normal"))
+		if !ok || !colorNear(sbfBtn.BgColor(), toGDColorTest(style.Hex(0x1E2A38))) {
+			t.Fatalf("expected ci-btn StyleBoxFlat fallback with decoupled Bg #1E2A38, got ok=%v bg=%+v", ok, sbfBtn.BgColor())
 		}
 		appNoAssets.Destroy()
 	})

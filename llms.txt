@@ -391,9 +391,9 @@ func main() {
 ## 8. Native 9-Slice UI, Free-Canvas Controls, Custom Portal Layers & Sprite Icons
 
 - **Native 9-Slice `<style>` & `style.Class`**:
-  - `.gx` `<style>`: `nine-slice: "<key>";` or `nine-slice: "<key>" L T R B;` (0/1/2/4 `Insets` on base and `&:hover`, `&:pressed`, `&:focus`, `&:disabled`, `&:selected`), `nine-slice-center: true|false;`, `nine-slice-stretch: stretch|tile|tile-fit;`.
-  - Pure Go: `style.NineSlice(key, margins...)`, `style.NineSliceDrawCenter(draw)`, `style.NineSliceStretch(h, v)`, `style.StateNineSlice(...)`.
-  - `godot.NineSliceTextureResolver` (`ResolveNineSlice(key) (Texture2D.Instance, style.Insets, bool)`) supplies intrinsic sprite borders when explicit `PatchMargins` are omitted; `ThemeCache` binds `StyleBoxTexture` with O(K) `SetTokens` `ModulateColor` updates and automatically falls back to `StyleBoxFlat` when `Textures == nil` or a key is missing.
+  - `.gx` `<style>`: `nine-slice: "<key>";` or `nine-slice: "<key>" L T R B;` (0/1/2/4 `Insets` on base and `&:hover`, `&:pressed`, `&:focus`, `&:disabled`, `&:selected`), `nine-slice-tint: <color|$token>;` (alias `tint:`), `nine-slice-center: true|false;`, `nine-slice-stretch: stretch|tile|tile-fit;`.
+  - Pure Go: `style.NineSlice(key, margins...)`, `style.NineSliceTint(col)` / `style.NineSliceTintToken(tok)`, `style.NineSliceDrawCenter(draw)`, `style.NineSliceStretch(h, v)`, `style.StateNineSlice(...)`, `style.StateNineSliceTint(...)` / `style.StateNineSliceTintToken(...)`.
+  - `nine-slice-tint` (`ModulateColor`, defaulting to `#FFFFFFFF` when unset) is decoupled from `bg` (`StyleBoxFlat` fallback fill when `Textures == nil` or a key is missing), so pre-colored 9-slice panels stay un-darkened while retaining dark headless/no-assets fallback backgrounds; unset padding edges use `-1` on `StyleBoxTexture` to inherit `TextureMargin` per axis.
   - `<NinePatchRect>` (`ui.NinePatch` / `ui.NinePatchRect`): supports `texture`, `patchMargins`, `regionRect` (`style.Rect`), `drawCenter`, `axisStretchH`, `axisStretchV` (auto-applying intrinsic border from `NineSliceTextureResolver` when `patchMargins` is unset).
 - **Free-Canvas Geometry & Pointer Events**:
   - Reactive props: `pos` (`@tween:pos`), `size` (`@tween:size`), `scale` (`@tween:scale`), `rotation` (`float64` radians), `pivot` (`style.Vec2`).

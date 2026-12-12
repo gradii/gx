@@ -42,6 +42,7 @@ const (
 	VisHasTexture9Slice
 	VisHasNineSliceCenter
 	VisHasNineSliceStretch
+	VisHasNineSliceTint
 )
 
 // AxisStretchMode controls how 9-slice edges and center patches scale or tile
@@ -92,6 +93,7 @@ type VisualStyle struct {
 	NoDrawCenter     bool
 	AxisStretchH     AxisStretchMode
 	AxisStretchV     AxisStretchMode
+	NineSliceTint    ColorVal
 }
 
 // Merge overlays ONLY the explicitly set properties of other onto v (tailwind-merge semantics:
@@ -172,6 +174,9 @@ func (v VisualStyle) Merge(other VisualStyle) VisualStyle {
 	if m&VisHasNineSliceStretch != 0 {
 		v.AxisStretchH = other.AxisStretchH
 		v.AxisStretchV = other.AxisStretchV
+	}
+	if m&VisHasNineSliceTint != 0 {
+		v.NineSliceTint = other.NineSliceTint
 	}
 	return v
 }
@@ -348,6 +353,24 @@ func NineSliceDrawCenter(draw bool) Rule {
 	}
 }
 
+// NineSliceTint sets a literal color multiplier for 9-slice StyleBoxTexture surfaces
+// (decoupled from Bg, which fills StyleBoxFlat fallback surfaces when textures are absent).
+func NineSliceTint(col RGBA) Rule {
+	return func(c *Class) {
+		c.states[StateBase].Mask |= VisHasNineSliceTint
+		c.states[StateBase].NineSliceTint = LiteralColor(col)
+	}
+}
+
+// NineSliceTintToken sets a reactive theme-token color multiplier for 9-slice StyleBoxTexture surfaces
+// (decoupled from BgToken, which fills StyleBoxFlat fallback surfaces when textures are absent).
+func NineSliceTintToken(tok TokenColorID) Rule {
+	return func(c *Class) {
+		c.states[StateBase].Mask |= VisHasNineSliceTint
+		c.states[StateBase].NineSliceTint = TokenColor(tok)
+	}
+}
+
 func applyNineSlice(v *VisualStyle, tex string, margins []Insets) {
 	v.Mask |= VisHasTexture9Slice
 	v.Texture9Slice = tex
@@ -414,6 +437,18 @@ func StateNineSliceDrawCenter(draw bool) StateRule {
 	return func(vs *VisualStyle) {
 		vs.Mask |= VisHasNineSliceCenter
 		vs.NoDrawCenter = !draw
+	}
+}
+func StateNineSliceTint(col RGBA) StateRule {
+	return func(vs *VisualStyle) {
+		vs.Mask |= VisHasNineSliceTint
+		vs.NineSliceTint = LiteralColor(col)
+	}
+}
+func StateNineSliceTintToken(tok TokenColorID) StateRule {
+	return func(vs *VisualStyle) {
+		vs.Mask |= VisHasNineSliceTint
+		vs.NineSliceTint = TokenColor(tok)
 	}
 }
 

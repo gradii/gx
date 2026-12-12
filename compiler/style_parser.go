@@ -638,6 +638,18 @@ func registerDefaultStyleRules(c *Catalog) {
 	c.RegisterStyleProp("nine-slice-stretch", func(val string, _ *Catalog) (string, error) {
 		return compileNineSliceStretchRule("style.NineSliceStretch", val)
 	})
+	nsTintFn := func(val string, cat *Catalog) (string, error) {
+		isTok, cExpr, err := CompileColorExpr(val, cat)
+		if err != nil {
+			return "", err
+		}
+		if isTok {
+			return fmt.Sprintf("style.NineSliceTintToken(%s)", cExpr), nil
+		}
+		return fmt.Sprintf("style.NineSliceTint(%s)", cExpr), nil
+	}
+	c.RegisterStyleProp("nine-slice-tint", nsTintFn)
+	c.RegisterStyleProp("tint", nsTintFn)
 
 	// Pseudo-state properties
 	psBgFn := func(val string, cat *Catalog) (string, error) {
@@ -685,4 +697,16 @@ func registerDefaultStyleRules(c *Catalog) {
 	c.RegisterPseudoProp("nine-slice-stretch", func(val string, _ *Catalog) (string, error) {
 		return compileNineSliceStretchRule("style.StateNineSliceStretch", val)
 	})
+	psNsTintFn := func(val string, cat *Catalog) (string, error) {
+		isTok, cExpr, err := CompileColorExpr(val, cat)
+		if err != nil {
+			return "", err
+		}
+		if isTok {
+			return fmt.Sprintf("style.StateNineSliceTintToken(%s)", cExpr), nil
+		}
+		return fmt.Sprintf("style.StateNineSliceTint(%s)", cExpr), nil
+	}
+	c.RegisterPseudoProp("nine-slice-tint", psNsTintFn)
+	c.RegisterPseudoProp("tint", psNsTintFn)
 }

@@ -64,26 +64,37 @@ func TestNineSliceStyleRulesAndMergeCascade(t *testing.T) {
 		NineSlice("frame_slices", Insets{Left: 6, Top: 8, Right: 10, Bottom: 12}),
 		NineSliceStretch(StretchTile, StretchTileFit),
 		NineSliceDrawCenter(false),
-		BgToken(TokenSurfaceCard),
+		Bg(Hex(0x151F2E)),
 		OnHover(
 			StateNineSlice("frame_hover", InsetsAll(4)),
 			StateNineSliceStretch(StretchTile, StretchTile),
 			StateNineSliceDrawCenter(true),
+			StateNineSliceTintToken(TokenAccentPrimary),
 		),
 		OnPressed(
 			StateNineSlice("frame_pressed"),
+			StateNineSliceTint(Hex(0xFF80AA)),
 		),
 	)
 
-	tintOnly := NewClass("oni.alert_tint",
+	// Bg-only override must NOT set VisHasNineSliceTint; NineSliceTintToken sets it independently.
+	bgAndPadOverride := NewClass("oni.fallback_bg",
 		BgToken(TokenDanger),
 		PaddingX(20),
 	)
 
-	_, merged := MergeClasses(intrinsicCard, explicitFrame, tintOnly)
+	_, mergedWithoutTint := MergeClasses(intrinsicCard, explicitFrame, bgAndPadOverride)
+	if (mergedWithoutTint[StateBase].Mask & VisHasNineSliceTint) != 0 {
+		t.Fatal("Bg/BgToken must NOT set VisHasNineSliceTint on pre-colored 9-slice panels")
+	}
+
+	tintOverride := NewClass("oni.mask_tint",
+		NineSliceTintToken(TokenSurfaceCard),
+	)
+	_, merged := MergeClasses(intrinsicCard, explicitFrame, bgAndPadOverride, tintOverride)
 	mBase := merged[StateBase]
 	if mBase.Texture9Slice != "frame_slices" || !mBase.HasExplicitPatch {
-		t.Fatalf("expected explicit 9-slice preserved across Bg/Padding override, got %+v", mBase)
+		t.Fatalf("expected explicit 9-slice preserved across Bg/Tint/Padding override, got %+v", mBase)
 	}
 	if mBase.PatchMargins != (Insets{Left: 6, Top: 8, Right: 10, Bottom: 12}) {
 		t.Fatalf("unexpected PatchMargins: %+v", mBase.PatchMargins)
@@ -99,7 +110,10 @@ func TestNineSliceStyleRulesAndMergeCascade(t *testing.T) {
 	}
 	dark := DarkTokens()
 	if got := mBase.Bg.Resolve(dark); got != dark.Danger {
-		t.Fatalf("expected Bg overridden to Danger, got %+v", got)
+		t.Fatalf("expected fallback Bg overridden to Danger, got %+v", got)
+	}
+	if (mBase.Mask&VisHasNineSliceTint) == 0 || mBase.NineSliceTint.Resolve(dark) != dark.SurfaceCard {
+		t.Fatalf("expected NineSliceTint resolved to SurfaceCard independently of Bg, got %+v", mBase.NineSliceTint.Resolve(dark))
 	}
 
 	mHover := merged[StateHover]
@@ -112,10 +126,16 @@ func TestNineSliceStyleRulesAndMergeCascade(t *testing.T) {
 	if mHover.AxisStretchH != StretchTile || mHover.AxisStretchV != StretchTile {
 		t.Fatalf("unexpected hover stretch modes: h=%v v=%v", mHover.AxisStretchH, mHover.AxisStretchV)
 	}
+	if (mHover.Mask&VisHasNineSliceTint) == 0 || mHover.NineSliceTint.Resolve(dark) != dark.AccentPrimary {
+		t.Fatalf("unexpected hover NineSliceTint: %+v", mHover.NineSliceTint.Resolve(dark))
+	}
 
 	mPressed := merged[StatePressed]
 	if mPressed.Texture9Slice != "frame_pressed" || mPressed.HasExplicitPatch {
 		t.Fatalf("expected pressed 9-slice without margins to reset HasExplicitPatch=false, got %+v", mPressed)
+	}
+	if (mPressed.Mask&VisHasNineSliceTint) == 0 || mPressed.NineSliceTint.Resolve(dark) != Hex(0xFF80AA) {
+		t.Fatalf("unexpected pressed literal NineSliceTint: %+v", mPressed.NineSliceTint.Resolve(dark))
 	}
 }
 

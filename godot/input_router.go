@@ -277,6 +277,11 @@ func (a *App) handleStage3Key(kev schema.KeyEvent) bool {
 	return false
 }
 
+type namedExtraLayer struct {
+	name string
+	ctrl Control.Instance
+}
+
 // App is the Go handle to a mounted gx application root inside Godot 4.8,
 // coordinating stacked portal overlay layers ("modal", "popover", "tooltip",
 // "toast"), live ThemeToken hot-swap, component shortcuts, and LIFO Escape/focus management.
@@ -292,7 +297,7 @@ type App struct {
 	themeSig        *signals.Signal[style.Tokens]
 	themeFx         *signals.EffectRef
 	contentLayer    Control.Instance
-	extraLayers     map[string]Control.Instance
+	extraLayers     []namedExtraLayer
 	modalLayer      Control.Instance
 	popoverLayer    Control.Instance
 	tooltipLayer    Control.Instance
@@ -358,23 +363,24 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 	// opened inside a modal dialog render ABOVE the modal and stay interactive.
 	contentLayer := mkLayer("GXContent")
 
-	type namedExtraLayer struct {
-		name string
-		ctrl Control.Instance
-	}
 	var orderedExtras []namedExtraLayer
-	var extraLayerMap map[string]Control.Instance
 	if len(opts.ExtraPortalLayers) > 0 {
-		extraLayerMap = make(map[string]Control.Instance, len(opts.ExtraPortalLayers))
+		orderedExtras = make([]namedExtraLayer, 0, len(opts.ExtraPortalLayers))
 		for _, rawName := range opts.ExtraPortalLayers {
 			if rawName == "" || isReservedPortalLayerName(rawName) {
 				continue
 			}
-			if _, exists := extraLayerMap[rawName]; exists {
+			dup := false
+			for _, existing := range orderedExtras {
+				if existing.name == rawName {
+					dup = true
+					break
+				}
+			}
+			if dup {
 				continue
 			}
 			c := mkLayer("GXLayer_" + rawName)
-			extraLayerMap[rawName] = c
 			orderedExtras = append(orderedExtras, namedExtraLayer{name: rawName, ctrl: c})
 		}
 	}
@@ -388,7 +394,7 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 		shortcuts:       headless.NewShortcutRegistry(),
 		themeSig:        themeSig,
 		contentLayer:    contentLayer,
-		extraLayers:     extraLayerMap,
+		extraLayers:     orderedExtras,
 		modalLayer:      mkLayer("GXModals"),
 		popoverLayer:    mkLayer("GXPopovers"),
 		tooltipLayer:    mkLayer("GXTooltips"),
@@ -524,9 +530,9 @@ func (a *App) PortalLayer(name string) (Control.Instance, bool) {
 	case "toast":
 		return a.toastLayer, a.toastLayer != Control.Nil
 	default:
-		if a.extraLayers != nil {
-			if c, ok := a.extraLayers[name]; ok && c != Control.Nil {
-				return c, true
+		for _, ext := range a.extraLayers {
+			if ext.name == name && ext.ctrl != Control.Nil {
+				return ext.ctrl, true
 			}
 		}
 		return Control.Nil, false
