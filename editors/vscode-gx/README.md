@@ -87,7 +87,7 @@ Add a launch configuration, or press F5 from a `.gx` file:
     "type": "gx-godot",
     "request": "launch",
     "name": "gx: Launch & Attach Godot 4.8",
-    "projectDir": "${workspaceFolder}/godot/examples/gallery", // package main + graphics/project.godot
+    "projectDir": "${workspaceFolder}/examples/gallery", // package main + graphics/project.godot
     "generate": true,
     "debugger": "auto"          // "gx-lldb-dap" on macOS, "go" (dlv dap) on Linux/Windows
   }

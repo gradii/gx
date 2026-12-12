@@ -5,7 +5,7 @@ set -euo pipefail
 # CNB (.cnb/test.yml) so both platforms execute the exact same verification steps.
 #
 # Usage:
-#   bash .cnb/ci.sh vet    go vet (default + sigdebug), go mod tidy -diff (root + godot), and .gx fmt/check/generate freshness
+#   bash .cnb/ci.sh vet    go vet (default + sigdebug), go mod tidy -diff, and .gx fmt/check/generate freshness
 #   bash .cnb/ci.sh test   standard (CGO_ENABLED=0), -tags=sigdebug, and -race test suites
 #   bash .cnb/ci.sh wasm   GOOS=js GOARCH=wasm pure-Go core test suite via go_js_wasm_exec
 #   bash .cnb/ci.sh build  native pure-Go, cmd/gx CLI, WASM, godot host, and gallery c-shared builds
@@ -23,7 +23,8 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$script_dir/.." && pwd)
 cd "$repo_root"
 
-gx_packages=("./tkit" "./godot/examples/gallery/components" "./godot/examples/gallery/app" "./gxtest/internal/letprobe" "./gxtest/internal/portalprobe")
+root_gx_packages=("./tkit" "./gxtest/internal/letprobe" "./gxtest/internal/portalprobe")
+gallery_gx_packages=("./examples/gallery/components" "./examples/gallery/app")
 
 run_vet() {
   echo "==> go version"
@@ -36,21 +37,21 @@ run_vet() {
   GOWORK=off CGO_ENABLED=0 go vet -tags=sigdebug ./...
   echo "==> go mod tidy -diff (root)"
   GOWORK=off go mod tidy -diff
-  echo "==> go vet & go mod tidy -diff (godot)"
-  (cd godot && GOWORK=off go vet ./... && GOWORK=off go mod tidy -diff)
+  echo "==> go vet & go mod tidy -diff (examples/gallery)"
+  (cd examples/gallery && GOWORK=off CGO_ENABLED=0 go vet ./... && GOWORK=off go mod tidy -diff)
   echo "==> gx fmt -l"
   local unformatted
-  unformatted=$(GOWORK=off CGO_ENABLED=0 go run ./cmd/gx fmt -l "${gx_packages[@]}")
+  unformatted=$(GOWORK=off CGO_ENABLED=0 go run ./cmd/gx fmt -l ./... "${gallery_gx_packages[@]}")
   if [[ -n "$unformatted" ]]; then
     printf 'Unformatted .gx files:\n%s\n' "$unformatted" >&2
     exit 1
   fi
-  echo "==> gx check -tests (./... + gx_packages)"
+  echo "==> gx check -tests (root + examples/gallery)"
   GOWORK=off CGO_ENABLED=0 go run ./cmd/gx check -tests ./...
-  GOWORK=off CGO_ENABLED=0 go run ./cmd/gx check -tests "${gx_packages[@]}"
+  (cd examples/gallery && GOWORK=off CGO_ENABLED=0 go run ../../cmd/gx check -tests ./...)
   echo "==> gx generate freshness check"
-  GOWORK=off CGO_ENABLED=0 go run ./cmd/gx generate "${gx_packages[@]}"
-  git diff --exit-code -- 'tkit/*_gx.go' 'godot/examples/gallery/components/*_gx.go' 'godot/examples/gallery/app/*_gx.go' 'gxtest/internal/letprobe/*_gx.go' 'gxtest/internal/portalprobe/*_gx.go'
+  GOWORK=off CGO_ENABLED=0 go run ./cmd/gx generate "${root_gx_packages[@]}" "${gallery_gx_packages[@]}"
+  git diff --exit-code -- 'tkit/*_gx.go' 'examples/gallery/components/*_gx.go' 'examples/gallery/app/*_gx.go' 'gxtest/internal/letprobe/*_gx.go' 'gxtest/internal/portalprobe/*_gx.go'
 }
 
 run_test() {
@@ -85,9 +86,14 @@ run_wasm() {
   gomodcache=$(go env GOMODCACHE)
   goproxy=$(go env GOPROXY)
 
+  local -a wasm_pkgs=()
+  while IFS= read -r pkg; do
+    wasm_pkgs+=("$pkg")
+  done < <(GOWORK=off CGO_ENABLED=0 go list ./... | grep -v '/godot')
+
   echo "==> node --version"
   node --version
-  echo "==> GOOS=js GOARCH=wasm go test -v -count=1 ./..."
+  echo "==> GOOS=js GOARCH=wasm go test -v -count=1 (pure-Go core packages)"
   env -i \
     HOME="$HOME" \
     PATH="$PATH" \
@@ -99,9 +105,9 @@ run_wasm() {
     GOWORK=off \
     GOOS=js \
     GOARCH=wasm \
-    go test -v -count=1 -exec="bash ${goroot}/lib/wasm/go_js_wasm_exec" ./...
+    go test -v -count=1 -exec="bash ${goroot}/lib/wasm/go_js_wasm_exec" "${wasm_pkgs[@]}"
 
-  echo "==> GOOS=js GOARCH=wasm go test -v -tags=sigdebug -count=1 ./..."
+  echo "==> GOOS=js GOARCH=wasm go test -v -tags=sigdebug -count=1 (pure-Go core packages)"
   env -i \
     HOME="$HOME" \
     PATH="$PATH" \
@@ -113,7 +119,7 @@ run_wasm() {
     GOWORK=off \
     GOOS=js \
     GOARCH=wasm \
-    go test -v -tags=sigdebug -count=1 -exec="bash ${goroot}/lib/wasm/go_js_wasm_exec" ./...
+    go test -v -tags=sigdebug -count=1 -exec="bash ${goroot}/lib/wasm/go_js_wasm_exec" "${wasm_pkgs[@]}"
 }
 
 run_build() {
@@ -122,17 +128,17 @@ run_build() {
   echo "==> GOOS=js GOARCH=wasm go build -v ./..."
   GOWORK=off GOOS=js GOARCH=wasm go build -v ./...
   echo "==> CGO_ENABLED=1 go build -v ./godot/..."
-  (cd godot && GOWORK=off CGO_ENABLED=1 go build -v ./...)
-  echo "==> CGO_ENABLED=1 go build -buildmode=c-shared godot/examples/gallery"
+  GOWORK=off CGO_ENABLED=1 go build -v ./godot/...
+  echo "==> CGO_ENABLED=1 go build -buildmode=c-shared examples/gallery"
   local tmp_lib
   tmp_lib=$(mktemp /tmp/gx-gallery-ci.XXXXXX.so)
   trap 'rm -f "$tmp_lib" "${tmp_lib%.so}.h"' RETURN
-  (cd godot/examples/gallery && GOWORK=off CGO_ENABLED=1 go build -buildmode=c-shared -o "$tmp_lib" .)
+  (cd examples/gallery && GOWORK=off CGO_ENABLED=1 go build -buildmode=c-shared -o "$tmp_lib" .)
 }
 
 run_godot() {
   echo "==> headless Godot 4.8 integration tests"
-  bash godot/scripts/gd-test.sh
+  bash examples/scripts/gd-test.sh
 }
 
 run_intellij() {

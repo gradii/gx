@@ -1,6 +1,6 @@
 # Port of the GitHub CI workflow (.github/workflows/ci.yml).
 # Both GitHub Actions and CNB execute the exact same .cnb/ci.sh stages in parallel:
-#   Vet   go vet (default + sigdebug), go mod tidy -diff (root + godot), gx fmt/check/generate freshness
+#   Vet   go vet (default + sigdebug), go mod tidy -diff, gx fmt/check/generate freshness
 #   Test  standard (CGO_ENABLED=0), -tags=sigdebug, and -race test suites
 #   Wasm  GOOS=js GOARCH=wasm pure-Go core tests (default + sigdebug) via Node + go_js_wasm_exec
 #   Build native pure-Go packages, cmd/gx CLI, WebAssembly packages, and godot c-shared GDExtension build

@@ -11,7 +11,9 @@
 set -eu
 export GOWORK=off
 
-gallery_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../examples/gallery" && pwd)
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+repo_root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
+gallery_dir=$(CDPATH= cd -- "$script_dir/../gallery" && pwd)
 cd "$gallery_dir"
 
 if [ -z "${GODOT_BIN:-}" ]; then
@@ -77,19 +79,27 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 run_pkg_headless() {
-    pkg="$1"
+    mod_dir="$1"
+    pkg="$2"
     printf '=== gd-headless-test: %s ===\n' "$pkg"
     rm -f "$ARCH_LIB"
-    CGO_ENABLED=1 go test -c -buildmode=c-shared -o "$ARCH_LIB" "$pkg"
+    (cd "$mod_dir" && CGO_ENABLED=1 go test -c -buildmode=c-shared -o "$ARCH_LIB" "$pkg")
     sync_targets
     (cd "$gallery_dir/graphics" && "$GODOT_BIN" --headless -test.v)
 }
 
 if [ "$#" -eq 0 ]; then
-    run_pkg_headless "github.com/gradii/gx/godot"
-    run_pkg_headless "github.com/gradii/gx/godot/examples/gallery/app"
+    run_pkg_headless "$repo_root" "github.com/gradii/gx/godot"
+    run_pkg_headless "$gallery_dir" "github.com/gradii/gx/examples/gallery/app"
 else
     for pkg in "$@"; do
-        run_pkg_headless "$pkg"
+        case "$pkg" in
+            github.com/gradii/gx/examples/gallery*|./app*|./components*)
+                run_pkg_headless "$gallery_dir" "$pkg"
+                ;;
+            *)
+                run_pkg_headless "$repo_root" "$pkg"
+                ;;
+        esac
     done
 fi

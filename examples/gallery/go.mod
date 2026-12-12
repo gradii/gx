@@ -1,4 +1,4 @@
-module github.com/gradii/gx/godot
+module github.com/gradii/gx/examples/gallery
 
 go 1.27
 
@@ -30,6 +30,6 @@ require (
 	runtime.link v0.0.0-20260715222822-244f867873e6 // indirect
 )
 
-replace github.com/gradii/gx => ..
+replace github.com/gradii/gx => ../..
 
 tool graphics.gd/cmd/gd

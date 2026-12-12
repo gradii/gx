@@ -53,7 +53,7 @@ export interface GodotLibTargets {
 }
 
 /**
- * Mirrors godot/scripts/gd-test.sh: darwin_<arch>.dylib (+ darwin_universal.dylib +
+ * Mirrors examples/scripts/gd-test.sh: darwin_<arch>.dylib (+ darwin_universal.dylib +
  * darwin_universal.editor.dylib), linux_<arch>.so (+ .editor.so), windows_<arch>.dll (+ .editor.dll).
  */
 export function godotLibTargets(platform: string, goarch: string, graphicsDir: string): GodotLibTargets {

@@ -14,7 +14,7 @@ import (
 	"os"
 
 	"github.com/gradii/gx/godot"
-	"github.com/gradii/gx/godot/examples/gallery/app"
+	"github.com/gradii/gx/examples/gallery/app"
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"

@@ -4,13 +4,13 @@
 
 ---
 
-## 1. Module Isolation & Package Map (Never Violate)
+## 1. Unified Module & Package Isolation (Never Violate)
 
-`gx` is split into **two strictly isolated Go modules**:
+`gx` ships as a **single Go module (`github.com/gradii/gx`)** with strict **package-level host isolation**:
 
-1. **`github.com/gradii/gx` (repo root, `CGO_ENABLED=0`)**:
-   - **100% pure Go**, depending **ONLY** on `github.com/gradii/signals` + Go 1.27 standard library.
-   - Compiles and tests cleanly on native platforms and `GOOS=js GOARCH=wasm` without Godot or CGo.
+1. **Pure-Go Core, Compiler & Test Packages (`CGO_ENABLED=0`, zero `graphics.gd` imports)**:
+   - Depend **ONLY** on `github.com/gradii/signals` + Go 1.27 standard library at the package import graph level.
+   - Compile and test cleanly on native platforms and `GOOS=js GOARCH=wasm` without booting Godot or CGo.
    - Packages:
      - `gx/runtime`: Instruction kernel (`BlockHead`, `Assembler`, `Tree`, `Ctx`, `In[T]`, `Model[T]`, `Out[T]`, `Token[T]`/`Injector`, `Host`, `ControlHandle`, `Ref[T]`).
      - `gx/style`: Semantic design tokens (`Tokens`, `DarkTokens`, `LightTokens`, `TokenID`), `Class` rules (`Padding*`, `Bg*`, `Border*`, `Radius`, `FontSize`, `Bold`, `OnHover`/`OnPressed`/`OnFocused`/`OnDisabled`/`OnSelected`), and layout geometry (`LayoutSpec`, `AnchorPreset`, `SizeFlags`).
@@ -24,7 +24,7 @@
      - `gx/compiler` & `gx/compiler/vet` & `gx/cmd/gx`: AOT `.gx` -> `*_gx.go` compiler, formatter (`gx fmt`), and zero-dependency static role-flow analyzer (`gx check`).
      - `gx/gxtest`: Deterministic pure-Go headless `Host`, simulated transition clock, CJK IME composition simulator, and zero-alloc / zero-leak test harness.
 
-2. **`github.com/gradii/gx/godot` (`./godot` sub-module, `CGO_ENABLED=1`)**:
+2. **`github.com/gradii/gx/godot` (`./godot` host package in the same module)**:
    - Godot 4.8 + `graphics.gd` host backend (`godot.NewRuntime`, `godot.RegisterClasses`, `godot.MountApp`, `UIRootNode` 4-stage input funnel, generational slot pool, `ThemeCache` $O(K)$ live token hot-swap, native C++ `Tween` driver, `godot.ControlOf`, `godot.CreateTween`, and open custom widget/prop/event registries).
 
 ---
@@ -45,15 +45,15 @@ go test -race ./...
 GOOS=js GOARCH=wasm go test -tags=sigdebug ./...
 
 # 3. Godot 4.8 Headless Integration Tests (inside gx repository)
-bash ./godot/scripts/gd-test.sh
+bash ./examples/scripts/gd-test.sh
 
-# 4. Interactive Godot 4.8 Component Gallery (run from gallery directory with `gd run`)
-cd ./godot/examples/gallery && go tool gd run
+# 4. Interactive Godot 4.8 Component Gallery (standalone example module in `examples/gallery`)
+cd ./examples/gallery && go tool gd run
 ```
 
 > **Note on Godot 4.8 & `graphics.gd` (`gd`) CLI**:
-> - Always run `go tool gd run` (or `gd run`) from the directory containing `package main` and `graphics/project.godot` (e.g. `godot/examples/gallery`).
-> - Do **not** pass Go package arguments or `-v` directly to `gd test` (which forwards raw CLI args to the `godot` binary before `--headless`); compile `c-shared` test libraries via `go test -c -buildmode=c-shared` as shown in `godot/scripts/gd-test.sh`, syncing both the release library and `*.editor.*` library referenced by `graphics/go.gdextension`.
+> - Always run `go tool gd run` (or `gd run`) from the directory containing `package main` and `graphics/project.godot` (e.g. `examples/gallery`).
+> - Do **not** pass Go package arguments or `-v` directly to `gd test` (which forwards raw CLI args to the `godot` binary before `--headless`); compile `c-shared` test libraries via `go test -c -buildmode=c-shared` as shown in `examples/scripts/gd-test.sh`, syncing both the release library and `*.editor.*` library referenced by `graphics/go.gdextension`.
 
 ---
 

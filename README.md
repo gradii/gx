@@ -14,9 +14,9 @@
   - `gx/portal`: 1:1 port of `@angular/cdk/portal` (`ComponentPortal[T]`, `TemplatePortal[C]`, `NodePortal`, `HostOutlet`, `<PortalTemplate>`, `<PortalOutlet>`) plus imperative `headless.OpenOverlay[R]` with typed close results.
   - `gx/headless` & Godot 4.8 Accessibility: Live scene-tree `FocusablesIn` modal+popover `Tab` focus trapping, Godot 4.8 `SetFocusBehaviorRecursive` background inertness (`SetInert`), WAI-ARIA roving tabindex (`TTabs`) & typeahead (`TMenu`/`TSelect`), `ariaLabel`/`ariaDescription`/`ariaLive`, and component-scoped `ShortcutRegistry` (`CmdOrCtrl+K` with US physical-key fallback for non-Latin input layouts).
 - **Built-In Zero-Dependency Static Role-Flow Analyzer (`gx check`)**: Pure Go stdlib `go/types` + in-memory `.gx` `SourceMap` analyzer enforcing 7 deterministic reactive, DI, repeater-key, slice-signal, and concurrency rules (`GX1001`–`GX1008`) at `0` false positives.
-- **Strict Dual-Module Isolation**:
-  - `github.com/gradii/gx` (root module): **100% pure Go (`CGO_ENABLED=0`)**, depending **only** on `github.com/gradii/signals` + Go 1.27 stdlib — full `GOOS=js GOARCH=wasm` compatibility and sub-millisecond headless tests in `gx/gxtest`.
-  - `github.com/gradii/gx/godot` (`./godot` sub-module): Godot 4.8 + `graphics.gd` host with generational slot pooling, stack-keyed `ThemeCache` ($O(K)$ live token hot-swap), CJK IME pre-edit deferral, 4-edge auto-flip popup anchoring, and the 4-stage `UIRootNode` input funnel.
+- **Single Module with Package-Level Host Isolation (`github.com/gradii/gx`)**:
+  - Core UI, compiler, CLI/LSP, and `gx/gxtest` packages are **100% pure Go (`CGO_ENABLED=0`)** with zero `graphics.gd` imports — enabling sub-millisecond headless unit tests, standard Delve debugging, and `GOOS=js GOARCH=wasm` execution.
+  - `github.com/gradii/gx/godot` (`./godot` package in the same module): Godot 4.8 + `graphics.gd` host with generational slot pooling, stack-keyed `ThemeCache` ($O(K)$ live token hot-swap), CJK IME pre-edit deferral, 4-edge auto-flip popup anchoring, and the 4-stage `UIRootNode` input funnel.
 
 ---
 
@@ -109,6 +109,6 @@ bash .cnb/ci.sh all
 GOWORK=off CGO_ENABLED=0 go test -run='^$' -bench=. -benchmem ./gxtest ./headless
 
 # 4. Godot 4.8 Headless Integration Tests & Interactive Gallery
-bash ./godot/scripts/gd-test.sh
-cd ./godot/examples/gallery && go tool gd run
+bash ./examples/scripts/gd-test.sh
+cd ./examples/gallery && go tool gd run
 ```

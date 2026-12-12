@@ -3,6 +3,10 @@ package godot_test
 import (
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
+	stdruntime "runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -95,11 +99,36 @@ func (c *channelTB) Cleanup(fn func()) {
 	c.cleanups = append(c.cleanups, fn)
 }
 
+func isLoadedInGodotHost() bool {
+	if stdruntime.GOOS == "js" {
+		return false
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "-buildmode" && s.Value == "c-shared" {
+				return true
+			}
+		}
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		exe = os.Args[0]
+	}
+	base := strings.ToLower(filepath.Base(exe))
+	if strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".test.exe") {
+		return false
+	}
+	return strings.Contains(base, "godot")
+}
+
 // runOnMain dispatches fn onto Godot's OS main thread via Callable.Defer and blocks
 // until it completes (running registered Cleanups in LIFO order on the main thread
 // before returning, while forwarding Fatal/Error calls back to the testing goroutine).
 func runOnMain(t *testing.T, fn func(t testing.TB)) {
 	t.Helper()
+	if !isLoadedInGodotHost() {
+		t.Skip("skipping Godot 4.8 SceneTree integration test outside c-shared Godot host (run bash examples/scripts/gd-test.sh)")
+	}
 	calls := make(chan func(*testing.T), 16)
 	Callable.Defer(Callable.New(func() {
 		ctb := &channelTB{T: t, calls: calls}
@@ -125,6 +154,9 @@ func runOnMain(t *testing.T, fn func(t testing.TB)) {
 
 func requireSceneTree(t testing.TB) SceneTree.Instance {
 	t.Helper()
+	if !isLoadedInGodotHost() {
+		t.Skip("skipping Godot 4.8 SceneTree integration test outside c-shared Godot host (run bash examples/scripts/gd-test.sh)")
+	}
 	tree, ok := Object.As[SceneTree.Instance](Engine.GetMainLoop())
 	if !ok {
 		t.Fatal("gx/godot integration tests require the Godot 4.8 SceneTree headless runner")

@@ -1,12 +1,16 @@
 package app_test
 
 import (
+	"os"
+	"path/filepath"
+	stdruntime "runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gradii/gx/godot"
-	"github.com/gradii/gx/godot/examples/gallery/app"
+	"github.com/gradii/gx/examples/gallery/app"
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
 	"github.com/gradii/gx/style"
@@ -44,8 +48,33 @@ func (c *galleryChannelTB) Fatalf(format string, args ...any) {
 	panic(galleryFatalSentinel{})
 }
 
+func isLoadedInGodotGalleryHost() bool {
+	if stdruntime.GOOS == "js" {
+		return false
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "-buildmode" && s.Value == "c-shared" {
+				return true
+			}
+		}
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		exe = os.Args[0]
+	}
+	base := strings.ToLower(filepath.Base(exe))
+	if strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".test.exe") {
+		return false
+	}
+	return strings.Contains(base, "godot")
+}
+
 func runGalleryOnMain(t *testing.T, fn func(t testing.TB)) {
 	t.Helper()
+	if !isLoadedInGodotGalleryHost() {
+		t.Skip("skipping Godot 4.8 gallery integration test outside c-shared Godot host (run bash examples/scripts/gd-test.sh)")
+	}
 	calls := make(chan func(*testing.T), 8)
 	Callable.Defer(Callable.New(func() {
 		defer close(calls)

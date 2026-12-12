@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/gradii/gx/anim"
-	"github.com/gradii/gx/godot/examples/gallery/components"
+	"github.com/gradii/gx/examples/gallery/components"
 	"github.com/gradii/gx/headless"
 	"github.com/gradii/gx/portal"
 	"github.com/gradii/gx/richtext"

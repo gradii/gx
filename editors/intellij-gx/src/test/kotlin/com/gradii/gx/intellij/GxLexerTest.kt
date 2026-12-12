@@ -77,7 +77,7 @@ class GxLexerTest {
     }
 
     private fun repoGxFiles(): List<File> {
-        val dirs = listOf("tkit", "godot/examples/gallery", "gxtest").map { File(repoRoot, it) }
+        val dirs = listOf("tkit", "examples/gallery", "gxtest").map { File(repoRoot, it) }
         return dirs.filter { it.isDirectory }
             .flatMap { d -> d.walkTopDown().filter { it.isFile && it.extension == "gx" }.toList() }
             .sortedBy { it.path }

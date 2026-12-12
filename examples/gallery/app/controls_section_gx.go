@@ -5,7 +5,7 @@ package app
 import (
 	"fmt"
 	"github.com/gradii/gx/anim"
-	"github.com/gradii/gx/godot/examples/gallery/components"
+	"github.com/gradii/gx/examples/gallery/components"
 	"github.com/gradii/gx/headless"
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"

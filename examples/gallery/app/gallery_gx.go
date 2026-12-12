@@ -3,7 +3,7 @@
 package app
 
 import (
-	"github.com/gradii/gx/godot/examples/gallery/components"
+	"github.com/gradii/gx/examples/gallery/components"
 	"github.com/gradii/gx/richtext"
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/schema"
