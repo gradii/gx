@@ -100,6 +100,7 @@ func (_v InspectorSection) WithTestID(id string) InspectorSection {
 	return _v
 }
 
+//line inspector_section.gx:10
 func (u InspectorSection) Mount(m *runtime.Assembler) {
 //line inspector_section.gx:11
 	u.ProjectName = u.ProjectName.WithDefault("")
@@ -109,18 +110,21 @@ func (u InspectorSection) Mount(m *runtime.Assembler) {
 	u.PodBay = u.PodBay.WithDefault("A")
 //line inspector_section.gx:14
 	u.PodTicks = u.PodTicks.WithDefault(0)
+//line inspector_section_gx.go:114
 	_b := &_inspectorSectionRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_InspectorSection, u.Mods, func(_ctx *runtime.Ctx) {
 		u.Init(_ctx)
 	})
 //line inspector_section.gx:19
 	(tkit.TSplitPane{Offset: runtime.V(320), First: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line inspector_section_gx.go:121
 		_n0 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_InspectorSection_0)
 		runtime.SetStatic(m, _n0, schema.PropGap, 8)
 //line inspector_section.gx:22
 		(tkit.TAccordion{Title: runtime.V("Engine Architecture"),
 //line inspector_section.gx:22
 			Open: runtime.ToModel(u.accArchOpen), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line inspector_section_gx.go:128
 				_n0 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
 				runtime.SetStatic(m, _n0, schema.PropText, "1. Zero-VDOM Block + Fine-Grained CreateWatch (104 B BlockHead)")
 				_n1 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
@@ -134,6 +138,7 @@ func (u InspectorSection) Mount(m *runtime.Assembler) {
 		(tkit.TAccordion{Title: runtime.V("Cross-Component Signal Summary"),
 //line inspector_section.gx:28
 			Open: runtime.ToModel(u.accStatsOpen), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line inspector_section_gx.go:142
 				_sb := &_inspectorSectionSubBlock1{}
 				m.EnterAOTSub(&_sb.BlockHead, &runtime.TViewBranch)
 				_sb.n0 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
@@ -147,6 +152,7 @@ func (u InspectorSection) Mount(m *runtime.Assembler) {
 					_v1 := fmt.Sprintf("Backend: %s", u.SelectedBackend.Get())
 //line inspector_section.gx:31
 					_v2 := fmt.Sprintf("Pod Location: Bay %s (%d ticks)", u.PodBay.Get(), u.PodTicks.Get())
+//line inspector_section_gx.go:156
 					if !_sb.init || _v0 != _sb.prev0 {
 						_sb.prev0 = _v0
 						_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -173,14 +179,17 @@ func (u InspectorSection) Mount(m *runtime.Assembler) {
 			(tkit.TTree{Spec: runtime.LazyProp(m, func() schema.TreeSpec {
 //line inspector_section.gx:38
 				return u.TreeSpec.Get()
+//line inspector_section_gx.go:183
 			}),
 //line inspector_section.gx:38
 				Select: u.TreeSelect}).Mount(m)
+//line inspector_section_gx.go:187
 		}), Mods: runtime.Mods{Layout: _gxLayout_InspectorSection_0}}).Mount(m)
 		m.MountConditional([]runtime.CondClause{{
 			Cond: runtime.Fn(func() bool {
 //line inspector_section.gx:40
 				return u.TaskBoard != nil
+//line inspector_section_gx.go:193
 			}),
 			Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 				m.ElemBeginStyled(schema.VBox, nil, _gxLayout_InspectorSection_0)

@@ -65,6 +65,7 @@ func (_v TProgress) WithTestID(id string) TProgress {
 	return _v
 }
 
+//line progress.gx:3
 func (u TProgress) Mount(m *runtime.Assembler) {
 //line progress.gx:4
 	u.Value = u.Value.WithDefault(0)
@@ -74,6 +75,7 @@ func (u TProgress) Mount(m *runtime.Assembler) {
 	u.Max = u.Max.WithDefault(100)
 //line progress.gx:7
 	u.ShowPercent = u.ShowPercent.WithDefault(true)
+//line progress_gx.go:79
 	_b := &_tProgressRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TProgress, u.Mods, nil)
 	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.ProgressBar, nil, _gxLayout_TProgress_0, u.Mods, false)
@@ -87,6 +89,7 @@ func (u TProgress) Mount(m *runtime.Assembler) {
 		_v2 := u.Max.Get()
 //line progress.gx:13
 		_v3 := u.ShowPercent.Get()
+//line progress_gx.go:93
 		if !_b.init || !runtime.EqFloat64(_v0, _b.prev0) {
 			_b.prev0 = _v0
 			_host.SetFloat(_b.n0, schema.PropValue.ID, _v0)

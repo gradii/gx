@@ -82,11 +82,13 @@ func (_v GalleryView) WithTestID(id string) GalleryView {
 	return _v
 }
 
+//line gallery.gx:11
 func (g GalleryView) Mount(m *runtime.Assembler) {
 //line gallery.gx:12
 	g.CompletedTasks = g.CompletedTasks.WithDefault(0)
 //line gallery.gx:13
 	g.TotalTasks = g.TotalTasks.WithDefault(0)
+//line gallery_gx.go:92
 	_b := &_galleryViewRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_GalleryView, g.Mods, func(_ctx *runtime.Ctx) {
 		g.Init(_ctx)
@@ -101,51 +103,65 @@ func (g GalleryView) Mount(m *runtime.Assembler) {
 	(GalleryHeader{ThemeLabel: runtime.LazyProp(m, func() string {
 //line gallery.gx:27
 		return g.themeLabel()
+//line gallery_gx.go:107
 	}), ToggleThemeText: runtime.LazyProp(m, func() string {
 //line gallery.gx:28
 		return g.toggleThemeButtonText()
+//line gallery_gx.go:111
 	}), Backend: runtime.LazyProp(m, func() string {
 //line gallery.gx:29
 		return g.selectedBackend.Get()
+//line gallery_gx.go:115
 	}), AutoSave: runtime.LazyProp(m, func() bool {
 //line gallery.gx:30
 		return g.autoSave.Get()
+//line gallery_gx.go:119
 	}),
 		OpenPalette: func() {
 //line gallery.gx:31
 			g.openPalette()
+//line gallery_gx.go:124
 		},
 		ToggleTheme: func() {
 //line gallery.gx:32
 			g.toggleTheme()
+//line gallery_gx.go:129
 		},
 		PushToast: func() {
 //line gallery.gx:33
 			g.pushSampleToast()
+//line gallery_gx.go:134
 		},
 		OpenSettingsModal: func() {
 //line gallery.gx:34
 			g.openSettingsModal()
+//line gallery_gx.go:139
 		}}).Mount(m)
 //line gallery.gx:36
 	(ColonyKpiStrip{ProjectName: runtime.LazyProp(m, func() string {
 //line gallery.gx:37
 		return g.projectName.Get()
+//line gallery_gx.go:145
 	}), Volume: runtime.LazyProp(m, func() float64 {
 //line gallery.gx:38
 		return g.volume.Get()
+//line gallery_gx.go:149
 	}), PodBay: runtime.LazyProp(m, func() string {
 //line gallery.gx:39
 		return g.podBay.Get()
+//line gallery_gx.go:153
 	}), PodTicks: runtime.LazyProp(m, func() int {
 //line gallery.gx:40
 		return g.podTicks.Get()
+//line gallery_gx.go:157
 	}), CompletedTasks: runtime.LazyProp(m, func() int {
 //line gallery.gx:41
 		return g.CompletedTasks.Get()
+//line gallery_gx.go:161
 	}), TotalTasks: runtime.LazyProp(m, func() int {
 //line gallery.gx:42
 		return g.TotalTasks.Get()
+//line gallery_gx.go:165
 	}),
 //line gallery.gx:43
 		SelectTab: g.selectTab}).Mount(m)
@@ -169,21 +185,26 @@ func (g GalleryView) Mount(m *runtime.Assembler) {
 					SelectedBackend: runtime.ToModel(g.selectedBackend), BackendOptions: runtime.LazyProp(m, func() []tkit.SelectOption {
 //line gallery.gx:60
 						return g.backendOptions
+//line gallery_gx.go:189
 					}), OverlayResult: runtime.LazyProp(m, func() string {
 //line gallery.gx:61
 						return g.overlayResultText()
+//line gallery_gx.go:193
 					}),
 					OpenConfirm: func() {
 //line gallery.gx:62
 						g.openConfirmOverlay()
+//line gallery_gx.go:198
 					},
 					OpenAlert: func() {
 //line gallery.gx:63
 						g.openAlertOverlay()
+//line gallery_gx.go:203
 					},
 					ResetDefaults: func() {
 //line gallery.gx:64
 						g.resetDefaults()
+//line gallery_gx.go:208
 					}}).Mount(m)
 			}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
 //line gallery.gx:67
@@ -194,17 +215,21 @@ func (g GalleryView) Mount(m *runtime.Assembler) {
 					PodBay: runtime.ToModel(g.podBay),
 //line gallery.gx:68
 					PodTicks: runtime.ToModel(g.podTicks)}).Mount(m)
+//line gallery_gx.go:219
 			}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
 //line gallery.gx:70
 			(tkit.TTabPanel{ID: runtime.V("data"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line gallery_gx.go:223
 				_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_GalleryView_0)
 				runtime.SetStatic(m, _n0, schema.PropGap, 12)
 //line gallery.gx:72
 				(tkit.TCard{Title: runtime.V("100,000-Row Chunked HeightTree Virtual List"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line gallery_gx.go:228
 					m.Project(g.VirtualDemo)
 				}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
 //line gallery.gx:75
 				(tkit.TCard{Title: runtime.V("3-State Sortable Virtual Data Table"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line gallery_gx.go:233
 					m.Project(g.TableDemo)
 				}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
 				m.ElemEnd()
@@ -215,21 +240,27 @@ func (g GalleryView) Mount(m *runtime.Assembler) {
 				(InspectorSection{ProjectName: runtime.LazyProp(m, func() string {
 //line gallery.gx:82
 					return g.projectName.Get()
+//line gallery_gx.go:244
 				}), SelectedBackend: runtime.LazyProp(m, func() string {
 //line gallery.gx:83
 					return g.selectedBackend.Get()
+//line gallery_gx.go:248
 				}), PodBay: runtime.LazyProp(m, func() string {
 //line gallery.gx:84
 					return g.podBay.Get()
+//line gallery_gx.go:252
 				}), PodTicks: runtime.LazyProp(m, func() int {
 //line gallery.gx:85
 					return g.podTicks.Get()
+//line gallery_gx.go:256
 				}), TreeSpec: runtime.LazyProp(m, func() schema.TreeSpec {
 //line gallery.gx:86
 					return g.treeSpec.Get()
+//line gallery_gx.go:260
 				}),
 //line gallery.gx:87
 					TreeSelect: g.onTreeSelect, TaskBoard: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line gallery_gx.go:264
 						m.Project(g.TaskBoard)
 					})}).Mount(m)
 			}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
@@ -239,9 +270,11 @@ func (g GalleryView) Mount(m *runtime.Assembler) {
 				(RichTextSection{TrustedDoc: runtime.LazyProp(m, func() richtext.Doc {
 //line gallery.gx:95
 					return g.trustedDoc
+//line gallery_gx.go:274
 				}),
 //line gallery.gx:95
 					LinkClick: g.onRichLinkClick, CrashDemo: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line gallery_gx.go:278
 						m.Project(g.CrashDemo)
 					})}).Mount(m)
 			}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
@@ -256,6 +289,7 @@ func (g GalleryView) Mount(m *runtime.Assembler) {
 			(tkit.TTab{ID: runtime.V("hierarchy"), Label: runtime.V("Hierarchy & Task Board"), Mods: runtime.Mods{TestID: "tab-hierarchy"}}).Mount(m)
 //line gallery.gx:51
 			(tkit.TTab{ID: runtime.V("richtext"), Label: runtime.V("RichText & Crash Isolation"), Mods: runtime.Mods{TestID: "tab-richtext"}}).Mount(m)
+//line gallery_gx.go:293
 		}), Mods: runtime.Mods{Layout: _gxLayout_GalleryView_0}}).Mount(m)
 //line gallery.gx:102
 	(components.CommandPalette{
@@ -263,6 +297,7 @@ func (g GalleryView) Mount(m *runtime.Assembler) {
 		Open: runtime.ToModel(g.paletteOpen), Commands: runtime.LazyProp(m, func() []components.PaletteCommand {
 //line gallery.gx:102
 			return g.paletteCommands
+//line gallery_gx.go:301
 		}),
 //line gallery.gx:102
 		Execute: g.onPaletteCommand}).Mount(m)
@@ -270,21 +305,26 @@ func (g GalleryView) Mount(m *runtime.Assembler) {
 	(tkit.TDialog{
 //line gallery.gx:103
 		Open: runtime.ToModel(g.modalOpen), Title: runtime.V("Nested Overlay LIFO Stack & FocusTrap Test"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line gallery_gx.go:309
 			_n0 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
 			runtime.SetStatic(m, _n0, schema.PropText, "Press Esc once when dropdown is open: closes ONLY dropdown, keeping modal alive!")
 //line gallery.gx:108
 			(tkit.TSelect{Options: runtime.LazyProp(m, func() []tkit.SelectOption {
 //line gallery.gx:108
 				return g.backendOptions
+//line gallery_gx.go:316
 			}),
 //line gallery.gx:108
 				Value: runtime.ToModel(g.selectedBackend), Searchable: runtime.V(true), Mods: runtime.Mods{TestID: "modal-nested-select"}}).Mount(m)
+//line gallery_gx.go:320
 		}), Footer: runtime.ViewFunc(func(m *runtime.Assembler) {
 //line gallery.gx:105
 			(tkit.TButton{Label: runtime.V("Close"),
+//line gallery_gx.go:324
 				Click: func() {
 //line gallery.gx:105
 					g.closeSettingsModal()
+//line gallery_gx.go:328
 				}}).Mount(m)
 		})}).Mount(m)
 	m.ElemEnd()

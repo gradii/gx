@@ -82,26 +82,32 @@ func (_v TPopover) WithTestID(id string) TPopover {
 	return _v
 }
 
+//line popover.gx:5
 func (u TPopover) Mount(m *runtime.Assembler) {
+//line popover_gx.go:88
 	_b := &_tPopoverRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TPopover, u.Mods, func(_ctx *runtime.Ctx) {
 //line popover.gx:6
 		u.Open = runtime.UseModel(_ctx, u.Open, false)
+//line popover_gx.go:93
 		u.Init(_ctx)
 	})
 	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, style.LayoutSpec{}, u.Mods, false)
 //line popover.gx:16
 	m.BindControlRef(&u.rootRef, _n0)
+//line popover_gx.go:99
 	runtime.SetStatic(m, _n0, schema.PropGap, 0)
 	_n1 := m.ElemBegin(schema.HBox)
 //line popover.gx:17
 	m.BindControlRef(&u.triggerRef, _n1)
+//line popover_gx.go:104
 	m.Project(u.Trigger)
 	m.ElemEnd()
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
 //line popover.gx:20
 			return u.Open.Get()
+//line popover_gx.go:111
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			m.MountPortal("popover", runtime.ViewFunc(func(m *runtime.Assembler) {
@@ -109,6 +115,7 @@ func (u TPopover) Mount(m *runtime.Assembler) {
 				m.Host().SetTestID(_n0, "tpopover-card")
 //line popover.gx:22
 				m.BindControlRef(&u.popupRef, _n0)
+//line popover_gx.go:119
 				m.Project(u.Content)
 //line popover.gx:24
 				(popupAnchor{
@@ -122,6 +129,7 @@ func (u TPopover) Mount(m *runtime.Assembler) {
 					OnMount: u.onPopupMount,
 //line popover.gx:29
 					OnUnmount: u.clearOverlay}).Mount(m)
+//line popover_gx.go:133
 				m.ElemEnd()
 			}), anim.Fade(120*1_000_000))
 		}),

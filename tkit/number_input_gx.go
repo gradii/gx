@@ -89,6 +89,7 @@ func (_v TNumberInput) WithTestID(id string) TNumberInput {
 	return _v
 }
 
+//line number_input.gx:3
 func (u TNumberInput) Mount(m *runtime.Assembler) {
 //line number_input.gx:5
 	u.Min = u.Min.WithDefault(0)
@@ -100,20 +101,24 @@ func (u TNumberInput) Mount(m *runtime.Assembler) {
 	u.Disabled = u.Disabled.WithDefault(false)
 //line number_input.gx:9
 	u.Error = u.Error.WithDefault("")
+//line number_input_gx.go:105
 	_b := &_tNumberInputRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TNumberInput, u.Mods, func(_ctx *runtime.Ctx) {
 //line number_input.gx:4
 		u.Value = runtime.UseModel(_ctx, u.Value, 0)
+//line number_input_gx.go:110
 	})
 	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, style.LayoutSpec{}, u.Mods, false)
 	runtime.SetStatic(m, _n0, schema.PropGap, 4)
 	_b.n0 = m.ElemLeaf(schema.SpinBox, nil, style.LayoutSpec{})
 //line number_input.gx:17
 	runtime.BindModel(m, _b.n0, schema.ModelValue, u.Value)
+//line number_input_gx.go:117
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
 //line number_input.gx:24
 			return u.Error.Get() != ""
+//line number_input_gx.go:122
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_sb := &_tNumberInputSubBlock1{}
@@ -122,6 +127,7 @@ func (u TNumberInput) Mount(m *runtime.Assembler) {
 			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line number_input.gx:25
 				_v0 := u.Error.Get()
+//line number_input_gx.go:131
 				if !_sb.init || _v0 != _sb.prev0 {
 					_sb.prev0 = _v0
 					_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -143,6 +149,7 @@ func (u TNumberInput) Mount(m *runtime.Assembler) {
 		_v3 := !u.Disabled.Get()
 //line number_input.gx:22
 		_v4 := u.Disabled.Get()
+//line number_input_gx.go:153
 		if !_b.init || !runtime.EqFloat64(_v0, _b.prev0) {
 			_b.prev0 = _v0
 			_host.SetFloat(_b.n0, schema.PropMinValue.ID, _v0)

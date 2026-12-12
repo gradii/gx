@@ -265,7 +265,9 @@ func (c *Catalog) LookupTransition(name string) (TransitionPresetSpec, bool) {
 	return v, ok
 }
 
-func (c *Catalog) LookupColorToken(tokenName string) (string, bool) {
+// LookupColorTokenExpr returns the Go expression registered for a `$token`
+// color (e.g. "$accent.primary" -> "style.TokenAccentPrimary").
+func (c *Catalog) LookupColorTokenExpr(tokenName string) (string, bool) {
 	v, ok := c.colorTokens[normalizeTokenKey(tokenName)]
 	return v, ok
 }
@@ -287,6 +289,29 @@ func (c *Catalog) LookupPseudoProp(key string) (StylePropCompiler, bool) {
 func (c *Catalog) LookupPseudoState(state string) (string, bool) {
 	fn, ok := c.pseudoStates[state]
 	return fn, ok
+}
+
+// defaultColorTokens lists the built-in `$token` -> gx/style TokenColorID Go
+// expressions (read-only; shared by DefaultCatalog and catalog_query.go).
+var defaultColorTokens = [...][2]string{
+	{"$surface.canvas", "style.TokenSurfaceCanvas"},
+	{"$surface.card", "style.TokenSurfaceCard"},
+	{"$surface.elevated", "style.TokenSurfaceElevated"},
+	{"$surface.input", "style.TokenSurfaceInput"},
+	{"$surface.hover", "style.TokenSurfaceHover"},
+	{"$surface.active", "style.TokenSurfaceActive"},
+	{"$text.primary", "style.TokenTextPrimary"},
+	{"$text.secondary", "style.TokenTextSecondary"},
+	{"$text.muted", "style.TokenTextMuted"},
+	{"$text.inverse", "style.TokenTextInverse"},
+	{"$border.subtle", "style.TokenBorderSubtle"},
+	{"$border.default", "style.TokenBorderDefault"},
+	{"$border.focus", "style.TokenBorderFocus"},
+	{"$accent.primary", "style.TokenAccentPrimary"},
+	{"$accent.hover", "style.TokenAccentHover"},
+	{"$success", "style.TokenSuccess"},
+	{"$warning", "style.TokenWarning"},
+	{"$danger", "style.TokenDanger"},
 }
 
 // DefaultCatalog returns a new Catalog pre-populated with gx/schema's standard
@@ -425,26 +450,7 @@ func DefaultCatalog() *Catalog {
 	c.RegisterTransition("slide", TransitionPresetSpec{EmitFmt: "anim.Slide(%s, 0, 8)", NeedsPkg: "anim"})
 
 	// Standard Design-System Color Tokens
-	for _, tok := range [][2]string{
-		{"$surface.canvas", "style.TokenSurfaceCanvas"},
-		{"$surface.card", "style.TokenSurfaceCard"},
-		{"$surface.elevated", "style.TokenSurfaceElevated"},
-		{"$surface.input", "style.TokenSurfaceInput"},
-		{"$surface.hover", "style.TokenSurfaceHover"},
-		{"$surface.active", "style.TokenSurfaceActive"},
-		{"$text.primary", "style.TokenTextPrimary"},
-		{"$text.secondary", "style.TokenTextSecondary"},
-		{"$text.muted", "style.TokenTextMuted"},
-		{"$text.inverse", "style.TokenTextInverse"},
-		{"$border.subtle", "style.TokenBorderSubtle"},
-		{"$border.default", "style.TokenBorderDefault"},
-		{"$border.focus", "style.TokenBorderFocus"},
-		{"$accent.primary", "style.TokenAccentPrimary"},
-		{"$accent.hover", "style.TokenAccentHover"},
-		{"$success", "style.TokenSuccess"},
-		{"$warning", "style.TokenWarning"},
-		{"$danger", "style.TokenDanger"},
-	} {
+	for _, tok := range defaultColorTokens {
 		c.RegisterColorToken(tok[0], tok[1], "style")
 	}
 

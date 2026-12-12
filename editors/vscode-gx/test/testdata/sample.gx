@@ -1,0 +1,95 @@
+// meter_card.gx — grammar fixture covering all four zones.
+package hud
+
+import "fmt"
+
+import (
+	"strings"
+	tk "github.com/gradii/gx/tkit"
+)
+
+/* MeterCard renders a reactor gauge.
+   Block comments span lines. */
+component (u *MeterCard) MeterCard[T any](
+	in Title: string = "Reactor",
+	model Level: float64 = 50.0,
+	in Tags: []string = []string{"a", "b"},
+	out Triggered(level float64),
+	out Closed(),
+	slot Footer,
+) state {
+	<style>
+		.card {
+			padding: 12 16;
+			radius: 8;
+			bg: $surface.card;
+			border: 1 $border.default;
+			shadow: 0 2 8 #00000080;
+			&:hover { border-color: $border.focus; }
+			&:pressed { bg: #1E2230; }
+		}
+		.danger { border: 1 $danger; color: $text.primary; }
+		.heading { font-size: 16; bold: true; gap: 8; min-size: 240 40; }
+		// style comment
+	</style>
+
+	@let isDanger = u.Level.Get() >= 85.0
+	@let title: string = fmt.Sprintf("%s!", u.Title.Get())
+	<Panel class="card" class:danger={isDanger} expand="h">
+		<VBox gap=8 expand="h">
+			<Label class="heading" text={fmt.Sprintf("%s: %.0f%%", title, u.Level.Get())} />
+			<ProgressBar
+				value={u.Level.Get()}
+				@tween:value="180ms cubic out"
+				ariaLabel={u.Title.Get()}
+				expand="h"
+			/>
+			<HSlider model:Value={u.Level} minValue=0 maxValue=100 step=1 expand="h" />
+			@if isDanger {
+				<Button label="Vent" @transition:fade=140ms @Click={u.onVent()} ref={&u.btnRef} />
+			} @else if u.Level.Get() < 10 {
+				<Label text="low" raw:Custom={strings.ToUpper("x")} />
+			} @else {
+				<Label text="ok" />
+			}
+			@for (item of u.items(); track item.ID) {
+				<tk.TButton label={item.Title} @KeyDown={u.onKey($event, $index, $count)} hidden={$first || $last} />
+			} @empty {
+				<Label text="none" />
+			}
+			@switch u.mode() {
+				@case "a":
+					<Label text="A" />
+				@case "b" {
+					<Label text="B" />
+				}
+				@default:
+					<Label text="?" />
+			}
+			@key u.Level.Get() {
+				<ColorRect color={map[string]int{"x": 1}["x"]} />
+			}
+			<tk.TTabs model:Selected={u.tab}>
+				<:Bar let:ctx>
+					<Label text={ctx.Name} />
+				</:Bar>
+			</tk.TTabs>
+			<Portal layer="modal" @transition:fade=150ms>
+				<PortalTemplate[User] ref={&u.tpl} context={u.defaultUser()} let:user>
+					<Label text={user.Name} />
+				</PortalTemplate>
+				<PortalOutlet portal={u.active.Get()} />
+			</Portal>
+			<StatCard @Saved={func(v int) { u.save(v) }} />
+			@if u.Footer != nil {
+				<slot name="Footer" />
+			}
+			//gx:ignore GX1002
+			<Label text={u.bad()} />
+		</VBox>
+	</Panel>
+}
+
+component Small() {
+	<HBox />
+}

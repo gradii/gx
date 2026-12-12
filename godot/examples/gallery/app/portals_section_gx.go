@@ -158,13 +158,16 @@ func (_v PortalsChoreoSection) WithTestID(id string) PortalsChoreoSection {
 	return _v
 }
 
+//line portals_section.gx:11
 func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
+//line portals_section_gx.go:164
 	_b := &_portalsChoreoSectionRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_PortalsChoreoSection, u.Mods, func(_ctx *runtime.Ctx) {
 //line portals_section.gx:12
 		u.PodBay = runtime.UseModel(_ctx, u.PodBay, "A")
 //line portals_section.gx:13
 		u.PodTicks = runtime.UseModel(_ctx, u.PodTicks, 1)
+//line portals_section_gx.go:171
 		u.Init(_ctx)
 	})
 	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, _gxLayout_PortalsChoreoSection_0, u.Mods, false)
@@ -172,6 +175,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 	portal.BindTemplateRef(m,
 //line portals_section.gx:40
 		&u.diagCompactTpl, portal.NewTemplatePortalWithContext(func(d PodDiagnostic) runtime.View {
+//line portals_section_gx.go:179
 			_ = d
 			return runtime.ViewFunc(func(m *runtime.Assembler) {
 				_sb := &_portalsChoreoSectionSubBlock1{}
@@ -181,6 +185,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 				(components.StatusPill{Label: runtime.LazyProp(m, func() string {
 //line portals_section.gx:42
 					return d.Tag
+//line portals_section_gx.go:189
 				}), Tone: runtime.V("accent")}).Mount(m)
 				_sb.n0 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
 				m.ElemEnd()
@@ -188,6 +193,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 				m.WatchBlock(m.CurrentBlock(), false, func() {
 //line portals_section.gx:43
 					_v0 := fmt.Sprintf("%s · Ticks: %d · Bay %s", u.podNote.Get(), u.PodTicks.Get(), u.PodBay.Get())
+//line portals_section_gx.go:197
 					if !_sb.init || _v0 != _sb.prev0 {
 						_sb.prev0 = _v0
 						_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -198,9 +204,11 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 		}, m,
 //line portals_section.gx:40
 			u.compactDiagCtx(), portal.WithTransition(anim.Fade(120*1_000_000))))
+//line portals_section_gx.go:208
 	portal.BindTemplateRef(m,
 //line portals_section.gx:46
 		&u.diagDetailedTpl, portal.NewTemplatePortalWithContext(func(d PodDiagnostic) runtime.View {
+//line portals_section_gx.go:212
 			_ = d
 			return runtime.ViewFunc(func(m *runtime.Assembler) {
 				_sb := &_portalsChoreoSectionSubBlock2{}
@@ -217,6 +225,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 					_v0 := fmt.Sprintf("%s (Bay %s)", d.Title, u.PodBay.Get())
 //line portals_section.gx:49
 					_v1 := fmt.Sprintf("Stateful Pod Note: %q  ·  Cumulative Signal Ticks: %d", u.podNote.Get(), u.PodTicks.Get())
+//line portals_section_gx.go:229
 					if !_sb.init || _v0 != _sb.prev0 {
 						_sb.prev0 = _v0
 						_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -231,10 +240,12 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 		}, m,
 //line portals_section.gx:46
 			u.detailedDiagCtx(), portal.WithTransition(anim.Fade(120*1_000_000))))
+//line portals_section_gx.go:244
 	_n1 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_PortalsChoreoSection_0)
 	runtime.SetStatic(m, _n1, schema.PropGap, 12)
 //line portals_section.gx:54
 	(tkit.TCard{Title: runtime.V("Angular CDK NodePortal & TemplatePortal[C] Teleportation"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line portals_section_gx.go:249
 		_sb := &_portalsChoreoSectionSubBlock3{}
 		m.EnterAOTSub(&_sb.BlockHead, &runtime.TViewBranch)
 		_n0 := m.ElemLeaf(schema.Label, _gxClasses_PortalsChoreoSection_1, style.LayoutSpec{})
@@ -245,28 +256,34 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 		(tkit.TButton{Label: runtime.V("Origin Bay A"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line portals_section.gx:57
 			return u.bayButtonVariant("A")
+//line portals_section_gx.go:260
 		}),
 			Click: func() {
 //line portals_section.gx:57
 				u.movePodToBay("A")
+//line portals_section_gx.go:265
 			}, Mods: runtime.Mods{TestID: "btn-pod-bay-a"}}).Mount(m)
 //line portals_section.gx:58
 		(tkit.TButton{Label: runtime.V("Teleport -> Bay B"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line portals_section.gx:58
 			return u.bayButtonVariant("B")
+//line portals_section_gx.go:271
 		}),
 			Click: func() {
 //line portals_section.gx:58
 				u.movePodToBay("B")
+//line portals_section_gx.go:276
 			}, Mods: runtime.Mods{TestID: "btn-pod-bay-b"}}).Mount(m)
 //line portals_section.gx:59
 		(tkit.TButton{Label: runtime.V("Teleport -> Bay C"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line portals_section.gx:59
 			return u.bayButtonVariant("C")
+//line portals_section_gx.go:282
 		}),
 			Click: func() {
 //line portals_section.gx:59
 				u.movePodToBay("C")
+//line portals_section_gx.go:287
 			}, Mods: runtime.Mods{TestID: "btn-pod-bay-c"}}).Mount(m)
 		m.ElemEnd()
 		_sb.n0 = m.ElemBegin(schema.Panel)
@@ -279,6 +296,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 		m.Host().SetTestID(_n4, "stateful-pod")
 //line portals_section.gx:64
 		m.BindControlRef(&u.podNodeRef, _n4)
+//line portals_section_gx.go:300
 		_n5 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_PortalsChoreoSection_1)
 		runtime.SetStatic(m, _n5, schema.PropGap, 8)
 //line portals_section.gx:66
@@ -289,13 +307,16 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 		(tkit.TButton{Label: runtime.LazyProp(m, func() string {
 //line portals_section.gx:67
 			return fmt.Sprintf("+1 Tick (%d)", u.PodTicks.Get())
+//line portals_section_gx.go:311
 		}), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line portals_section.gx:67
 			return tkit.VariantPrimary
+//line portals_section_gx.go:315
 		}),
 			Click: func() {
 //line portals_section.gx:67
 				u.incrementPodTicks()
+//line portals_section_gx.go:320
 			}, Mods: runtime.Mods{TestID: "btn-pod-tick"}}).Mount(m)
 		m.ElemEnd()
 		m.ElemEnd()
@@ -313,6 +334,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 		(portal.OutletView{Portal: runtime.Fn(func() portal.Any {
 //line portals_section.gx:76
 			return u.bayBPortal.Get()
+//line portals_section_gx.go:338
 		})}).Mount(m)
 		m.ElemEnd()
 		m.ElemEnd()
@@ -326,6 +348,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 		(portal.OutletView{Portal: runtime.Fn(func() portal.Any {
 //line portals_section.gx:82
 			return u.bayCPortal.Get()
+//line portals_section_gx.go:352
 		})}).Mount(m)
 		m.ElemEnd()
 		m.ElemEnd()
@@ -339,28 +362,34 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 		(tkit.TButton{Label: runtime.V("Compact"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line portals_section.gx:89
 			return u.tplButtonVariant("compact")
+//line portals_section_gx.go:366
 		}),
 			Click: func() {
 //line portals_section.gx:89
 				u.setDiagMode("compact")
+//line portals_section_gx.go:371
 			}, Mods: runtime.Mods{TestID: "btn-tpl-compact"}}).Mount(m)
 //line portals_section.gx:90
 		(tkit.TButton{Label: runtime.V("Detailed"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line portals_section.gx:90
 			return u.tplButtonVariant("detailed")
+//line portals_section_gx.go:377
 		}),
 			Click: func() {
 //line portals_section.gx:90
 				u.setDiagMode("detailed")
+//line portals_section_gx.go:382
 			}, Mods: runtime.Mods{TestID: "btn-tpl-detailed"}}).Mount(m)
 //line portals_section.gx:91
 		(tkit.TButton{Label: runtime.V("Detach"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line portals_section.gx:91
 			return u.tplButtonVariant("none")
+//line portals_section_gx.go:388
 		}),
 			Click: func() {
 //line portals_section.gx:91
 				u.setDiagMode("none")
+//line portals_section_gx.go:393
 			}}).Mount(m)
 		m.ElemEnd()
 		_n13 := m.ElemBeginStyled(schema.Panel, _gxClasses_PortalsChoreoSection_3, _gxLayout_PortalsChoreoSection_1)
@@ -369,6 +398,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 		(portal.OutletView{Portal: runtime.Fn(func() portal.Any {
 //line portals_section.gx:94
 			return u.activeDiagTemplate()
+//line portals_section_gx.go:402
 		})}).Mount(m)
 		m.ElemEnd()
 		_host := m.Host()
@@ -376,6 +406,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 			var _cMask0 uint8
 //line portals_section.gx:61
 			if u.PodBay.Get() == "A" {
+//line portals_section_gx.go:410
 				_cMask0 |= 1 << 0
 			}
 			if !_sb.init || _cMask0 != _sb.prevClass0 {
@@ -385,6 +416,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 			var _cMask1 uint8
 //line portals_section.gx:73
 			if u.PodBay.Get() == "B" {
+//line portals_section_gx.go:420
 				_cMask1 |= 1 << 0
 			}
 			if !_sb.init || _cMask1 != _sb.prevClass1 {
@@ -394,6 +426,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 			var _cMask2 uint8
 //line portals_section.gx:79
 			if u.PodBay.Get() == "C" {
+//line portals_section_gx.go:430
 				_cMask2 |= 1 << 0
 			}
 			if !_sb.init || _cMask2 != _sb.prevClass2 {
@@ -406,6 +439,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 	}), Mods: runtime.Mods{Layout: _gxLayout_PortalsChoreoSection_0}}).Mount(m)
 //line portals_section.gx:97
 	(tkit.TCard{Title: runtime.V("Godot 4.8 C++ Tween Choreography & Two-Phase @for Leave"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line portals_section_gx.go:443
 		_sb := &_portalsChoreoSectionSubBlock5{}
 		m.EnterAOTSub(&_sb.BlockHead, &runtime.TViewBranch)
 		_n0 := m.ElemLeaf(schema.Label, _gxClasses_PortalsChoreoSection_1, style.LayoutSpec{})
@@ -415,6 +449,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 		m.Host().SetTestID(_n1, "choreo-target")
 //line portals_section.gx:100
 		m.BindControlRef(&u.choreoBoxRef, _n1)
+//line portals_section_gx.go:453
 		_sb.n0 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
 		m.ElemEnd()
 		m.ElemEnd()
@@ -424,22 +459,28 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 		(tkit.TButton{Label: runtime.V("Pulse"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line portals_section.gx:105
 			return tkit.VariantPrimary
+//line portals_section_gx.go:463
 		}),
 			Click: func() {
 //line portals_section.gx:105
 				u.runChoreo("pulse")
+//line portals_section_gx.go:468
 			}, Mods: runtime.Mods{TestID: "btn-choreo-pulse"}}).Mount(m)
 //line portals_section.gx:106
 		(tkit.TButton{Label: runtime.V("Shake"),
+//line portals_section_gx.go:472
 			Click: func() {
 //line portals_section.gx:106
 				u.runChoreo("shake")
+//line portals_section_gx.go:476
 			}, Mods: runtime.Mods{TestID: "btn-choreo-shake"}}).Mount(m)
 //line portals_section.gx:107
 		(tkit.TButton{Label: runtime.V("Chain (Scale + Tilt)"),
+//line portals_section_gx.go:480
 			Click: func() {
 //line portals_section.gx:107
 				u.runChoreo("chain")
+//line portals_section_gx.go:484
 			}, Mods: runtime.Mods{TestID: "btn-choreo-chain"}}).Mount(m)
 		m.ElemEnd()
 		m.ElemLeaf(schema.HSeparator, nil, style.LayoutSpec{})
@@ -450,9 +491,11 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 		(components.SegmentedControl{Options: runtime.LazyProp(m, func() []components.SegmentOption {
 //line portals_section.gx:112
 			return u.morphOpts
+//line portals_section_gx.go:495
 		}),
 //line portals_section.gx:112
 			Value: u.morphWidthModel()}).Mount(m)
+//line portals_section_gx.go:499
 		m.ElemEnd()
 		m.ElemBeginStyled(schema.HBox, nil, _gxLayout_PortalsChoreoSection_1)
 		_sb.n2 = m.ElemBeginStyled(schema.Panel, _gxClasses_PortalsChoreoSection_5, style.LayoutSpec{})
@@ -468,19 +511,23 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 		(tkit.TButton{Label: runtime.V("+ Spawn Chip"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line portals_section.gx:122
 			return tkit.VariantPrimary
+//line portals_section_gx.go:515
 		}),
 			Click: func() {
 //line portals_section.gx:122
 				u.spawnAnimChip()
+//line portals_section_gx.go:520
 			}, Mods: runtime.Mods{TestID: "btn-spawn-chip"}}).Mount(m)
 //line portals_section.gx:123
 		(tkit.TButton{Label: runtime.V("Clear"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line portals_section.gx:123
 			return tkit.VariantGhost
+//line portals_section_gx.go:526
 		}),
 			Click: func() {
 //line portals_section.gx:123
 				u.clearAnimChips()
+//line portals_section_gx.go:531
 			}, Mods: runtime.Mods{TestID: "btn-clear-chips"}}).Mount(m)
 		m.ElemEnd()
 		_n6 := m.ElemBeginStyled(schema.Flow, nil, _gxLayout_PortalsChoreoSection_1)
@@ -494,6 +541,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 			_for1.Watch(func() {
 //line portals_section.gx:126
 				_items1 := u.animChips.Get()
+//line portals_section_gx.go:545
 				if len(_items1) == 0 {
 					_for1.ClearToEmpty()
 					return
@@ -502,6 +550,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 				_ = chip
 //line portals_section.gx:126
 				_firstKey := chip.ID
+//line portals_section_gx.go:554
 				_keys := runtime.AcquireKeyBuf(&_for1, _firstKey, len(_items1))
 				for _i := range _items1 {
 					chip := _items1[_i]
@@ -525,6 +574,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 						_ = chip
 //line portals_section.gx:130
 						u.removeAnimChip(chip.ID)
+//line portals_section_gx.go:578
 					})
 					m.ElemEnd()
 					m.ElemEnd()
@@ -534,6 +584,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 						_ = chip
 //line portals_section.gx:129
 						_v0 := chip.Label
+//line portals_section_gx.go:588
 						if !_sb.init || _v0 != _sb.prev0 {
 							_sb.prev0 = _v0
 							_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -554,6 +605,7 @@ func (u PortalsChoreoSection) Mount(m *runtime.Assembler) {
 			_v2 := float32(u.morphWidth.Get())
 //line portals_section.gx:116
 			_v3 := fmt.Sprintf("%.0f px", u.morphWidth.Get())
+//line portals_section_gx.go:609
 			if !_sb.init || _v0 != _sb.prev0 {
 				_sb.prev0 = _v0
 				_host.SetString(_sb.n0, schema.PropText.ID, _v0)

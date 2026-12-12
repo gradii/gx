@@ -57,7 +57,9 @@ func (_v TToastViewport) WithTestID(id string) TToastViewport {
 	return _v
 }
 
+//line toast.gx:3
 func (u TToastViewport) Mount(m *runtime.Assembler) {
+//line toast_gx.go:63
 	_b := &_tToastViewportRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TToastViewport, u.Mods, func(_ctx *runtime.Ctx) {
 		u.Init(_ctx)
@@ -72,6 +74,7 @@ func (u TToastViewport) Mount(m *runtime.Assembler) {
 			_for1.Watch(func() {
 //line toast.gx:18
 				_items1 := u.svc.Items.Get()
+//line toast_gx.go:78
 				if len(_items1) == 0 {
 					_for1.ClearToEmpty()
 					return
@@ -80,6 +83,7 @@ func (u TToastViewport) Mount(m *runtime.Assembler) {
 				_ = item
 //line toast.gx:18
 				_firstKey := item.ID
+//line toast_gx.go:87
 				_keys := runtime.AcquireKeyBuf(&_for1, _firstKey, len(_items1))
 				for _i := range _items1 {
 					item := _items1[_i]
@@ -104,6 +108,7 @@ func (u TToastViewport) Mount(m *runtime.Assembler) {
 						_ = item
 //line toast.gx:28
 						u.svc.Dismiss(item.ID)
+//line toast_gx.go:112
 					})
 					m.ElemEnd()
 					m.ElemEnd()
@@ -114,10 +119,12 @@ func (u TToastViewport) Mount(m *runtime.Assembler) {
 						var _cMask0 uint8
 //line toast.gx:21
 						if item.Kind == ToastDanger {
+//line toast_gx.go:123
 							_cMask0 |= 1 << 0
 						}
 //line toast.gx:22
 						if item.Kind == ToastSuccess {
+//line toast_gx.go:128
 							_cMask0 |= 1 << 1
 						}
 						if !_sb.init || _cMask0 != _sb.prevClass0 {
@@ -126,6 +133,7 @@ func (u TToastViewport) Mount(m *runtime.Assembler) {
 						}
 //line toast.gx:27
 						_v0 := item.Message
+//line toast_gx.go:137
 						if !_sb.init || _v0 != _sb.prev0 {
 							_sb.prev0 = _v0
 							_host.SetString(_sb.n1, schema.PropText.ID, _v0)

@@ -114,6 +114,7 @@ func (_v StatusPill) WithTestID(id string) StatusPill {
 	return _v
 }
 
+//line status_pill.gx:6
 func (u StatusPill) Mount(m *runtime.Assembler) {
 //line status_pill.gx:7
 	u.Label = u.Label.WithDefault("")
@@ -121,28 +122,33 @@ func (u StatusPill) Mount(m *runtime.Assembler) {
 	u.Tone = u.Tone.WithDefault("online")
 //line status_pill.gx:9
 	u.Tooltip = u.Tooltip.WithDefault("")
+//line status_pill_gx.go:126
 	_b := &_statusPillRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_StatusPill, u.Mods, nil)
 //line status_pill.gx:25
 	_let1 := m.Runtime().NewComputed(func() string {
 //line status_pill.gx:25
 		return u.Tone.Get()
+//line status_pill_gx.go:133
 	})
 //line status_pill.gx:26
 	_let2 := m.Runtime().NewComputed(func() string {
 //line status_pill.gx:26
 		return u.Tooltip.Get()
+//line status_pill_gx.go:139
 	})
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
 //line status_pill.gx:27
 			return (_let2.Get()) != ""
+//line status_pill_gx.go:145
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 //line status_pill.gx:28
 			(tkit.TTooltip{Text: runtime.LazyProp(m, func() string {
 //line status_pill.gx:28
 				return (_let2.Get())
+//line status_pill_gx.go:152
 			}), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
 				_sb := &_statusPillSubBlock1{}
 				m.EnterAOTSub(&_sb.BlockHead, &runtime.TViewBranch)
@@ -159,18 +165,22 @@ func (u StatusPill) Mount(m *runtime.Assembler) {
 					var _cMask0 uint8
 //line status_pill.gx:31
 					if (_let1.Get()) == "online" {
+//line status_pill_gx.go:169
 						_cMask0 |= 1 << 0
 					}
 //line status_pill.gx:32
 					if (_let1.Get()) == "warn" {
+//line status_pill_gx.go:174
 						_cMask0 |= 1 << 1
 					}
 //line status_pill.gx:33
 					if (_let1.Get()) == "danger" {
+//line status_pill_gx.go:179
 						_cMask0 |= 1 << 2
 					}
 //line status_pill.gx:34
 					if (_let1.Get()) == "accent" {
+//line status_pill_gx.go:184
 						_cMask0 |= 1 << 3
 					}
 					if !_sb.init || _cMask0 != _sb.prevClass0 {
@@ -180,18 +190,22 @@ func (u StatusPill) Mount(m *runtime.Assembler) {
 					var _cMask1 uint8
 //line status_pill.gx:39
 					if (_let1.Get()) == "online" {
+//line status_pill_gx.go:194
 						_cMask1 |= 1 << 0
 					}
 //line status_pill.gx:40
 					if (_let1.Get()) == "warn" {
+//line status_pill_gx.go:199
 						_cMask1 |= 1 << 1
 					}
 //line status_pill.gx:41
 					if (_let1.Get()) == "danger" {
+//line status_pill_gx.go:204
 						_cMask1 |= 1 << 2
 					}
 //line status_pill.gx:42
 					if (_let1.Get()) == "accent" {
+//line status_pill_gx.go:209
 						_cMask1 |= 1 << 3
 					}
 					if !_sb.init || _cMask1 != _sb.prevClass1 {
@@ -200,6 +214,7 @@ func (u StatusPill) Mount(m *runtime.Assembler) {
 					}
 //line status_pill.gx:45
 					_v0 := u.Label.Get()
+//line status_pill_gx.go:218
 					if !_sb.init || _v0 != _sb.prev0 {
 						_sb.prev0 = _v0
 						_host.SetString(_sb.n2, schema.PropText.ID, _v0)
@@ -224,18 +239,22 @@ func (u StatusPill) Mount(m *runtime.Assembler) {
 			var _cMask0 uint8
 //line status_pill.gx:52
 			if (_let1.Get()) == "online" {
+//line status_pill_gx.go:243
 				_cMask0 |= 1 << 0
 			}
 //line status_pill.gx:53
 			if (_let1.Get()) == "warn" {
+//line status_pill_gx.go:248
 				_cMask0 |= 1 << 1
 			}
 //line status_pill.gx:54
 			if (_let1.Get()) == "danger" {
+//line status_pill_gx.go:253
 				_cMask0 |= 1 << 2
 			}
 //line status_pill.gx:55
 			if (_let1.Get()) == "accent" {
+//line status_pill_gx.go:258
 				_cMask0 |= 1 << 3
 			}
 			if !_sb.init || _cMask0 != _sb.prevClass0 {
@@ -245,18 +264,22 @@ func (u StatusPill) Mount(m *runtime.Assembler) {
 			var _cMask1 uint8
 //line status_pill.gx:60
 			if (_let1.Get()) == "online" {
+//line status_pill_gx.go:268
 				_cMask1 |= 1 << 0
 			}
 //line status_pill.gx:61
 			if (_let1.Get()) == "warn" {
+//line status_pill_gx.go:273
 				_cMask1 |= 1 << 1
 			}
 //line status_pill.gx:62
 			if (_let1.Get()) == "danger" {
+//line status_pill_gx.go:278
 				_cMask1 |= 1 << 2
 			}
 //line status_pill.gx:63
 			if (_let1.Get()) == "accent" {
+//line status_pill_gx.go:283
 				_cMask1 |= 1 << 3
 			}
 			if !_sb.init || _cMask1 != _sb.prevClass1 {
@@ -265,6 +288,7 @@ func (u StatusPill) Mount(m *runtime.Assembler) {
 			}
 //line status_pill.gx:66
 			_v0 := u.Label.Get()
+//line status_pill_gx.go:292
 			if !_sb.init || _v0 != _sb.prev0 {
 				_sb.prev0 = _v0
 				_host.SetString(_sb.n2, schema.PropText.ID, _v0)

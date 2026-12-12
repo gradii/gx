@@ -64,11 +64,14 @@ func (_v TTabs) WithTestID(id string) TTabs {
 	return _v
 }
 
+//line tabs.gx:3
 func (u TTabs) Mount(m *runtime.Assembler) {
+//line tabs_gx.go:70
 	_b := &_tTabsRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TTabs, u.Mods, func(_ctx *runtime.Ctx) {
 //line tabs.gx:4
 		u.Active = runtime.UseModel(_ctx, u.Active, "")
+//line tabs_gx.go:75
 		u.Init(_ctx)
 	})
 	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, _gxLayout_TTabs_0, u.Mods, false)
@@ -77,6 +80,7 @@ func (u TTabs) Mount(m *runtime.Assembler) {
 	_n1 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TTabs_1)
 //line tabs.gx:14
 	m.BindControlRef(&u.barRef, _n1)
+//line tabs_gx.go:84
 	runtime.SetStatic(m, _n1, schema.PropGap, 4)
 	m.Project(u.Bar)
 	m.ElemEnd()
@@ -157,9 +161,11 @@ func (_v TTab) WithTestID(id string) TTab {
 	return _v
 }
 
+//line tabs.gx:24
 func (u TTab) Mount(m *runtime.Assembler) {
 //line tabs.gx:27
 	u.Disabled = u.Disabled.WithDefault(false)
+//line tabs_gx.go:169
 	_b := &_tTabRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TTab, u.Mods, func(_ctx *runtime.Ctx) {
 		u.Init(_ctx)
@@ -167,20 +173,24 @@ func (u TTab) Mount(m *runtime.Assembler) {
 	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.Button, nil, style.LayoutSpec{}, u.Mods, true)
 //line tabs.gx:45
 	m.BindControlRef(&u.btnRef, _b.n0)
+//line tabs_gx.go:177
 	runtime.OnAction(m, _b.n0, schema.EvClick, func() {
 //line tabs.gx:51
 		u.selectSelf()
+//line tabs_gx.go:181
 	})
 	runtime.On(m, _b.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 		_ = _ev
 //line tabs.gx:52
 		u.onKeyDown(_ev)
+//line tabs_gx.go:187
 	})
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
 		_cMask0 := runtime.ExtCondMask(u.Mods)
 //line tabs.gx:47
 		if u.isActive() {
+//line tabs_gx.go:194
 			_cMask0 |= 1 << 0
 		}
 		if !_b.init || _cMask0 != _b.prevClass0 {
@@ -193,6 +203,7 @@ func (u TTab) Mount(m *runtime.Assembler) {
 		_v1 := u.Label.Get()
 //line tabs.gx:50
 		_v2 := u.Disabled.Get()
+//line tabs_gx.go:207
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetLayout(_b.n0, style.LayoutSpec{Mask: style.LayoutHasFocusMode, FocusMode: _v0})
@@ -250,7 +261,9 @@ func (_v TTabPanel) WithTestID(id string) TTabPanel {
 	return _v
 }
 
+//line tabs.gx:56
 func (u TTabPanel) Mount(m *runtime.Assembler) {
+//line tabs_gx.go:267
 	_b := &_tTabPanelRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TTabPanel, u.Mods, func(_ctx *runtime.Ctx) {
 		u.Init(_ctx)
@@ -260,6 +273,7 @@ func (u TTabPanel) Mount(m *runtime.Assembler) {
 	m.MountHiddenChildren(_n0, runtime.Fn(func() bool {
 //line tabs.gx:60
 		return !u.isActive()
+//line tabs_gx.go:277
 	}), runtime.ViewFunc(func(m *runtime.Assembler) {
 		m.Project(u.Children)
 	}))

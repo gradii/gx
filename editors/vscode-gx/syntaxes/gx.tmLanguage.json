@@ -1,0 +1,1497 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "gx",
+  "scopeName": "source.gx",
+  "fileTypes": [
+    "gx"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#package"
+    },
+    {
+      "include": "#imports"
+    },
+    {
+      "include": "#component"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.gx",
+          "begin": "/\\*",
+          "end": "\\*/",
+          "captures": {
+            "0": {
+              "name": "punctuation.definition.comment.gx"
+            }
+          }
+        },
+        {
+          "name": "comment.line.double-slash.directive.gx",
+          "match": "(//)\\s*(gx:ignore)\\b((?:[\\s,]+GX\\d{4})*)(.*)$",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.comment.gx"
+            },
+            "2": {
+              "name": "keyword.other.directive.ignore.gx"
+            },
+            "3": {
+              "patterns": [
+                {
+                  "name": "constant.other.rule-code.gx",
+                  "match": "GX\\d{4}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "comment.line.double-slash.gx",
+          "match": "(//).*$",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.comment.gx"
+            }
+          }
+        }
+      ]
+    },
+    "package": {
+      "match": "^\\s*(package)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "keyword.package.go"
+        },
+        "2": {
+          "name": "entity.name.type.package.go"
+        }
+      }
+    },
+    "imports": {
+      "patterns": [
+        {
+          "name": "meta.import.gx",
+          "begin": "\\b(import)\\s*(\\()",
+          "end": "\\)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.import.go"
+            },
+            "2": {
+              "name": "punctuation.definition.imports.begin.bracket.round.go"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.imports.end.bracket.round.go"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#import-spec"
+            }
+          ]
+        },
+        {
+          "name": "meta.import.gx",
+          "begin": "\\b(import)\\b(?!\\s*\\()",
+          "end": "(?<=\\\")|$",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.import.go"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#import-spec"
+            }
+          ]
+        }
+      ]
+    },
+    "import-spec": {
+      "match": "(?:([A-Za-z_][A-Za-z0-9_]*|\\.)\\s+)?((\\\")[^\\\"]*(\\\"))",
+      "captures": {
+        "1": {
+          "name": "entity.alias.import.go"
+        },
+        "2": {
+          "name": "string.quoted.double.go"
+        },
+        "3": {
+          "name": "punctuation.definition.string.begin.go"
+        },
+        "4": {
+          "name": "punctuation.definition.string.end.go"
+        }
+      }
+    },
+    "component": {
+      "name": "meta.component.gx",
+      "begin": "\\b(component)\\b",
+      "end": "(?<=\\})",
+      "beginCaptures": {
+        "1": {
+          "name": "storage.type.component.gx"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#component-receiver"
+        },
+        {
+          "include": "#component-name"
+        },
+        {
+          "include": "#component-type-params"
+        },
+        {
+          "include": "#component-params"
+        },
+        {
+          "match": "\\bstate\\b",
+          "name": "storage.modifier.state.gx"
+        },
+        {
+          "include": "#component-body"
+        }
+      ]
+    },
+    "component-receiver": {
+      "name": "meta.receiver.gx",
+      "match": "(\\()\\s*([A-Za-z_][A-Za-z0-9_]*)\\s+(\\*)?\\s*([A-Za-z_][A-Za-z0-9_]*)(?:(\\[)([^\\]]*)(\\]))?\\s*(\\))(?=\\s*(?!state\\b)[A-Za-z_][A-Za-z0-9_]*\\s*(?:[\\[({]|state\\b))",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.begin.bracket.round.go"
+        },
+        "2": {
+          "name": "variable.parameter.receiver.gx"
+        },
+        "3": {
+          "name": "keyword.operator.address.go"
+        },
+        "4": {
+          "name": "entity.name.type.go"
+        },
+        "5": {
+          "name": "punctuation.definition.begin.bracket.square.go"
+        },
+        "6": {
+          "patterns": [
+            {
+              "include": "source.go"
+            }
+          ]
+        },
+        "7": {
+          "name": "punctuation.definition.end.bracket.square.go"
+        },
+        "8": {
+          "name": "punctuation.definition.end.bracket.round.go"
+        }
+      }
+    },
+    "component-name": {
+      "match": "\\b(?!state\\b)([A-Za-z_][A-Za-z0-9_]*)\\b(?=\\s*(?:[\\[({]|state\\b))",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.component.gx"
+        }
+      }
+    },
+    "component-type-params": {
+      "name": "meta.type-parameters.gx",
+      "begin": "\\[",
+      "end": "\\]",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.begin.bracket.square.go"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.end.bracket.square.go"
+        }
+      },
+      "patterns": [
+        {
+          "match": "(?:(?<=\\[)|(?<=,))\\s*([A-Za-z_][A-Za-z0-9_]*)\\b",
+          "captures": {
+            "1": {
+              "name": "entity.name.type.parameter.gx"
+            }
+          }
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.comma.gx"
+        },
+        {
+          "include": "source.go"
+        }
+      ]
+    },
+    "component-params": {
+      "name": "meta.parameters.component.gx",
+      "begin": "\\(",
+      "end": "\\)",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.parameters.begin.gx"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.parameters.end.gx"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "name": "meta.parameter.input.gx",
+          "begin": "\\b(in|model)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(:)",
+          "end": "(?=[,)])",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.modifier.parameter.$1.gx"
+            },
+            "2": {
+              "name": "variable.parameter.gx"
+            },
+            "3": {
+              "name": "punctuation.separator.type.gx"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "match": "=(?!=)",
+              "name": "keyword.operator.assignment.gx"
+            },
+            {
+              "include": "#go-expression"
+            }
+          ]
+        },
+        {
+          "name": "meta.parameter.output.gx",
+          "begin": "\\b(out)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(\\()",
+          "end": "\\)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.modifier.parameter.out.gx"
+            },
+            "2": {
+              "name": "entity.name.function.event.gx"
+            },
+            "3": {
+              "name": "punctuation.definition.begin.bracket.round.go"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.end.bracket.round.go"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "match": "(?:(?<=\\()|(?<=,))\\s*([A-Za-z_][A-Za-z0-9_]*)\\b(?=\\s+[^\\s,)])",
+              "captures": {
+                "1": {
+                  "name": "variable.parameter.gx"
+                }
+              }
+            },
+            {
+              "include": "#go-expression"
+            }
+          ]
+        },
+        {
+          "match": "\\b(slot)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.parameter.slot.gx"
+            },
+            "2": {
+              "name": "entity.name.tag.slot.gx"
+            }
+          }
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.comma.gx"
+        },
+        {
+          "include": "#go-expression"
+        }
+      ]
+    },
+    "component-body": {
+      "name": "meta.template.gx",
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.template.begin.gx"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.template.end.gx"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#template-content"
+        }
+      ]
+    },
+    "style-block": {
+      "name": "meta.embedded.block.style.gx",
+      "begin": "(<)(style)(>)",
+      "end": "(</)(style)\\s*(>)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.gx"
+        },
+        "2": {
+          "name": "entity.name.tag.style.gx"
+        },
+        "3": {
+          "name": "punctuation.definition.tag.end.gx"
+        }
+      },
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.gx"
+        },
+        "2": {
+          "name": "entity.name.tag.style.gx"
+        },
+        "3": {
+          "name": "punctuation.definition.tag.end.gx"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#style-selector"
+        },
+        {
+          "include": "#style-pseudo"
+        },
+        {
+          "include": "#style-rule-block"
+        }
+      ]
+    },
+    "style-selector": {
+      "name": "entity.other.attribute-name.class.css",
+      "match": "(\\.)(-?[A-Za-z_][\\w-]*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.entity.css"
+        }
+      }
+    },
+    "style-pseudo": {
+      "patterns": [
+        {
+          "match": "(&)(:)(hover|pressed|active|focused|focus|disabled|selected)(?![\\w-])",
+          "captures": {
+            "1": {
+              "name": "entity.name.tag.nesting.css"
+            },
+            "2": {
+              "name": "punctuation.definition.entity.css"
+            },
+            "3": {
+              "name": "entity.other.attribute-name.pseudo-class.css"
+            }
+          }
+        },
+        {
+          "match": "(&)(:)([A-Za-z_][\\w-]*)",
+          "captures": {
+            "1": {
+              "name": "entity.name.tag.nesting.css"
+            },
+            "2": {
+              "name": "punctuation.definition.entity.css"
+            },
+            "3": {
+              "name": "entity.other.attribute-name.pseudo-class.custom.gx"
+            }
+          }
+        }
+      ]
+    },
+    "style-rule-block": {
+      "name": "meta.property-list.gx",
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.property-list.begin.bracket.curly.css"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.property-list.end.bracket.curly.css"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#style-pseudo"
+        },
+        {
+          "include": "#style-selector"
+        },
+        {
+          "include": "#style-rule-block"
+        },
+        {
+          "include": "#style-property"
+        },
+        {
+          "match": ";",
+          "name": "punctuation.terminator.rule.css"
+        }
+      ]
+    },
+    "style-property": {
+      "patterns": [
+        {
+          "name": "meta.property.gx",
+          "begin": "(?<![\\w-])(border-color|background|font-color|font-size|padding-x|padding-y|min-size|padding|border|expand|radius|shadow|color|bold|gap|bg)\\s*(:)",
+          "end": "(;)|(?=\\})|$",
+          "beginCaptures": {
+            "1": {
+              "name": "support.type.property-name.css"
+            },
+            "2": {
+              "name": "punctuation.separator.key-value.css"
+            }
+          },
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.terminator.rule.css"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#style-value"
+            }
+          ]
+        },
+        {
+          "name": "meta.property.gx",
+          "begin": "(?<![\\w-])([A-Za-z_][\\w-]*)\\s*(:)",
+          "end": "(;)|(?=\\})|$",
+          "beginCaptures": {
+            "1": {
+              "name": "support.type.property-name.custom.gx"
+            },
+            "2": {
+              "name": "punctuation.separator.key-value.css"
+            }
+          },
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.terminator.rule.css"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#style-value"
+            }
+          ]
+        }
+      ]
+    },
+    "style-value": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#style-token"
+        },
+        {
+          "name": "constant.other.color.rgb-value.hex.css",
+          "match": "(#)(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\\w])",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.constant.css"
+            }
+          }
+        },
+        {
+          "name": "invalid.illegal.color.hex.gx",
+          "match": "#[\\w]+"
+        },
+        {
+          "include": "#duration"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "match": "\\b(true|false)\\b",
+          "name": "constant.language.boolean.gx"
+        },
+        {
+          "match": "\\b(h|v|both|none|auto|fill|shrink|center|begin|end)\\b",
+          "name": "support.constant.property-value.css"
+        },
+        {
+          "include": "#strings"
+        }
+      ]
+    },
+    "style-token": {
+      "patterns": [
+        {
+          "name": "variable.other.constant.token.gx",
+          "match": "(\\$)(surface|text|accent|border)(\\.)([A-Za-z_][\\w-]*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.variable.gx"
+            },
+            "2": {
+              "name": "support.constant.token.$2.gx"
+            },
+            "3": {
+              "name": "punctuation.accessor.gx"
+            },
+            "4": {
+              "name": "support.constant.token.name.gx"
+            }
+          }
+        },
+        {
+          "name": "variable.other.constant.token.gx",
+          "match": "(\\$)(danger|success|warning)(?![\\w.-])",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.variable.gx"
+            },
+            "2": {
+              "name": "support.constant.token.status.gx"
+            }
+          }
+        },
+        {
+          "name": "variable.other.constant.token.custom.gx",
+          "match": "(\\$)([A-Za-z_][\\w.-]*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.variable.gx"
+            }
+          }
+        }
+      ]
+    },
+    "duration": {
+      "name": "constant.numeric.duration.gx",
+      "match": "(?<![\\w.])(\\d+(?:\\.\\d+)?)(ms|s)\\b",
+      "captures": {
+        "2": {
+          "name": "keyword.other.unit.$2.gx"
+        }
+      }
+    },
+    "number": {
+      "name": "constant.numeric.gx",
+      "match": "(?<![\\w.$#])-?\\d+(?:\\.\\d+)?(?![\\w.])"
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.gx",
+          "begin": "\"",
+          "end": "\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.gx"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.gx"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.gx",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.raw.gx",
+          "begin": "`",
+          "end": "`",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.gx"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.gx"
+            }
+          }
+        }
+      ]
+    },
+    "template-content": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#style-block"
+        },
+        {
+          "include": "#directives"
+        },
+        {
+          "include": "#tag-close"
+        },
+        {
+          "include": "#tag-native"
+        },
+        {
+          "include": "#tag-portal"
+        },
+        {
+          "include": "#tag-named-slot"
+        },
+        {
+          "include": "#tag-component"
+        }
+      ]
+    },
+    "directives": {
+      "patterns": [
+        {
+          "name": "meta.directive.let.gx",
+          "begin": "(@let)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s*(:)\\s*|\\s+)([^=]*?)\\s*(=)(?!=)",
+          "end": "$",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.directive.let.gx"
+            },
+            "2": {
+              "name": "variable.other.readwrite.let.gx"
+            },
+            "3": {
+              "name": "punctuation.separator.type.gx"
+            },
+            "4": {
+              "patterns": [
+                {
+                  "include": "source.go"
+                }
+              ]
+            },
+            "5": {
+              "name": "keyword.operator.assignment.gx"
+            }
+          },
+          "contentName": "meta.embedded.expression.go",
+          "patterns": [
+            {
+              "include": "#go-expression"
+            }
+          ]
+        },
+        {
+          "name": "meta.directive.if.gx",
+          "begin": "(@if|@else\\s+if)(?![\\w])\\s*",
+          "end": "(?<=\\})",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.conditional.gx"
+            }
+          },
+          "patterns": [
+            {
+              "name": "meta.block.gx",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.gx"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.gx"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#template-content"
+                }
+              ]
+            },
+            {
+              "contentName": "meta.embedded.expression.go",
+              "begin": "\\G",
+              "end": "(?=\\{)",
+              "patterns": [
+                {
+                  "include": "#go-expression"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "meta.directive.else.gx",
+          "begin": "(@else)(?![\\w])",
+          "end": "(?<=\\})",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.conditional.gx"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "name": "meta.block.gx",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.gx"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.gx"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#template-content"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "meta.directive.empty.gx",
+          "begin": "(@empty)(?![\\w])",
+          "end": "(?<=\\})",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.loop.empty.gx"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "name": "meta.block.gx",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.gx"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.gx"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#template-content"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "meta.directive.for.gx",
+          "begin": "(@for)(?![\\w])\\s*",
+          "end": "(?<=\\})",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.loop.for.gx"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "name": "meta.for-header.gx",
+              "begin": "\\(",
+              "end": "\\)",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.definition.begin.bracket.round.gx"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.definition.end.bracket.round.gx"
+                }
+              },
+              "contentName": "meta.embedded.expression.go",
+              "patterns": [
+                {
+                  "match": "\\G\\s*([A-Za-z_][A-Za-z0-9_]*)(?:\\s*(,)\\s*([A-Za-z_][A-Za-z0-9_]*))?\\s+(?=of\\b)",
+                  "captures": {
+                    "1": {
+                      "name": "variable.other.loop.item.gx"
+                    },
+                    "2": {
+                      "name": "punctuation.separator.comma.gx"
+                    },
+                    "3": {
+                      "name": "variable.other.loop.index.gx"
+                    }
+                  }
+                },
+                {
+                  "match": "\\bof\\b",
+                  "name": "keyword.control.loop.of.gx"
+                },
+                {
+                  "match": "(;)\\s*(track)\\b",
+                  "captures": {
+                    "1": {
+                      "name": "punctuation.terminator.gx"
+                    },
+                    "2": {
+                      "name": "keyword.control.loop.track.gx"
+                    }
+                  }
+                },
+                {
+                  "match": "\\btrack\\b",
+                  "name": "keyword.control.loop.track.gx"
+                },
+                {
+                  "include": "#go-expression"
+                }
+              ]
+            },
+            {
+              "name": "meta.block.gx",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.gx"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.gx"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#template-content"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "meta.directive.switch.gx",
+          "begin": "(@switch)(?![\\w])\\s*",
+          "end": "(?<=\\})",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.switch.gx"
+            }
+          },
+          "patterns": [
+            {
+              "name": "meta.block.gx",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.gx"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.gx"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#template-content"
+                }
+              ]
+            },
+            {
+              "contentName": "meta.embedded.expression.go",
+              "begin": "\\G",
+              "end": "(?=\\{)",
+              "patterns": [
+                {
+                  "include": "#go-expression"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "meta.directive.case.gx",
+          "begin": "(@case)(?![\\w])\\s*",
+          "end": "(:)|(?<=\\})",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.case.gx"
+            }
+          },
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.separator.case.gx"
+            }
+          },
+          "patterns": [
+            {
+              "name": "meta.block.gx",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.gx"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.gx"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#template-content"
+                }
+              ]
+            },
+            {
+              "contentName": "meta.embedded.expression.go",
+              "begin": "\\G",
+              "end": "(?=\\{|:(?!=))",
+              "patterns": [
+                {
+                  "include": "#go-expression"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "meta.directive.default.gx",
+          "begin": "(@default)(?![\\w])",
+          "end": "(:)|(?<=\\})",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.default.gx"
+            }
+          },
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.separator.case.gx"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "name": "meta.block.gx",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.gx"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.gx"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#template-content"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "meta.directive.key.gx",
+          "begin": "(@key)(?![\\w])\\s*",
+          "end": "(?<=\\})",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.directive.key.gx"
+            }
+          },
+          "patterns": [
+            {
+              "name": "meta.block.gx",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.gx"
+                }
+              },
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.gx"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#template-content"
+                }
+              ]
+            },
+            {
+              "contentName": "meta.embedded.expression.go",
+              "begin": "\\G",
+              "end": "(?=\\{)",
+              "patterns": [
+                {
+                  "include": "#go-expression"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "tag-close": {
+      "name": "meta.tag.end.gx",
+      "match": "(</)(?:(TextureProgressBar|NinePatchRect|TextureButton|OptionButton|TabContainer|AspectRatio|CheckButton|ProgressBar|TextureRect|HSeparator|LinkButton|VSeparator|ColorRect|CheckBox|Foldable|ItemList|LineEdit|RichText|TextEdit|Control|HSlider|SpinBox|VSlider|Button|Center|HSplit|Margin|Scroll|TabBar|VSplit|Label|Panel|Flow|Grid|HBox|Tree|VBox)|(PortalTemplate|PortalOutlet|Portal|slot)|(:)([A-Za-z_][A-Za-z0-9_]*)|(?:([A-Za-z_][A-Za-z0-9_]*)(\\.))?([A-Za-z_][A-Za-z0-9_]*))(?![\\w.])\\s*(>)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.gx"
+        },
+        "2": {
+          "name": "entity.name.tag.widget.gx"
+        },
+        "3": {
+          "name": "entity.name.tag.portal.gx"
+        },
+        "4": {
+          "name": "punctuation.definition.slot.gx"
+        },
+        "5": {
+          "name": "entity.name.tag.slot.gx"
+        },
+        "6": {
+          "name": "entity.name.namespace.gx"
+        },
+        "7": {
+          "name": "punctuation.accessor.gx"
+        },
+        "8": {
+          "name": "entity.name.type.component.gx"
+        },
+        "9": {
+          "name": "punctuation.definition.tag.end.gx"
+        }
+      }
+    },
+    "tag-native": {
+      "name": "meta.tag.widget.gx",
+      "begin": "(<)(TextureProgressBar|NinePatchRect|TextureButton|OptionButton|TabContainer|AspectRatio|CheckButton|ProgressBar|TextureRect|HSeparator|LinkButton|VSeparator|ColorRect|CheckBox|Foldable|ItemList|LineEdit|RichText|TextEdit|Control|HSlider|SpinBox|VSlider|Button|Center|HSplit|Margin|Scroll|TabBar|VSplit|Label|Panel|Flow|Grid|HBox|Tree|VBox)(?![\\w.:\\[])",
+      "end": "(/>)|(>)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.gx"
+        },
+        "2": {
+          "name": "entity.name.tag.widget.gx"
+        }
+      },
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.self-close.gx"
+        },
+        "2": {
+          "name": "punctuation.definition.tag.end.gx"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#tag-attributes"
+        }
+      ]
+    },
+    "tag-portal": {
+      "name": "meta.tag.portal.gx",
+      "begin": "(<)(PortalTemplate|PortalOutlet|Portal|slot)(?![\\w.:])(?:(\\[)([^\\]]*)(\\]))?",
+      "end": "(/>)|(>)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.gx"
+        },
+        "2": {
+          "name": "entity.name.tag.portal.gx"
+        },
+        "3": {
+          "name": "punctuation.definition.begin.bracket.square.go"
+        },
+        "4": {
+          "patterns": [
+            {
+              "include": "source.go"
+            }
+          ]
+        },
+        "5": {
+          "name": "punctuation.definition.end.bracket.square.go"
+        }
+      },
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.self-close.gx"
+        },
+        "2": {
+          "name": "punctuation.definition.tag.end.gx"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#tag-attributes"
+        }
+      ]
+    },
+    "tag-named-slot": {
+      "name": "meta.tag.slot.gx",
+      "begin": "(<)(:)([A-Za-z_][A-Za-z0-9_]*)",
+      "end": "(/>)|(>)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.gx"
+        },
+        "2": {
+          "name": "punctuation.definition.slot.gx"
+        },
+        "3": {
+          "name": "entity.name.tag.slot.gx"
+        }
+      },
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.self-close.gx"
+        },
+        "2": {
+          "name": "punctuation.definition.tag.end.gx"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#tag-attributes"
+        }
+      ]
+    },
+    "tag-component": {
+      "name": "meta.tag.component.gx",
+      "begin": "(<)(?:([A-Za-z_][A-Za-z0-9_]*)(\\.))?([A-Za-z_][A-Za-z0-9_]*)(?:(\\[)([^\\]]*)(\\]))?",
+      "end": "(/>)|(>)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.gx"
+        },
+        "2": {
+          "name": "entity.name.namespace.gx"
+        },
+        "3": {
+          "name": "punctuation.accessor.gx"
+        },
+        "4": {
+          "name": "entity.name.type.component.gx"
+        },
+        "5": {
+          "name": "punctuation.definition.begin.bracket.square.go"
+        },
+        "6": {
+          "patterns": [
+            {
+              "include": "source.go"
+            }
+          ]
+        },
+        "7": {
+          "name": "punctuation.definition.end.bracket.square.go"
+        }
+      },
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.self-close.gx"
+        },
+        "2": {
+          "name": "punctuation.definition.tag.end.gx"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#tag-attributes"
+        }
+      ]
+    },
+    "tag-attributes": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#go-brace-expression"
+        },
+        {
+          "include": "#strings"
+        },
+        {
+          "match": "(=)\\s*([^\\s\\\"`{/>][^\\s>]*?)(?=\\s|/>|>|$)",
+          "captures": {
+            "1": {
+              "name": "keyword.operator.assignment.gx"
+            },
+            "2": {
+              "name": "string.unquoted.attribute-value.gx",
+              "patterns": [
+                {
+                  "include": "#duration"
+                },
+                {
+                  "include": "#number"
+                },
+                {
+                  "match": "\\b(true|false)\\b",
+                  "name": "constant.language.boolean.gx"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "match": "=",
+          "name": "keyword.operator.assignment.gx"
+        },
+        {
+          "name": "meta.attribute.animation.gx",
+          "match": "(@)(transition|tween)(?:(:)([A-Za-z_][\\w-]*))?(?![\\w])",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.directive.gx"
+            },
+            "2": {
+              "name": "keyword.other.directive.$2.gx"
+            },
+            "3": {
+              "name": "punctuation.separator.colon.gx"
+            },
+            "4": {
+              "name": "entity.other.attribute-name.gx"
+            }
+          }
+        },
+        {
+          "name": "entity.other.attribute-name.event.gx",
+          "match": "(@)([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.event.gx"
+            }
+          }
+        },
+        {
+          "name": "meta.attribute.let.gx",
+          "match": "(?<![\\w-])(let)(:)([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.let.gx"
+            },
+            "2": {
+              "name": "punctuation.separator.colon.gx"
+            },
+            "3": {
+              "name": "variable.parameter.let.gx"
+            }
+          }
+        },
+        {
+          "name": "meta.attribute.prefixed.gx",
+          "match": "(?<![\\w-])(model|class|raw)(:)([A-Za-z_][\\w-]*)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.attribute.$1.gx"
+            },
+            "2": {
+              "name": "punctuation.separator.colon.gx"
+            },
+            "3": {
+              "name": "entity.other.attribute-name.gx"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w-])ref(?![\\w-])",
+          "name": "keyword.other.ref.gx"
+        },
+        {
+          "match": "(?<![\\w-])[A-Za-z_][\\w-]*",
+          "name": "entity.other.attribute-name.gx"
+        }
+      ]
+    },
+    "implicit-vars": {
+      "match": "(\\$)(event|index|count|first|last|even|odd)(?![\\w])",
+      "name": "variable.language.implicit.gx",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.variable.gx"
+        }
+      }
+    },
+    "go-brace-expression": {
+      "name": "meta.interpolation.gx",
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.begin.gx"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.end.gx"
+        }
+      },
+      "contentName": "meta.embedded.expression.go",
+      "patterns": [
+        {
+          "include": "#go-expression"
+        }
+      ]
+    },
+    "go-expression": {
+      "patterns": [
+        {
+          "include": "#implicit-vars"
+        },
+        {
+          "include": "#go-nested-braces"
+        },
+        {
+          "include": "#go-nested-parens"
+        },
+        {
+          "include": "#go-nested-brackets"
+        },
+        {
+          "include": "source.go"
+        }
+      ]
+    },
+    "go-nested-braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.begin.bracket.curly.go"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.end.bracket.curly.go"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#go-expression"
+        }
+      ]
+    },
+    "go-nested-parens": {
+      "begin": "\\(",
+      "end": "\\)",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.begin.bracket.round.go"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.end.bracket.round.go"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#go-expression"
+        }
+      ]
+    },
+    "go-nested-brackets": {
+      "begin": "\\[",
+      "end": "\\]",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.begin.bracket.square.go"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.end.bracket.square.go"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#go-expression"
+        }
+      ]
+    }
+  }
+}

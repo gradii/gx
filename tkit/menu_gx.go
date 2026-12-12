@@ -127,32 +127,39 @@ func (_v TMenu) WithTestID(id string) TMenu {
 	return _v
 }
 
+//line menu.gx:5
 func (u TMenu) Mount(m *runtime.Assembler) {
 //line menu.gx:7
 	u.Items = u.Items.WithDefault(nil)
+//line menu_gx.go:135
 	_b := &_tMenuRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TMenu, u.Mods, func(_ctx *runtime.Ctx) {
 //line menu.gx:6
 		u.Open = runtime.UseModel(_ctx, u.Open, false)
+//line menu_gx.go:140
 		u.Init(_ctx)
 	})
 	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, style.LayoutSpec{}, u.Mods, false)
 //line menu.gx:27
 	m.BindControlRef(&u.rootRef, _n0)
+//line menu_gx.go:146
 	runtime.SetStatic(m, _n0, schema.PropGap, 0)
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
 //line menu.gx:28
 			return u.Trigger != nil
+//line menu_gx.go:152
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_n0 := m.ElemBegin(schema.HBox)
 //line menu.gx:29
 			m.BindControlRef(&u.triggerRef, _n0)
+//line menu_gx.go:158
 			runtime.On(m, _n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 				_ = _ev
 //line menu.gx:29
 				u.onKeyDown(_ev)
+//line menu_gx.go:163
 			})
 			m.Project(u.Trigger)
 			m.ElemEnd()
@@ -162,6 +169,7 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 		Cond: runtime.Fn(func() bool {
 //line menu.gx:33
 			return u.Open.Get()
+//line menu_gx.go:173
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			m.MountPortal("popover", runtime.ViewFunc(func(m *runtime.Assembler) {
@@ -169,10 +177,12 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 				m.Host().SetTestID(_n0, "tmenu-panel")
 //line menu.gx:35
 				m.BindControlRef(&u.menuRef, _n0)
+//line menu_gx.go:181
 				runtime.On(m, _n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 					_ = _ev
 //line menu.gx:35
 					u.onKeyDown(_ev)
+//line menu_gx.go:186
 				})
 				_n1 := m.ElemBegin(schema.VBox)
 				runtime.SetStatic(m, _n1, schema.PropGap, 2)
@@ -182,6 +192,7 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 					_for1.Watch(func() {
 //line menu.gx:37
 						_items1 := u.entries()
+//line menu_gx.go:196
 						if len(_items1) == 0 {
 							_for1.ClearToEmpty()
 							return
@@ -190,6 +201,7 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 						_ = ent
 //line menu.gx:37
 						_firstKey := ent.Key
+//line menu_gx.go:205
 						_keys := runtime.AcquireKeyBuf(&_for1, _firstKey, len(_items1))
 						for _i := range _items1 {
 							ent := _items1[_i]
@@ -205,6 +217,7 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 									_ = ent
 //line menu.gx:38
 									return ent.Item.Separator
+//line menu_gx.go:221
 								}),
 								Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 									ent := runtime.RowVal(_row1, _items1[0])
@@ -218,12 +231,14 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 								_sb.n0 = m.ElemBegin(schema.Button)
 //line menu.gx:42
 								m.BindControlRef(u.bindItemRef(ent.Key), _sb.n0)
+//line menu_gx.go:235
 								runtime.SetStatic(m, _sb.n0, schema.PropAlign, 0)
 								runtime.OnAction(m, _sb.n0, schema.EvClick, func() {
 									ent := runtime.RowVal(_row1, _items1[0])
 									_ = ent
 //line menu.gx:50
 									u.pick(ent.Item.ID)
+//line menu_gx.go:242
 								})
 								runtime.On(m, _sb.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 									_ = _ev
@@ -231,6 +246,7 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 									_ = ent
 //line menu.gx:51
 									u.onKeyDown(_ev)
+//line menu_gx.go:250
 								})
 								m.MountConditional([]runtime.CondClause{{
 									Cond: runtime.Fn(func() bool {
@@ -238,6 +254,7 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 										_ = ent
 //line menu.gx:53
 										return ent.ShortcutText != ""
+//line menu_gx.go:258
 									}),
 									Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 										_sb := &_tMenuSubBlock1{}
@@ -251,6 +268,7 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 											_ = ent
 //line menu.gx:59
 											_v0 := ent.ShortcutText
+//line menu_gx.go:272
 											if !_sb.init || _v0 != _sb.prev0 {
 												_sb.prev0 = _v0
 												_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -267,10 +285,12 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 									var _cMask0 uint8
 //line menu.gx:44
 									if ent.ShortcutText != "" {
+//line menu_gx.go:289
 										_cMask0 |= 1 << 0
 									}
 //line menu.gx:45
 									if ent.Index == u.activeIdx.Get() {
+//line menu_gx.go:294
 										_cMask0 |= 1 << 1
 									}
 									if !_sb.init || _cMask0 != _sb.prevClass0 {
@@ -281,6 +301,7 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 									_v0 := ent.Item.Label
 //line menu.gx:49
 									_v1 := ent.Item.Disabled
+//line menu_gx.go:305
 									if !_sb.init || _v0 != _sb.prev0 {
 										_sb.prev0 = _v0
 										_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -308,6 +329,7 @@ func (u TMenu) Mount(m *runtime.Assembler) {
 					OnMount: u.onPopupMount,
 //line menu.gx:71
 					OnUnmount: u.clearOverlay}).Mount(m)
+//line menu_gx.go:333
 				m.ElemEnd()
 			}), anim.Fade(100*1_000_000))
 		}),

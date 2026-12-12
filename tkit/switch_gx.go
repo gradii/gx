@@ -55,25 +55,30 @@ func (_v TSwitch) WithTestID(id string) TSwitch {
 	return _v
 }
 
+//line switch.gx:3
 func (u TSwitch) Mount(m *runtime.Assembler) {
 //line switch.gx:5
 	u.Label = u.Label.WithDefault("")
 //line switch.gx:6
 	u.Disabled = u.Disabled.WithDefault(false)
+//line switch_gx.go:65
 	_b := &_tSwitchRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TSwitch, u.Mods, func(_ctx *runtime.Ctx) {
 //line switch.gx:4
 		u.Checked = runtime.UseModel(_ctx, u.Checked, false)
+//line switch_gx.go:70
 	})
 	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.CheckButton, nil, style.LayoutSpec{}, u.Mods, false)
 //line switch.gx:8
 	runtime.BindModel(m, _b.n0, schema.ModelPressed, u.Checked)
+//line switch_gx.go:75
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line switch.gx:8
 		_v0 := u.Label.Get()
 //line switch.gx:8
 		_v1 := u.Disabled.Get()
+//line switch_gx.go:82
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n0, schema.PropText.ID, _v0)

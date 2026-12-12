@@ -118,6 +118,7 @@ func (_v StatCard) WithTestID(id string) StatCard {
 	return _v
 }
 
+//line stat_card.gx:4
 func (u StatCard) Mount(m *runtime.Assembler) {
 //line stat_card.gx:5
 	u.Label = u.Label.WithDefault("")
@@ -127,12 +128,14 @@ func (u StatCard) Mount(m *runtime.Assembler) {
 	u.Subtext = u.Subtext.WithDefault("")
 //line stat_card.gx:8
 	u.Tone = u.Tone.WithDefault("accent")
+//line stat_card_gx.go:132
 	_b := &_statCardRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_StatCard, u.Mods, nil)
 	_b.n0 = m.ElemBeginRoot(&_b.BlockHead, schema.Panel, nil, style.LayoutSpec{}, u.Mods, true)
 	runtime.OnAction(m, _b.n0, schema.EvClick, func() {
 //line stat_card.gx:34
 		u.Click.Emit(m.Runtime())
+//line stat_card_gx.go:139
 	})
 	_n0 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_StatCard_1)
 	runtime.SetStatic(m, _n0, schema.PropGap, 2)
@@ -142,6 +145,7 @@ func (u StatCard) Mount(m *runtime.Assembler) {
 		Cond: runtime.Fn(func() bool {
 //line stat_card.gx:39
 			return u.Subtext.Get() != ""
+//line stat_card_gx.go:149
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_sb := &_statCardSubBlock1{}
@@ -150,6 +154,7 @@ func (u StatCard) Mount(m *runtime.Assembler) {
 			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line stat_card.gx:40
 				_v0 := u.Subtext.Get()
+//line stat_card_gx.go:158
 				if !_sb.init || _v0 != _sb.prev0 {
 					_sb.prev0 = _v0
 					_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -164,18 +169,22 @@ func (u StatCard) Mount(m *runtime.Assembler) {
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line stat_card.gx:27
 		tone := u.Tone.Get()
+//line stat_card_gx.go:173
 		_ = tone
 		_cMask0 := runtime.ExtCondMask(u.Mods)
 //line stat_card.gx:30
 		if tone == "accent" {
+//line stat_card_gx.go:178
 			_cMask0 |= 1 << 0
 		}
 //line stat_card.gx:31
 		if tone == "success" {
+//line stat_card_gx.go:183
 			_cMask0 |= 1 << 1
 		}
 //line stat_card.gx:32
 		if tone == "warn" {
+//line stat_card_gx.go:188
 			_cMask0 |= 1 << 2
 		}
 		if !_b.init || _cMask0 != _b.prevClass0 {
@@ -186,6 +195,7 @@ func (u StatCard) Mount(m *runtime.Assembler) {
 		_v0 := u.Label.Get()
 //line stat_card.gx:38
 		_v1 := u.Value.Get()
+//line stat_card_gx.go:199
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n1, schema.PropText.ID, _v0)

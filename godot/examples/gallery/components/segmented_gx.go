@@ -83,13 +83,16 @@ func (_v SegmentedControl) WithTestID(id string) SegmentedControl {
 	return _v
 }
 
+//line segmented.gx:4
 func (u SegmentedControl) Mount(m *runtime.Assembler) {
 //line segmented.gx:5
 	u.Options = u.Options.WithDefault(nil)
+//line segmented_gx.go:91
 	_b := &_segmentedControlRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_SegmentedControl, u.Mods, func(_ctx *runtime.Ctx) {
 //line segmented.gx:6
 		u.Value = runtime.UseModel(_ctx, u.Value, "")
+//line segmented_gx.go:96
 		u.Init(_ctx)
 	})
 	m.ElemBeginRoot(&_b.BlockHead, schema.Panel, _gxClasses_SegmentedControl_0, style.LayoutSpec{}, u.Mods, false)
@@ -101,6 +104,7 @@ func (u SegmentedControl) Mount(m *runtime.Assembler) {
 		_for1.Watch(func() {
 //line segmented.gx:27
 			_items1 := u.Options.Get()
+//line segmented_gx.go:108
 			if len(_items1) == 0 {
 				_for1.ClearToEmpty()
 				return
@@ -109,6 +113,7 @@ func (u SegmentedControl) Mount(m *runtime.Assembler) {
 			_ = opt
 //line segmented.gx:27
 			_firstKey := opt.Value
+//line segmented_gx.go:117
 			_keys := runtime.AcquireKeyBuf(&_for1, _firstKey, len(_items1))
 			for _i := range _items1 {
 				opt := _items1[_i]
@@ -125,6 +130,7 @@ func (u SegmentedControl) Mount(m *runtime.Assembler) {
 					_ = opt
 //line segmented.gx:28
 					u.pick(opt.Value)
+//line segmented_gx.go:134
 				})
 				_host := m.Host()
 				m.WatchBlock(m.CurrentBlock(), false, func() {
@@ -133,6 +139,7 @@ func (u SegmentedControl) Mount(m *runtime.Assembler) {
 					var _cMask0 uint8
 //line segmented.gx:28
 					if u.Value.Get() == opt.Value {
+//line segmented_gx.go:143
 						_cMask0 |= 1 << 0
 					}
 					if !_sb.init || _cMask0 != _sb.prevClass0 {
@@ -141,6 +148,7 @@ func (u SegmentedControl) Mount(m *runtime.Assembler) {
 					}
 //line segmented.gx:28
 					_v0 := opt.Label
+//line segmented_gx.go:152
 					if !_sb.init || _v0 != _sb.prev0 {
 						_sb.prev0 = _v0
 						_host.SetString(_sb.n0, schema.PropText.ID, _v0)

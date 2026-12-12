@@ -79,6 +79,7 @@ func (_v ColonyKpiStrip) WithTestID(id string) ColonyKpiStrip {
 	return _v
 }
 
+//line kpi_strip.gx:10
 func (u ColonyKpiStrip) Mount(m *runtime.Assembler) {
 //line kpi_strip.gx:11
 	u.ProjectName = u.ProjectName.WithDefault("")
@@ -92,17 +93,20 @@ func (u ColonyKpiStrip) Mount(m *runtime.Assembler) {
 	u.CompletedTasks = u.CompletedTasks.WithDefault(0)
 //line kpi_strip.gx:16
 	u.TotalTasks = u.TotalTasks.WithDefault(0)
+//line kpi_strip_gx.go:97
 	_b := &_colonyKpiStripRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_ColonyKpiStrip, u.Mods, nil)
 //line kpi_strip.gx:19
 	_let1 := m.Runtime().NewComputed(func() string {
 //line kpi_strip.gx:19
 		return u.ProjectName.Get()
+//line kpi_strip_gx.go:104
 	})
 //line kpi_strip.gx:20
 	_let2 := m.Runtime().NewComputed(func() string {
 //line kpi_strip.gx:20
 		return "accent"
+//line kpi_strip_gx.go:110
 	})
 	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.HBox, nil, _gxLayout_ColonyKpiStrip_0, u.Mods, false)
 	runtime.SetStatic(m, _n0, schema.PropGap, 10)
@@ -110,40 +114,49 @@ func (u ColonyKpiStrip) Mount(m *runtime.Assembler) {
 	(components.StatCard{Label: runtime.V("ACTIVE COLONY"), Value: runtime.LazyProp(m, func() string {
 //line kpi_strip.gx:24
 		return (_let1.Get())
+//line kpi_strip_gx.go:118
 	}), Subtext: runtime.V("Click -> Inputs & Overlays"), Tone: runtime.V("accent"),
 		Click: func() {
 //line kpi_strip.gx:27
 			u.SelectTab.Emit(m.Runtime(), "controls")
+//line kpi_strip_gx.go:123
 		}}).Mount(m)
 //line kpi_strip.gx:29
 	(components.StatCard{Label: runtime.V("AUDIO OUTPUT (@tween)"), Value: runtime.LazyProp(m, func() string {
 //line kpi_strip.gx:31
 		return fmt.Sprintf("%.0f%%", u.Volume.Get())
+//line kpi_strip_gx.go:129
 	}), Subtext: runtime.V("C++ SceneTree cubic meter"), Tone: runtime.LazyProp(m, func() string {
 //line kpi_strip.gx:33
 		return (_let2.Get())
+//line kpi_strip_gx.go:133
 	}),
 		Click: func() {
 //line kpi_strip.gx:34
 			u.SelectTab.Emit(m.Runtime(), "controls")
+//line kpi_strip_gx.go:138
 		}}).Mount(m)
 //line kpi_strip.gx:36
 	(components.StatCard{Label: runtime.V("TELEPORTED POD"), Value: runtime.LazyProp(m, func() string {
 //line kpi_strip.gx:38
 		return fmt.Sprintf("Bay %s · %d ticks", u.PodBay.Get(), u.PodTicks.Get())
+//line kpi_strip_gx.go:144
 	}), Subtext: runtime.V("Click -> Portals & C++ Choreography"), Tone: runtime.V("success"),
 		Click: func() {
 //line kpi_strip.gx:41
 			u.SelectTab.Emit(m.Runtime(), "portals")
+//line kpi_strip_gx.go:149
 		}}).Mount(m)
 //line kpi_strip.gx:43
 	(components.StatCard{Label: runtime.V("MISSION CHECKLIST"), Value: runtime.LazyProp(m, func() string {
 //line kpi_strip.gx:45
 		return fmt.Sprintf("%d / %d Done", u.CompletedTasks.Get(), u.TotalTasks.Get())
+//line kpi_strip_gx.go:155
 	}), Subtext: runtime.V("Click -> Hierarchy & Task Board"), Tone: runtime.V("warn"),
 		Click: func() {
 //line kpi_strip.gx:49
 			u.SelectTab.Emit(m.Runtime(), "hierarchy")
+//line kpi_strip_gx.go:160
 		}, Mods: runtime.Mods{TestID: "kpi-card-tasks"}}).Mount(m)
 	m.ElemEnd()
 	m.LeaveAOT()

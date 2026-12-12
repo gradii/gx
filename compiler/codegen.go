@@ -517,6 +517,11 @@ func GenerateWithOptions(file *FileAST, opts CompileOptions) (*CompileResult, er
 	if err != nil {
 		return nil, fmt.Errorf("formatting generated Go code failed: %w\n--- raw generated source ---\n%s", err, header.String())
 	}
+	goFilename := strings.TrimSuffix(file.Filename, filepath.Ext(file.Filename)) + "_gx.go"
+	formatted, err = insertLineResets(formatted, file.Filename, goFilename)
+	if err != nil {
+		return nil, err
+	}
 
 	var scaffoldBytes []byte
 	if hasStateful {
@@ -614,6 +619,9 @@ func (gc *genCtx) emitComponent() (string, error) {
 	gc.extraDecls.WriteString("}\n\n")
 
 	recv := c.Receiver
+	// Attribute the Mount entry PC (prologue / breakpoint on the `component` line)
+	// to the .gx declaration; insertLineResets restores *_gx.go attribution after it.
+	fmt.Fprintf(&b, "//line %s:%d\n", gc.file.Filename, c.Line)
 	fmt.Fprintf(&b, "func (%s %s%s) Mount(m *%s.Assembler) {\n", recv, c.Name, c.TypeArgs, rt)
 	for _, p := range c.Params {
 		if p.Kind == ParamIn && p.DefaultExpr != "" {

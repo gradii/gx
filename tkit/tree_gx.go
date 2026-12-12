@@ -70,7 +70,9 @@ func (_v TTree) WithTestID(id string) TTree {
 	return _v
 }
 
+//line tree.gx:3
 func (u TTree) Mount(m *runtime.Assembler) {
+//line tree_gx.go:76
 	_b := &_tTreeRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TTree, u.Mods, nil)
 	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.Tree, nil, _gxLayout_TTree_0, u.Mods, false)
@@ -78,21 +80,25 @@ func (u TTree) Mount(m *runtime.Assembler) {
 		_ = _ev
 //line tree.gx:12
 		u.Select.Emit(m.Runtime(), _ev)
+//line tree_gx.go:84
 	})
 	runtime.On(m, _b.n0, schema.EvTreeCollapse, func(_ev schema.TreeCollapseEvent) {
 		_ = _ev
 //line tree.gx:13
 		u.Collapse.Emit(m.Runtime(), _ev)
+//line tree_gx.go:90
 	})
 	runtime.On(m, _b.n0, schema.EvTreeButton, func(_ev schema.TreeButtonEvent) {
 		_ = _ev
 //line tree.gx:14
 		u.ButtonClick.Emit(m.Runtime(), _ev)
+//line tree_gx.go:96
 	})
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line tree.gx:10
 		_v0 := u.Spec.Get()
+//line tree_gx.go:102
 		if !_b.init || !schema.EqualTreeSpec(_v0, _b.prev0) {
 			_b.prev0 = _v0
 			schema.PropTreeSpec.Apply(_host, _b.n0, _v0)

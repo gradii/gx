@@ -121,36 +121,43 @@ func (_v CommandPalette) WithTestID(id string) CommandPalette {
 	return _v
 }
 
+//line command_palette.gx:6
 func (u CommandPalette) Mount(m *runtime.Assembler) {
 //line command_palette.gx:8
 	u.Commands = u.Commands.WithDefault(nil)
+//line command_palette_gx.go:129
 	_b := &_commandPaletteRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_CommandPalette, u.Mods, func(_ctx *runtime.Ctx) {
 //line command_palette.gx:7
 		u.Open = runtime.UseModel(_ctx, u.Open, false)
+//line command_palette_gx.go:134
 		u.Init(_ctx)
 	})
 //line command_palette.gx:34
 	(tkit.TDialog{
 //line command_palette.gx:34
 		Open: u.Open, Title: runtime.V("Command Palette (Arrow Keys + Enter)"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line command_palette_gx.go:141
 			_n0 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_CommandPalette_0)
 			runtime.SetStatic(m, _n0, schema.PropGap, 8)
 			_n1 := m.ElemLeaf(schema.LineEdit, _gxClasses_CommandPalette_0, _gxLayout_CommandPalette_1)
 			m.Host().SetTestID(_n1, "cmd-palette-input")
 //line command_palette.gx:38
 			runtime.BindModel(m, _n1, schema.ModelText, runtime.ToModel(u.query))
+//line command_palette_gx.go:148
 			runtime.SetStatic(m, _n1, schema.PropPlaceholder, "Filter commands, tabs, or actions...")
 			runtime.SetStatic(m, _n1, schema.PropAutoFocus, true)
 			runtime.On(m, _n1, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 				_ = _ev
 //line command_palette.gx:43
 				u.onKeyDown(_ev)
+//line command_palette_gx.go:155
 			})
 			runtime.On(m, _n1, schema.EvTextSubmit, func(_ev string) {
 				_ = _ev
 //line command_palette.gx:44
 				u.submitActive()
+//line command_palette_gx.go:161
 			})
 			_n2 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_CommandPalette_2)
 			runtime.SetStatic(m, _n2, schema.PropGap, 4)
@@ -163,6 +170,7 @@ func (u CommandPalette) Mount(m *runtime.Assembler) {
 				_for1.Watch(func() {
 //line command_palette.gx:47
 					_items1 := u.filteredRows()
+//line command_palette_gx.go:174
 					if len(_items1) == 0 {
 						_for1.ClearToEmpty()
 						return
@@ -171,6 +179,7 @@ func (u CommandPalette) Mount(m *runtime.Assembler) {
 					_ = row
 //line command_palette.gx:47
 					_firstKey := row.Cmd.ID
+//line command_palette_gx.go:183
 					_keys := runtime.AcquireKeyBuf(&_for1, _firstKey, len(_items1))
 					for _i := range _items1 {
 						row := _items1[_i]
@@ -187,6 +196,7 @@ func (u CommandPalette) Mount(m *runtime.Assembler) {
 							_ = row
 //line command_palette.gx:48
 							u.runID(row.Cmd.ID)
+//line command_palette_gx.go:200
 						})
 						_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_CommandPalette_3)
 						runtime.SetStatic(m, _n0, schema.PropGap, 8)
@@ -198,6 +208,7 @@ func (u CommandPalette) Mount(m *runtime.Assembler) {
 								_ = row
 //line command_palette.gx:52
 								return row.Cmd.Shortcut != ""
+//line command_palette_gx.go:212
 							}),
 							Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 								_sb := &_commandPaletteSubBlock1{}
@@ -210,6 +221,7 @@ func (u CommandPalette) Mount(m *runtime.Assembler) {
 									_ = row
 //line command_palette.gx:53
 									_v0 := row.Cmd.Shortcut
+//line command_palette_gx.go:225
 									if !_sb.init || _v0 != _sb.prev0 {
 										_sb.prev0 = _v0
 										_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -227,6 +239,7 @@ func (u CommandPalette) Mount(m *runtime.Assembler) {
 							var _cMask0 uint8
 //line command_palette.gx:48
 							if row.Active {
+//line command_palette_gx.go:243
 								_cMask0 |= 1 << 0
 							}
 							if !_sb.init || _cMask0 != _sb.prevClass0 {
@@ -237,6 +250,7 @@ func (u CommandPalette) Mount(m *runtime.Assembler) {
 							_v0 := row.Cmd.Category
 //line command_palette.gx:51
 							_v1 := row.Cmd.Label
+//line command_palette_gx.go:254
 							if !_sb.init || _v0 != _sb.prev0 {
 								_sb.prev0 = _v0
 								_host.SetString(_sb.n1, schema.PropText.ID, _v0)

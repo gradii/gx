@@ -82,9 +82,11 @@ func (_v TCard) WithTestID(id string) TCard {
 	return _v
 }
 
+//line card.gx:3
 func (u TCard) Mount(m *runtime.Assembler) {
 //line card.gx:4
 	u.Title = u.Title.WithDefault("")
+//line card_gx.go:90
 	_b := &_tCardRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TCard, u.Mods, nil)
 	m.ElemBeginRoot(&_b.BlockHead, schema.Panel, _gxClasses_TCard_0, style.LayoutSpec{}, u.Mods, false)
@@ -94,6 +96,7 @@ func (u TCard) Mount(m *runtime.Assembler) {
 		Cond: runtime.Fn(func() bool {
 //line card.gx:16
 			return u.Header != nil
+//line card_gx.go:100
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TCard_1)
@@ -105,6 +108,7 @@ func (u TCard) Mount(m *runtime.Assembler) {
 		Cond: runtime.Fn(func() bool {
 //line card.gx:20
 			return u.Title.Get() != ""
+//line card_gx.go:112
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_sb := &_tCardSubBlock1{}
@@ -113,6 +117,7 @@ func (u TCard) Mount(m *runtime.Assembler) {
 			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line card.gx:21
 				_v0 := u.Title.Get()
+//line card_gx.go:121
 				if !_sb.init || _v0 != _sb.prev0 {
 					_sb.prev0 = _v0
 					_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -129,6 +134,7 @@ func (u TCard) Mount(m *runtime.Assembler) {
 		Cond: runtime.Fn(func() bool {
 //line card.gx:26
 			return u.Footer != nil
+//line card_gx.go:138
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			m.ElemLeaf(schema.HSeparator, nil, style.LayoutSpec{})

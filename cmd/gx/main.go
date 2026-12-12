@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gradii/gx/compiler"
+	"github.com/gradii/gx/compiler/lsp"
 	"github.com/gradii/gx/compiler/vet"
 )
 
@@ -82,14 +84,53 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return 0
 
+	case "lsp":
+		if err := runLSP(args[1:], stdin, stdout, stderr); err != nil {
+			fmt.Fprintf(stderr, "gx lsp: %v\n", err)
+			return 1
+		}
+		return 0
+
 	default:
 		usage(stderr)
 		return 2
 	}
 }
 
+// runLSP parses `gx lsp` flags and serves LSP 3.17 over stdio (the default
+// transport, so `--stdio` is accepted but optional).
+func runLSP(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("lsp", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	_ = fs.Bool("stdio", true, "communicate over stdin/stdout (default transport)")
+	_ = fs.Int("clientProcessId", 0, "editor process id (accepted for vscode-languageclient compatibility)")
+	gopls := fs.String("gopls", "gopls", `gopls executable used for Go expression intelligence ("off" disables)`)
+	genOnSave := fs.Bool("generate-on-save", true, "regenerate <stem>_gx.go on disk after saving a valid .gx file")
+	logPath := fs.String("log", "", "append server trace logs to this file")
+	noVet := fs.Bool("no-vet", false, "skip go/types + GX1001-GX1008 vet diagnostics")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	opts := lsp.Options{
+		GoplsPath:       *gopls,
+		GenerateOnSave:  *genOnSave,
+		DiagnosticDelay: 150 * time.Millisecond,
+		DisableVet:      *noVet,
+	}
+	if *logPath != "" {
+		f, err := lsp.OpenLog(*logPath)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		opts.Log = f
+	}
+	return lsp.Serve(context.Background(), stdin, stdout, opts)
+}
+
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: gx <generate [--watch] | check [-no-vet] [-tests] | fmt [-w] [-l]> [paths...]")
+	fmt.Fprintln(w, "       gx lsp [--stdio] [--gopls=gopls] [--generate-on-save=true] [--log=<path>] [--no-vet]")
 }
 
 func normalizeRootPattern(raw string) (dir string, wildcard bool) {

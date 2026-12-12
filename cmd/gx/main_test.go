@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	stdruntime "runtime"
@@ -250,5 +251,58 @@ func (u *BadList) Init(c *runtime.Ctx) {
 	errBuf.Reset()
 	if code := run([]string{"check", "-no-vet", dir}, strings.NewReader(""), &out, &errBuf); code != 0 {
 		t.Fatalf("expected gx check -no-vet exit 0, got %d: %s", code, errBuf.String())
+	}
+}
+
+func lspFrame(body string) string {
+	return fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(body), body)
+}
+
+func TestCLILSPStdioLifecycle(t *testing.T) {
+	in := lspFrame(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}`) +
+		lspFrame(`{"jsonrpc":"2.0","method":"initialized","params":{}}`) +
+		lspFrame(`{"jsonrpc":"2.0","id":2,"method":"shutdown"}`) +
+		lspFrame(`{"jsonrpc":"2.0","method":"exit"}`)
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"lsp", "--stdio", "--gopls=off", "--generate-on-save=false", "--no-vet"}, strings.NewReader(in), &out, &errBuf); code != 0 {
+		t.Fatalf("gx lsp exit %d: %s", code, errBuf.String())
+	}
+	got := out.String()
+	for _, want := range []string{"Content-Length:", `"completionProvider"`, `"semanticTokensProvider"`, `"name":"gx-lsp"`, `"id":2`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("gx lsp output missing %q:\n%s", want, got)
+		}
+	}
+
+	// `--stdio` is optional; exit without shutdown is a non-zero exit (LSP spec).
+	out.Reset()
+	if code := run([]string{"lsp", "--gopls=off"}, strings.NewReader(lspFrame(`{"jsonrpc":"2.0","method":"exit"}`)), &out, &errBuf); code != 1 {
+		t.Fatalf("expected exit code 1 for exit-before-shutdown, got %d", code)
+	}
+	if code := run([]string{"lsp", "--bogus"}, strings.NewReader(""), &out, &errBuf); code == 0 {
+		t.Fatal("expected non-zero exit for unknown flag")
+	}
+
+	errBuf.Reset()
+	usage(&errBuf)
+	if !strings.Contains(errBuf.String(), "gx lsp [--stdio]") {
+		t.Errorf("usage missing lsp: %s", errBuf.String())
+	}
+}
+
+func TestCLILSPLogFile(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "gx-lsp.log")
+	in := lspFrame(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`) +
+		lspFrame(`{"jsonrpc":"2.0","id":2,"method":"bogus/method"}`) +
+		lspFrame(`{"jsonrpc":"2.0","id":3,"method":"shutdown"}`) + lspFrame(`{"jsonrpc":"2.0","method":"exit"}`)
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"lsp", "--gopls=off", "--log=" + logPath}, strings.NewReader(in), &out, &errBuf); code != 0 {
+		t.Fatalf("exit %d: %s", code, errBuf.String())
+	}
+	if _, err := os.Stat(logPath); err != nil {
+		t.Fatalf("log file not created: %v", err)
+	}
+	if !strings.Contains(out.String(), "-32601") {
+		t.Errorf("expected MethodNotFound reply: %s", out.String())
 	}
 }

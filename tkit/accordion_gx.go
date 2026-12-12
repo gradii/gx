@@ -86,13 +86,16 @@ func (_v TAccordion) WithTestID(id string) TAccordion {
 	return _v
 }
 
+//line accordion.gx:3
 func (u TAccordion) Mount(m *runtime.Assembler) {
 //line accordion.gx:4
 	u.Title = u.Title.WithDefault("")
+//line accordion_gx.go:94
 	_b := &_tAccordionRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TAccordion, u.Mods, func(_ctx *runtime.Ctx) {
 //line accordion.gx:5
 		u.Open = runtime.UseModel(_ctx, u.Open, true)
+//line accordion_gx.go:99
 		u.Init(_ctx)
 	})
 	m.ElemBeginRoot(&_b.BlockHead, schema.Panel, _gxClasses_TAccordion_0, _gxLayout_TAccordion_0, u.Mods, false)
@@ -104,11 +107,13 @@ func (u TAccordion) Mount(m *runtime.Assembler) {
 	runtime.OnAction(m, _b.n0, schema.EvClick, func() {
 //line accordion.gx:24
 		u.toggle()
+//line accordion_gx.go:111
 	})
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
 //line accordion.gx:25
 			return u.Header != nil
+//line accordion_gx.go:117
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			m.Project(u.Header)
@@ -119,6 +124,7 @@ func (u TAccordion) Mount(m *runtime.Assembler) {
 		Cond: runtime.Fn(func() bool {
 //line accordion.gx:29
 			return u.Open.Get()
+//line accordion_gx.go:128
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			m.ElemBeginStyled(schema.Panel, _gxClasses_TAccordion_2, _gxLayout_TAccordion_0)
@@ -135,6 +141,7 @@ func (u TAccordion) Mount(m *runtime.Assembler) {
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line accordion.gx:24
 		_v0 := u.headerText()
+//line accordion_gx.go:145
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n0, schema.PropText.ID, _v0)

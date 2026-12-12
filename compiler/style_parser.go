@@ -282,7 +282,7 @@ func recordColorTokenImports(val string, cat *Catalog, recordImport func(string)
 func CompileColorExpr(val string, cat *Catalog) (isToken bool, expr string, err error) {
 	val = strings.TrimSpace(val)
 	if strings.HasPrefix(val, "$") {
-		tokExpr, ok := cat.LookupColorToken(val)
+		tokExpr, ok := cat.LookupColorTokenExpr(val)
 		if !ok {
 			return false, "", fmt.Errorf("unknown design token color %q (register custom tokens via Catalog.RegisterColorToken)", val)
 		}

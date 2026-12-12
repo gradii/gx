@@ -55,25 +55,30 @@ func (_v TCheckbox) WithTestID(id string) TCheckbox {
 	return _v
 }
 
+//line checkbox.gx:3
 func (u TCheckbox) Mount(m *runtime.Assembler) {
 //line checkbox.gx:5
 	u.Label = u.Label.WithDefault("")
 //line checkbox.gx:6
 	u.Disabled = u.Disabled.WithDefault(false)
+//line checkbox_gx.go:65
 	_b := &_tCheckboxRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TCheckbox, u.Mods, func(_ctx *runtime.Ctx) {
 //line checkbox.gx:4
 		u.Checked = runtime.UseModel(_ctx, u.Checked, false)
+//line checkbox_gx.go:70
 	})
 	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.CheckBox, nil, style.LayoutSpec{}, u.Mods, false)
 //line checkbox.gx:8
 	runtime.BindModel(m, _b.n0, schema.ModelPressed, u.Checked)
+//line checkbox_gx.go:75
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line checkbox.gx:8
 		_v0 := u.Label.Get()
 //line checkbox.gx:8
 		_v1 := u.Disabled.Get()
+//line checkbox_gx.go:82
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n0, schema.PropText.ID, _v0)

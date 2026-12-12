@@ -27,8 +27,8 @@ gx_packages=("./tkit" "./godot/examples/gallery/components" "./godot/examples/ga
 run_vet() {
   echo "==> go version"
   go version
-  echo "==> verify runtime/*.go and portal/*[!_test].go <= 400 lines"
-  awk 'FNR == 1 { if (lines > 400) { printf "file exceeds 400 lines (%d): %s\n", lines, prev; bad = 1 } prev = FILENAME; lines = 0 } { lines++ } END { if (lines > 400) { printf "file exceeds 400 lines (%d): %s\n", lines, prev; bad = 1 } exit bad }' runtime/*.go portal/errors.go portal/errors_debug.go portal/portal.go portal/template_node.go portal/outlet.go portal/host_outlet.go
+  echo "==> verify runtime/*.go, portal/*[!_test].go, and compiler/lsp/*[!_test].go <= 400 lines"
+  awk 'FNR == 1 { if (lines > 400) { printf "file exceeds 400 lines (%d): %s\n", lines, prev; bad = 1 } prev = FILENAME; lines = 0 } { lines++ } END { if (lines > 400) { printf "file exceeds 400 lines (%d): %s\n", lines, prev; bad = 1 } exit bad }' runtime/*.go portal/errors.go portal/errors_debug.go portal/portal.go portal/template_node.go portal/outlet.go portal/host_outlet.go $(ls compiler/lsp/*.go | grep -v '_test\.go$')
   echo "==> CGO_ENABLED=0 go vet ./..."
   GOWORK=off CGO_ENABLED=0 go vet ./...
   echo "==> CGO_ENABLED=0 go vet -tags=sigdebug ./..."

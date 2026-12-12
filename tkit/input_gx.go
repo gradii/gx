@@ -132,6 +132,7 @@ func (_v TInput) WithTestID(id string) TInput {
 	return _v
 }
 
+//line input.gx:3
 func (u TInput) Mount(m *runtime.Assembler) {
 //line input.gx:5
 	u.Placeholder = u.Placeholder.WithDefault("")
@@ -147,10 +148,12 @@ func (u TInput) Mount(m *runtime.Assembler) {
 	u.Clearable = u.Clearable.WithDefault(false)
 //line input.gx:11
 	u.MaxLength = u.MaxLength.WithDefault(0)
+//line input_gx.go:152
 	_b := &_tInputRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TInput, u.Mods, func(_ctx *runtime.Ctx) {
 //line input.gx:4
 		u.Value = runtime.UseModel(_ctx, u.Value, "")
+//line input_gx.go:157
 	})
 	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, _gxLayout_TInput_0, u.Mods, false)
 	runtime.SetStatic(m, _n0, schema.PropGap, 4)
@@ -159,15 +162,18 @@ func (u TInput) Mount(m *runtime.Assembler) {
 	_b.n0 = m.ElemLeaf(schema.LineEdit, nil, style.LayoutSpec{})
 //line input.gx:36
 	runtime.BindModel(m, _b.n0, schema.ModelText, u.Value)
+//line input_gx.go:166
 	runtime.On(m, _b.n0, schema.EvTextSubmit, func(_ev string) {
 		_ = _ev
 //line input.gx:44
 		u.Submit.Emit(m.Runtime(), _ev)
+//line input_gx.go:171
 	})
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
 //line input.gx:46
 			return u.Clearable.Get() && u.Value.Get() != "" && !u.Disabled.Get()
+//line input_gx.go:177
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_n0 := m.ElemLeaf(schema.Button, _gxClasses_TInput_0, style.LayoutSpec{})
@@ -175,6 +181,7 @@ func (u TInput) Mount(m *runtime.Assembler) {
 			runtime.OnAction(m, _n0, schema.EvClick, func() {
 //line input.gx:47
 				u.Value.Set(m.Runtime(), "")
+//line input_gx.go:185
 			})
 		}),
 	}}, nil, anim.Transition{})
@@ -183,6 +190,7 @@ func (u TInput) Mount(m *runtime.Assembler) {
 		Cond: runtime.Fn(func() bool {
 //line input.gx:50
 			return u.Error.Get() != ""
+//line input_gx.go:194
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_sb := &_tInputSubBlock1{}
@@ -191,6 +199,7 @@ func (u TInput) Mount(m *runtime.Assembler) {
 			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line input.gx:51
 				_v0 := u.Error.Get()
+//line input_gx.go:203
 				if !_sb.init || _v0 != _sb.prev0 {
 					_sb.prev0 = _v0
 					_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -205,6 +214,7 @@ func (u TInput) Mount(m *runtime.Assembler) {
 		var _cMask0 uint8
 //line input.gx:35
 		if u.Error.Get() != "" {
+//line input_gx.go:218
 			_cMask0 |= 1 << 0
 		}
 		if !_b.init || _cMask0 != _b.prevClass0 {
@@ -223,6 +233,7 @@ func (u TInput) Mount(m *runtime.Assembler) {
 		_v4 := u.Secret.Get()
 //line input.gx:42
 		_v5 := u.MaxLength.Get()
+//line input_gx.go:237
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n0, schema.PropPlaceholder.ID, _v0)

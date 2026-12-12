@@ -47,7 +47,9 @@ func (_v MiniBadge) WithTestID(id string) MiniBadge {
 	return _v
 }
 
+//line probe.gx:9
 func (b MiniBadge) Mount(m *runtime.Assembler) {
+//line probe_gx.go:53
 	_b := &_miniBadgeRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_MiniBadge, b.Mods, nil)
 	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.Label, nil, style.LayoutSpec{}, b.Mods, false)
@@ -56,6 +58,7 @@ func (b MiniBadge) Mount(m *runtime.Assembler) {
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line probe.gx:12
 		_v0 := b.Label.Get()
+//line probe_gx.go:62
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n0, schema.PropText.ID, _v0)
@@ -111,7 +114,9 @@ func (_v StatsFourBindings) WithTestID(id string) StatsFourBindings {
 	return _v
 }
 
+//line probe.gx:15
 func (u StatsFourBindings) Mount(m *runtime.Assembler) {
+//line probe_gx.go:120
 	_b := &_statsFourBindingsRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_StatsFourBindings, u.Mods, func(_ctx *runtime.Ctx) {
 		u.Init(_ctx)
@@ -127,10 +132,12 @@ func (u StatsFourBindings) Mount(m *runtime.Assembler) {
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line probe.gx:21
 		stats := u.Calc()
+//line probe_gx.go:136
 		_ = stats
 		_cMask0 := runtime.ExtCondMask(u.Mods)
 //line probe.gx:22
 		if stats.Alert {
+//line probe_gx.go:141
 			_cMask0 |= 1 << 0
 		}
 		if !_b.init || _cMask0 != _b.prevClass0 {
@@ -143,6 +150,7 @@ func (u StatsFourBindings) Mount(m *runtime.Assembler) {
 		_v1 := stats.Tooltip
 //line probe.gx:24
 		_v2 := stats.Footer
+//line probe_gx.go:154
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n1, schema.PropText.ID, _v0)
@@ -201,7 +209,9 @@ func (_v CrossScopePanel) WithTestID(id string) CrossScopePanel {
 	return _v
 }
 
+//line probe.gx:28
 func (u CrossScopePanel) Mount(m *runtime.Assembler) {
+//line probe_gx.go:215
 	_b := &_crossScopePanelRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_CrossScopePanel, u.Mods, func(_ctx *runtime.Ctx) {
 		u.Init(_ctx)
@@ -210,6 +220,7 @@ func (u CrossScopePanel) Mount(m *runtime.Assembler) {
 	_let1 := m.Runtime().NewComputed(func() DerivedStats {
 //line probe.gx:29
 		return u.Calc()
+//line probe_gx.go:224
 	})
 	m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, style.LayoutSpec{}, u.Mods, false)
 	_b.n0 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
@@ -218,6 +229,7 @@ func (u CrossScopePanel) Mount(m *runtime.Assembler) {
 	(MiniBadge{Label: runtime.LazyProp(m, func() string {
 //line probe.gx:32
 		return (_let1.Get()).Badge
+//line probe_gx.go:233
 	})}).Mount(m)
 	_n0 := m.ElemLeaf(schema.Button, nil, style.LayoutSpec{})
 	m.Host().SetTestID(_n0, "cross-export-btn")
@@ -225,11 +237,13 @@ func (u CrossScopePanel) Mount(m *runtime.Assembler) {
 	runtime.OnAction(m, _n0, schema.EvClick, func() {
 //line probe.gx:33
 		u.RecordExport((_let1.Get()).Version)
+//line probe_gx.go:241
 	})
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
 //line probe.gx:34
 			return (_let1.Get()).ShowExtra
+//line probe_gx.go:247
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_sb := &_crossScopePanelSubBlock1{}
@@ -239,9 +253,11 @@ func (u CrossScopePanel) Mount(m *runtime.Assembler) {
 			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line probe.gx:35
 				extra := (_let1.Get()).Footer + "!"
+//line probe_gx.go:257
 				_ = extra
 //line probe.gx:36
 				_v0 := extra
+//line probe_gx.go:261
 				if !_sb.init || _v0 != _sb.prev0 {
 					_sb.prev0 = _v0
 					_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -256,6 +272,7 @@ func (u CrossScopePanel) Mount(m *runtime.Assembler) {
 		_for1.Watch(func() {
 //line probe.gx:38
 			_items1 := (_let1.Get()).Codes
+//line probe_gx.go:276
 			if len(_items1) == 0 {
 				_for1.ClearToEmpty()
 				return
@@ -264,6 +281,7 @@ func (u CrossScopePanel) Mount(m *runtime.Assembler) {
 			_ = code
 //line probe.gx:38
 			_firstKey := 0
+//line probe_gx.go:285
 			_keys := runtime.AcquireKeyBuf(&_for1, _firstKey, len(_items1))
 			for _i := range _items1 {
 				code := _items1[_i]
@@ -281,9 +299,11 @@ func (u CrossScopePanel) Mount(m *runtime.Assembler) {
 					_ = code
 //line probe.gx:39
 					indexedCode := code
+//line probe_gx.go:303
 					_ = indexedCode
 //line probe.gx:40
 					_v0 := indexedCode
+//line probe_gx.go:307
 					if !_sb.init || _v0 != _sb.prev0 {
 						_sb.prev0 = _v0
 						_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -300,6 +320,7 @@ func (u CrossScopePanel) Mount(m *runtime.Assembler) {
 		_ = stats
 //line probe.gx:31
 		_v0 := stats.Title
+//line probe_gx.go:324
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n0, schema.PropText.ID, _v0)
@@ -378,6 +399,7 @@ func (_v LexicalScopeAndTypedPanel) WithTestID(id string) LexicalScopeAndTypedPa
 	return _v
 }
 
+//line probe.gx:45
 func (u LexicalScopeAndTypedPanel) Mount(m *runtime.Assembler) {
 //line probe.gx:46
 	u.Width = u.Width.WithDefault(80)
@@ -387,17 +409,20 @@ func (u LexicalScopeAndTypedPanel) Mount(m *runtime.Assembler) {
 	u.Shift = u.Shift.WithDefault(3)
 //line probe.gx:49
 	u.ShowInner = u.ShowInner.WithDefault(true)
+//line probe_gx.go:413
 	_b := &_lexicalScopeAndTypedPanelRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_LexicalScopeAndTypedPanel, u.Mods, nil)
 //line probe.gx:52
 	_let1 := m.Runtime().NewComputed(func() float32 {
 //line probe.gx:52
 		return 0.5 * u.Width.Get()
+//line probe_gx.go:420
 	})
 //line probe.gx:53
 	_let2 := m.Runtime().NewComputed(func() time.Duration {
 //line probe.gx:53
 		return 2 * u.Timeout.Get()
+//line probe_gx.go:426
 	})
 //line probe.gx:54
 	_let3 := runtime.NewLiveProp(m, 2*time.Second)
@@ -405,11 +430,13 @@ func (u LexicalScopeAndTypedPanel) Mount(m *runtime.Assembler) {
 	_let4 := m.Runtime().NewComputed(func() time.Duration {
 //line probe.gx:55
 		return 3 * time.Second
+//line probe_gx.go:434
 	})
 //line probe.gx:56
 	_let5 := m.Runtime().NewComputed(func() uint64 {
 //line probe.gx:56
 		return uint64(1) << u.Shift.Get()
+//line probe_gx.go:440
 	})
 	m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, style.LayoutSpec{}, u.Mods, false)
 	m.ElemBegin(schema.HBox)
@@ -421,11 +448,13 @@ func (u LexicalScopeAndTypedPanel) Mount(m *runtime.Assembler) {
 	_let6 := m.Runtime().NewComputed(func() string {
 //line probe.gx:64
 		return "right"
+//line probe_gx.go:452
 	})
 //line probe.gx:65
 	_let7 := m.Runtime().NewComputed(func() string {
 //line probe.gx:65
 		return "ok"
+//line probe_gx.go:458
 	})
 	_b.n1 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
 	m.Host().SetTestID(_b.n1, "scope-right")
@@ -433,6 +462,7 @@ func (u LexicalScopeAndTypedPanel) Mount(m *runtime.Assembler) {
 		Cond: runtime.Fn(func() bool {
 //line probe.gx:67
 			return u.ShowInner.Get()
+//line probe_gx.go:466
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_sb := &_lexicalScopeAndTypedPanelSubBlock1{}
@@ -442,6 +472,7 @@ func (u LexicalScopeAndTypedPanel) Mount(m *runtime.Assembler) {
 			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line probe.gx:68
 				_v0 := fmt.Sprintf("%s/%s/%.0f/%v/%v/%v/%d", (_let6.Get()), (_let7.Get()), (_let1.Get()), (_let2.Get()), (_let3.Get()), (_let4.Get()), (_let5.Get()))
+//line probe_gx.go:476
 				if !_sb.init || _v0 != _sb.prev0 {
 					_sb.prev0 = _v0
 					_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -458,15 +489,19 @@ func (u LexicalScopeAndTypedPanel) Mount(m *runtime.Assembler) {
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line probe.gx:51
 		_lv1_tag := "root"
+//line probe_gx.go:493
 		_ = _lv1_tag
 //line probe.gx:54
 		fallbackDur := 2 * time.Second
+//line probe_gx.go:497
 		_ = fallbackDur
 //line probe.gx:59
 		_lv7_tag := _lv1_tag + "-left"
+//line probe_gx.go:501
 		_ = _lv7_tag
 //line probe.gx:60
 		var _lv8_aux int = 7
+//line probe_gx.go:505
 		_ = _lv8_aux
 		_lv9_tag := _let6.Get()
 		_ = _lv9_tag
@@ -478,6 +513,7 @@ func (u LexicalScopeAndTypedPanel) Mount(m *runtime.Assembler) {
 		_v1 := _lv9_tag + "#" + _lv10_aux
 //line probe.gx:71
 		_v2 := _lv1_tag
+//line probe_gx.go:517
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n0, schema.PropText.ID, _v0)
@@ -557,9 +593,11 @@ func (_v FiveCondFallbackCard) WithTestID(id string) FiveCondFallbackCard {
 	return _v
 }
 
+//line probe.gx:75
 func (u FiveCondFallbackCard) Mount(m *runtime.Assembler) {
 //line probe.gx:76
 	u.Mask = u.Mask.WithDefault(0)
+//line probe_gx.go:601
 	_b := &_fiveCondFallbackCardRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_FiveCondFallbackCard, u.Mods, nil)
 	m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, style.LayoutSpec{}, u.Mods, false)
@@ -575,22 +613,27 @@ func (u FiveCondFallbackCard) Mount(m *runtime.Assembler) {
 		var _cMask0 uint8
 //line probe.gx:92
 		if (u.Mask.Get() & 1) != 0 {
+//line probe_gx.go:617
 			_cMask0 |= 1 << 0
 		}
 //line probe.gx:93
 		if (u.Mask.Get() & 2) != 0 {
+//line probe_gx.go:622
 			_cMask0 |= 1 << 1
 		}
 //line probe.gx:94
 		if (u.Mask.Get() & 4) != 0 {
+//line probe_gx.go:627
 			_cMask0 |= 1 << 2
 		}
 //line probe.gx:95
 		if (u.Mask.Get() & 8) != 0 {
+//line probe_gx.go:632
 			_cMask0 |= 1 << 3
 		}
 //line probe.gx:96
 		if (u.Mask.Get() & 16) != 0 {
+//line probe_gx.go:637
 			_cMask0 |= 1 << 4
 		}
 		if !_b.init || _cMask0 != _b.prevClass0 {
@@ -600,22 +643,27 @@ func (u FiveCondFallbackCard) Mount(m *runtime.Assembler) {
 		var _cMask1 uint8
 //line probe.gx:102
 		if (u.Mask.Get() & 16) != 0 {
+//line probe_gx.go:647
 			_cMask1 |= 1 << 0
 		}
 //line probe.gx:103
 		if (u.Mask.Get() & 8) != 0 {
+//line probe_gx.go:652
 			_cMask1 |= 1 << 1
 		}
 //line probe.gx:104
 		if (u.Mask.Get() & 4) != 0 {
+//line probe_gx.go:657
 			_cMask1 |= 1 << 2
 		}
 //line probe.gx:105
 		if (u.Mask.Get() & 2) != 0 {
+//line probe_gx.go:662
 			_cMask1 |= 1 << 3
 		}
 //line probe.gx:106
 		if (u.Mask.Get() & 1) != 0 {
+//line probe_gx.go:667
 			_cMask1 |= 1 << 4
 		}
 		if !_b.init || _cMask1 != _b.prevClass1 {

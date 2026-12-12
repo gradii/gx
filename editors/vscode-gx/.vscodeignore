@@ -1,0 +1,9 @@
+**
+!package.json
+!README.md
+!language-configuration.json
+!syntaxes/gx.tmLanguage.json
+!dist/extension.js
+!images/icon.png
+!images/gx-file-dark.svg
+!images/gx-file-light.svg

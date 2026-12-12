@@ -109,6 +109,7 @@ func (_v GalleryHeader) WithTestID(id string) GalleryHeader {
 	return _v
 }
 
+//line header_bar.gx:10
 func (u GalleryHeader) Mount(m *runtime.Assembler) {
 //line header_bar.gx:11
 	u.ThemeLabel = u.ThemeLabel.WithDefault("")
@@ -118,17 +119,20 @@ func (u GalleryHeader) Mount(m *runtime.Assembler) {
 	u.Backend = u.Backend.WithDefault("")
 //line header_bar.gx:14
 	u.AutoSave = u.AutoSave.WithDefault(true)
+//line header_bar_gx.go:123
 	_b := &_galleryHeaderRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_GalleryHeader, u.Mods, nil)
 //line header_bar.gx:26
 	_let1 := m.Runtime().NewComputed(func() string {
 //line header_bar.gx:26
 		return "online"
+//line header_bar_gx.go:130
 	})
 //line header_bar.gx:27
 	_let2 := m.Runtime().NewComputed(func() string {
 //line header_bar.gx:27
 		return "Auto-Save ON"
+//line header_bar_gx.go:136
 	})
 	m.ElemBeginRoot(&_b.BlockHead, schema.Panel, _gxClasses_GalleryHeader_0, _gxLayout_GalleryHeader_0, u.Mods, false)
 	_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_GalleryHeader_0)
@@ -139,34 +143,41 @@ func (u GalleryHeader) Mount(m *runtime.Assembler) {
 		Cond: runtime.Fn(func() bool {
 //line header_bar.gx:31
 			return u.AutoSave.Get()
+//line header_bar_gx.go:147
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 //line header_bar.gx:32
 			(components.StatusPill{Label: runtime.LazyProp(m, func() string {
 //line header_bar.gx:32
 				return (_let2.Get())
+//line header_bar_gx.go:154
 			}), Tone: runtime.LazyProp(m, func() string {
 //line header_bar.gx:32
 				return (_let1.Get())
+//line header_bar_gx.go:158
 			}), Tooltip: runtime.V("Colony state auto-saves reactively")}).Mount(m)
 		}),
 	}}, runtime.ViewFunc(func(m *runtime.Assembler) {
 //line header_bar.gx:34
 		(components.StatusPill{Label: runtime.V("Auto-Save Paused"), Tone: runtime.V("warn"), Tooltip: runtime.V("Enable Auto-Save in Inputs & Overlays")}).Mount(m)
+//line header_bar_gx.go:164
 	}), anim.Transition{})
 //line header_bar.gx:36
 	(components.StatusPill{Label: runtime.LazyProp(m, func() string {
 //line header_bar.gx:36
 		return u.Backend.Get()
+//line header_bar_gx.go:170
 	}), Tone: runtime.V("accent"), Tooltip: runtime.V("Active target host backend")}).Mount(m)
 	_b.n0 = m.ElemLeaf(schema.Label, _gxClasses_GalleryHeader_2, _gxLayout_GalleryHeader_0)
 //line header_bar.gx:38
 	(tkit.TTooltip{Text: runtime.V("Open searchable Command Palette (Cmd/Ctrl+P)"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
 //line header_bar.gx:39
 		(tkit.TButton{Label: runtime.V("Commands ⌘P"),
+//line header_bar_gx.go:177
 			Click: func() {
 //line header_bar.gx:39
 				u.OpenPalette.Emit(m.Runtime())
+//line header_bar_gx.go:181
 			}, Mods: runtime.Mods{TestID: "btn-open-palette"}}).Mount(m)
 	})}).Mount(m)
 //line header_bar.gx:41
@@ -175,19 +186,23 @@ func (u GalleryHeader) Mount(m *runtime.Assembler) {
 		(tkit.TButton{Label: runtime.LazyProp(m, func() string {
 //line header_bar.gx:42
 			return u.ToggleThemeText.Get()
+//line header_bar_gx.go:190
 		}),
 			Click: func() {
 //line header_bar.gx:42
 				u.ToggleTheme.Emit(m.Runtime())
+//line header_bar_gx.go:195
 			}, Mods: runtime.Mods{TestID: "btn-toggle-theme"}}).Mount(m)
 	})}).Mount(m)
 //line header_bar.gx:44
 	(tkit.TTooltip{Text: runtime.V("Push a reactive notification to bottom-right TToastViewport"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
 //line header_bar.gx:45
 		(tkit.TButton{Label: runtime.V("Toast"),
+//line header_bar_gx.go:202
 			Click: func() {
 //line header_bar.gx:45
 				u.PushToast.Emit(m.Runtime())
+//line header_bar_gx.go:206
 			}, Mods: runtime.Mods{TestID: "btn-push-toast"}}).Mount(m)
 	})}).Mount(m)
 //line header_bar.gx:47
@@ -196,10 +211,12 @@ func (u GalleryHeader) Mount(m *runtime.Assembler) {
 		(tkit.TButton{Label: runtime.V("Open Settings Modal"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line header_bar.gx:48
 			return tkit.VariantPrimary
+//line header_bar_gx.go:215
 		}),
 			Click: func() {
 //line header_bar.gx:48
 				u.OpenSettingsModal.Emit(m.Runtime())
+//line header_bar_gx.go:220
 			}, Mods: runtime.Mods{TestID: "btn-open-modal"}}).Mount(m)
 	})}).Mount(m)
 	m.ElemEnd()
@@ -208,6 +225,7 @@ func (u GalleryHeader) Mount(m *runtime.Assembler) {
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line header_bar.gx:37
 		_v0 := u.ThemeLabel.Get()
+//line header_bar_gx.go:229
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n0, schema.PropText.ID, _v0)

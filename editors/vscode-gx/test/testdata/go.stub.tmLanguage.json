@@ -1,0 +1,36 @@
+{
+  "name": "Go (test stub)",
+  "scopeName": "source.go",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#brackets" },
+    { "match": "\\b(func|map|chan|struct|interface|return|if|else|for|range|nil|true|false)\\b", "name": "keyword.go" },
+    { "match": "\\b\\d+(?:\\.\\d+)?\\b", "name": "constant.numeric.go" },
+    { "match": "\\b([A-Za-z_]\\w*)(?=\\s*\\()", "name": "entity.name.function.go" },
+    { "match": "\\b[A-Za-z_]\\w*\\b", "name": "variable.other.go" },
+    { "match": "[-+*/%&|^!<>=:.,;]+", "name": "keyword.operator.go" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "begin": "/\\*", "end": "\\*/", "name": "comment.block.go" },
+        { "match": "//.*$", "name": "comment.line.double-slash.go" }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        { "begin": "\"", "end": "\"", "name": "string.quoted.double.go", "patterns": [{ "match": "\\\\.", "name": "constant.character.escape.go" }] },
+        { "begin": "`", "end": "`", "name": "string.quoted.raw.go" },
+        { "match": "'(?:\\\\.|[^'\\\\])'", "name": "string.quoted.rune.go" }
+      ]
+    },
+    "brackets": {
+      "patterns": [
+        { "begin": "\\{", "end": "\\}", "patterns": [{ "include": "$self" }] },
+        { "begin": "\\(", "end": "\\)", "patterns": [{ "include": "$self" }] },
+        { "begin": "\\[", "end": "\\]", "patterns": [{ "include": "$self" }] }
+      ]
+    }
+  }
+}

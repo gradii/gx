@@ -136,6 +136,7 @@ func (_v TSelect) WithTestID(id string) TSelect {
 	return _v
 }
 
+//line select.gx:5
 func (u TSelect) Mount(m *runtime.Assembler) {
 //line select.gx:6
 	u.Options = u.Options.WithDefault(nil)
@@ -145,34 +146,41 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 	u.Searchable = u.Searchable.WithDefault(false)
 //line select.gx:11
 	u.Disabled = u.Disabled.WithDefault(false)
+//line select_gx.go:150
 	_b := &_tSelectRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TSelect, u.Mods, func(_ctx *runtime.Ctx) {
 //line select.gx:7
 		u.Value = runtime.UseModel(_ctx, u.Value, "")
 //line select.gx:8
 		u.Open = runtime.UseModel(_ctx, u.Open, false)
+//line select_gx.go:157
 		u.Init(_ctx)
 	})
 	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, nil, style.LayoutSpec{}, u.Mods, false)
 //line select.gx:35
 	m.BindControlRef(&u.rootRef, _n0)
+//line select_gx.go:163
 	runtime.SetStatic(m, _n0, schema.PropGap, 0)
 	_b.n0 = m.ElemLeaf(schema.Button, _gxClasses_TSelect_0, style.LayoutSpec{})
 //line select.gx:37
 	m.BindControlRef(&u.triggerRef, _b.n0)
+//line select_gx.go:168
 	runtime.OnAction(m, _b.n0, schema.EvClick, func() {
 //line select.gx:41
 		u.toggleOpen()
+//line select_gx.go:172
 	})
 	runtime.On(m, _b.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 		_ = _ev
 //line select.gx:42
 		u.onKey(_ev)
+//line select_gx.go:178
 	})
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
 //line select.gx:44
 			return u.Open.Get()
+//line select_gx.go:184
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			m.MountPortal("popover", runtime.ViewFunc(func(m *runtime.Assembler) {
@@ -180,10 +188,12 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 				m.Host().SetTestID(_n0, "tselect-popup")
 //line select.gx:46
 				m.BindControlRef(&u.popupRef, _n0)
+//line select_gx.go:192
 				runtime.On(m, _n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 					_ = _ev
 //line select.gx:46
 					u.onKey(_ev)
+//line select_gx.go:197
 				})
 				_n1 := m.ElemBegin(schema.VBox)
 				runtime.SetStatic(m, _n1, schema.PropGap, 4)
@@ -191,6 +201,7 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 					Cond: runtime.Fn(func() bool {
 //line select.gx:48
 						return u.Searchable.Get()
+//line select_gx.go:205
 					}),
 					Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 						_n0 := m.ElemLeaf(schema.LineEdit, nil, style.LayoutSpec{})
@@ -199,11 +210,13 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 						m.BindControlRef(&u.filterRef, _n0)
 //line select.gx:51
 						runtime.BindModel(m, _n0, schema.ModelText, runtime.ToModel(u.filter))
+//line select_gx.go:214
 						runtime.SetStatic(m, _n0, schema.PropPlaceholder, "Filter...")
 						runtime.On(m, _n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 							_ = _ev
 //line select.gx:54
 							u.onKey(_ev)
+//line select_gx.go:220
 						})
 					}),
 				}}, nil, anim.Transition{})
@@ -216,6 +229,7 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 					_for1.Watch(func() {
 //line select.gx:57
 						_items1 := u.filteredOptions()
+//line select_gx.go:233
 						if len(_items1) == 0 {
 							_for1.ClearToEmpty()
 							return
@@ -224,6 +238,7 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 						_ = opt
 //line select.gx:57
 						_firstKey := opt.Value
+//line select_gx.go:242
 						_keys := runtime.AcquireKeyBuf(&_for1, _firstKey, len(_items1))
 						for _i := range _items1 {
 							opt := _items1[_i]
@@ -240,6 +255,7 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 								_ = opt
 //line select.gx:64
 								u.choose(opt.Value)
+//line select_gx.go:259
 							})
 							runtime.On(m, _sb.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 								_ = _ev
@@ -247,6 +263,7 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 								_ = opt
 //line select.gx:65
 								u.onKey(_ev)
+//line select_gx.go:267
 							})
 							_host := m.Host()
 							m.WatchBlock(m.CurrentBlock(), false, func() {
@@ -255,6 +272,7 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 								var _cMask0 uint8
 //line select.gx:60
 								if opt.Value == u.Value.Get() || _row1.Index() == u.highlightIdx.Get() {
+//line select_gx.go:276
 									_cMask0 |= 1 << 0
 								}
 								if !_sb.init || _cMask0 != _sb.prevClass0 {
@@ -265,6 +283,7 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 								_v0 := opt.Label
 //line select.gx:63
 								_v1 := opt.Disabled
+//line select_gx.go:287
 								if !_sb.init || _v0 != _sb.prev0 {
 									_sb.prev0 = _v0
 									_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -291,6 +310,7 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 					OnMount: u.onPopupMount,
 //line select.gx:76
 					OnUnmount: u.clearOverlay}).Mount(m)
+//line select_gx.go:314
 				m.ElemEnd()
 			}), anim.Fade(120*1_000_000))
 		}),
@@ -302,6 +322,7 @@ func (u TSelect) Mount(m *runtime.Assembler) {
 		_v0 := u.displayLabel()
 //line select.gx:40
 		_v1 := u.Disabled.Get()
+//line select_gx.go:326
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n0, schema.PropText.ID, _v0)

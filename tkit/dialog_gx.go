@@ -129,6 +129,7 @@ func (_v TDialog) WithTestID(id string) TDialog {
 	return _v
 }
 
+//line dialog.gx:3
 func (u TDialog) Mount(m *runtime.Assembler) {
 //line dialog.gx:5
 	u.Title = u.Title.WithDefault("")
@@ -140,16 +141,19 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 	u.CloseOnBackdrop = u.CloseOnBackdrop.WithDefault(true)
 //line dialog.gx:9
 	u.RestoreFocus = u.RestoreFocus.WithDefault(nil)
+//line dialog_gx.go:145
 	_b := &_tDialogRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TDialog, u.Mods, func(_ctx *runtime.Ctx) {
 //line dialog.gx:4
 		u.Open = runtime.UseModel(_ctx, u.Open, false)
+//line dialog_gx.go:150
 		u.Init(_ctx)
 	})
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
 //line dialog.gx:33
 			return u.Open.Get()
+//line dialog_gx.go:157
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			m.MountPortal("modal", runtime.ViewFunc(func(m *runtime.Assembler) {
@@ -162,10 +166,12 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 				m.BindTransition(_sb.n0, anim.Scale(150*1_000_000, 0.95))
 //line dialog.gx:38
 				m.BindControlRef(&u.dialogRef, _sb.n0)
+//line dialog_gx.go:170
 				runtime.On(m, _sb.n0, schema.EvKeyDown, func(_ev schema.KeyEvent) {
 					_ = _ev
 //line dialog.gx:44
 					u.onKeyDown(_ev)
+//line dialog_gx.go:175
 				})
 				_n1 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TDialog_1)
 				runtime.SetStatic(m, _n1, schema.PropGap, 12)
@@ -175,6 +181,7 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 					Cond: runtime.Fn(func() bool {
 //line dialog.gx:48
 						return u.Header != nil
+//line dialog_gx.go:185
 					}),
 					Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 						_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_TDialog_2)
@@ -189,6 +196,7 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 					m.WatchBlock(m.CurrentBlock(), false, func() {
 //line dialog.gx:53
 						_v0 := u.Title.Get()
+//line dialog_gx.go:200
 						if !_sb.init || _v0 != _sb.prev0 {
 							_sb.prev0 = _v0
 							_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -200,11 +208,13 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 				m.Host().SetTestID(_n3, "tdialog-close")
 //line dialog.gx:56
 				m.BindControlRef(&u.closeBtnRef, _n3)
+//line dialog_gx.go:212
 				runtime.SetStatic(m, _n3, schema.PropText, "×")
 				runtime.SetStatic(m, _n3, schema.PropAriaLabel, "Close dialog")
 				runtime.OnAction(m, _n3, schema.EvClick, func() {
 //line dialog.gx:61
 					u.dismiss()
+//line dialog_gx.go:218
 				})
 				m.ElemEnd()
 				_n4 := m.ElemBeginStyled(schema.VBox, nil, _gxLayout_TDialog_1)
@@ -215,6 +225,7 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 					Cond: runtime.Fn(func() bool {
 //line dialog.gx:67
 						return u.Footer != nil
+//line dialog_gx.go:229
 					}),
 					Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 						m.ElemLeaf(schema.HSeparator, nil, style.LayoutSpec{})
@@ -229,6 +240,7 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 				(dialogMountSync{
 //line dialog.gx:74
 					Dialog: &u}).Mount(m)
+//line dialog_gx.go:244
 				m.ElemEnd()
 				m.ElemEnd()
 				m.ElemEnd()
@@ -238,6 +250,7 @@ func (u TDialog) Mount(m *runtime.Assembler) {
 					_v0 := u.Title.Get()
 //line dialog.gx:43
 					_v1 := u.AriaLive.Get()
+//line dialog_gx.go:254
 					if !_sb.init || _v0 != _sb.prev0 {
 						_sb.prev0 = _v0
 						_host.SetString(_sb.n0, schema.PropAriaLabel.ID, _v0)

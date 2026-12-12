@@ -132,6 +132,7 @@ func (_v TButton) WithTestID(id string) TButton {
 	return _v
 }
 
+//line button.gx:3
 func (u TButton) Mount(m *runtime.Assembler) {
 //line button.gx:4
 	u.Label = u.Label.WithDefault("")
@@ -145,30 +146,36 @@ func (u TButton) Mount(m *runtime.Assembler) {
 	u.AutoFocus = u.AutoFocus.WithDefault(false)
 //line button.gx:9
 	u.Tooltip = u.Tooltip.WithDefault("")
+//line button_gx.go:150
 	_b := &_tButtonRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TButton, u.Mods, nil)
 	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.Button, nil, style.LayoutSpec{}, u.Mods, true)
 	runtime.OnAction(m, _b.n0, schema.EvClick, func() {
 //line button.gx:51
 		u.Click.Emit(m.Runtime())
+//line button_gx.go:157
 	})
 	runtime.OnAction(m, _b.n0, schema.EvRightClick, func() {
 //line button.gx:52
 		u.RightClick.Emit(m.Runtime())
+//line button_gx.go:162
 	})
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
 		_cMask0 := runtime.ExtCondMask(u.Mods)
 //line button.gx:42
 		if u.Variant.Get() == VariantPrimary {
+//line button_gx.go:169
 			_cMask0 |= 1 << 0
 		}
 //line button.gx:43
 		if u.Variant.Get() == VariantDanger {
+//line button_gx.go:174
 			_cMask0 |= 1 << 1
 		}
 //line button.gx:44
 		if u.Variant.Get() == VariantGhost {
+//line button_gx.go:179
 			_cMask0 |= 1 << 2
 		}
 		if !_b.init || _cMask0 != _b.prevClass0 {
@@ -187,6 +194,7 @@ func (u TButton) Mount(m *runtime.Assembler) {
 		_v4 := u.Tooltip.Get()
 //line button.gx:50
 		_v5 := u.Variant.Get() == VariantGhost
+//line button_gx.go:198
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n0, schema.PropText.ID, _v0)

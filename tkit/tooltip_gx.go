@@ -99,31 +99,38 @@ func (_v TTooltip) WithTestID(id string) TTooltip {
 	return _v
 }
 
+//line tooltip.gx:5
 func (u TTooltip) Mount(m *runtime.Assembler) {
 //line tooltip.gx:6
 	u.Text = u.Text.WithDefault("")
+//line tooltip_gx.go:107
 	_b := &_tTooltipRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TTooltip, u.Mods, func(_ctx *runtime.Ctx) {
 //line tooltip.gx:7
 		u.Open = runtime.UseModel(_ctx, u.Open, false)
+//line tooltip_gx.go:112
 		u.Init(_ctx)
 	})
 	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.HBox, nil, style.LayoutSpec{}, u.Mods, false)
 //line tooltip.gx:24
 	m.BindControlRef(&u.triggerRef, _n0)
+//line tooltip_gx.go:118
 	runtime.OnAction(m, _n0, schema.EvPointerEnter, func() {
 //line tooltip.gx:24
 		u.setHovered(true)
+//line tooltip_gx.go:122
 	})
 	runtime.OnAction(m, _n0, schema.EvPointerExit, func() {
 //line tooltip.gx:24
 		u.setHovered(false)
+//line tooltip_gx.go:127
 	})
 	m.Project(u.Children)
 	m.MountConditional([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
 //line tooltip.gx:26
 			return u.shouldShow()
+//line tooltip_gx.go:134
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			m.MountPortal("tooltip", runtime.ViewFunc(func(m *runtime.Assembler) {
@@ -131,10 +138,12 @@ func (u TTooltip) Mount(m *runtime.Assembler) {
 				m.Host().SetTestID(_n0, "ttooltip-card")
 //line tooltip.gx:28
 				m.BindControlRef(&u.popupRef, _n0)
+//line tooltip_gx.go:142
 				m.MountConditional([]runtime.CondClause{{
 					Cond: runtime.Fn(func() bool {
 //line tooltip.gx:29
 						return u.Content != nil
+//line tooltip_gx.go:147
 					}),
 					Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 						m.Project(u.Content)
@@ -146,6 +155,7 @@ func (u TTooltip) Mount(m *runtime.Assembler) {
 					m.WatchBlock(m.CurrentBlock(), false, func() {
 //line tooltip.gx:32
 						_v0 := u.Text.Get()
+//line tooltip_gx.go:159
 						if !_sb.init || _v0 != _sb.prev0 {
 							_sb.prev0 = _v0
 							_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -161,6 +171,7 @@ func (u TTooltip) Mount(m *runtime.Assembler) {
 					Trigger: &u.triggerRef,
 //line tooltip.gx:34
 					Cfg: u.anchorCfg()}).Mount(m)
+//line tooltip_gx.go:175
 				m.ElemEnd()
 			}), anim.Fade(80*1_000_000))
 		}),

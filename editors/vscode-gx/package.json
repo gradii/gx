@@ -1,0 +1,591 @@
+{
+  "name": "gx",
+  "displayName": "gx — Godot 4.8 Signal UI (.gx)",
+  "description": "Language support for github.com/gradii/gx .gx single-file components: 4-zone syntax highlighting, gx lsp (completion, hover, diagnostics, GX1001–GX1008 quick fixes, formatting, color swatches), companion file navigation, and .gx source-level debugging in gxtest and Godot 4.8.",
+  "version": "0.1.0",
+  "publisher": "gradii",
+  "icon": "images/icon.png",
+  "license": "SEE LICENSE IN README.md",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gradii/gx.git",
+    "directory": "editors/vscode-gx"
+  },
+  "homepage": "https://github.com/gradii/gx/tree/main/editors/vscode-gx",
+  "bugs": {
+    "url": "https://github.com/gradii/gx/issues"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Debuggers",
+    "Formatters",
+    "Linters"
+  ],
+  "keywords": [
+    "gx",
+    "godot",
+    "go",
+    "golang",
+    "signals",
+    "ui",
+    "gdextension"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onLanguage:gx",
+    "workspaceContains:**/*.gx",
+    "onDebugResolve:gx-godot",
+    "onDebugResolve:gx-lldb-dap",
+    "onDebugInitialConfigurations",
+    "onDebugDynamicConfigurations:gx-godot"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "gx",
+        "aliases": [
+          "gx",
+          "GX Template"
+        ],
+        "extensions": [
+          ".gx"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/gx-file-light.svg",
+          "dark": "./images/gx-file-dark.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "gx",
+        "scopeName": "source.gx",
+        "path": "./syntaxes/gx.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.expression.go": "go",
+          "meta.embedded.inline.go": "go"
+        }
+      }
+    ],
+    "breakpoints": [
+      {
+        "language": "gx"
+      }
+    ],
+    "semanticTokenTypes": [
+      {
+        "id": "gxWidget",
+        "superType": "class",
+        "description": "A native Godot 4.8 widget tag from the gx Catalog (e.g. <VBox>, <Button>)."
+      },
+      {
+        "id": "gxComponent",
+        "superType": "class",
+        "description": "A user component tag (e.g. <StatCard>, <tkit.TTabs>)."
+      },
+      {
+        "id": "gxDirective",
+        "superType": "keyword",
+        "description": "A .gx control-flow directive (@if, @for, @switch, @key, @let)."
+      },
+      {
+        "id": "gxStyleClass",
+        "superType": "property",
+        "description": "A class declared in a component <style> block."
+      },
+      {
+        "id": "gxToken",
+        "superType": "variable",
+        "description": "A semantic $design token (e.g. $surface.card)."
+      },
+      {
+        "id": "gxEvent",
+        "superType": "event",
+        "description": "An @Event attribute or component out parameter."
+      },
+      {
+        "id": "gxSlot",
+        "superType": "parameter",
+        "description": "A component slot (<:Header>, slot Header)."
+      }
+    ],
+    "semanticTokenModifiers": [
+      {
+        "id": "reactive",
+        "description": "A reactive In[T] / Model[T] / Signal value."
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "gx",
+        "scopes": {
+          "gxWidget": [
+            "entity.name.tag.widget.gx"
+          ],
+          "gxComponent": [
+            "entity.name.type.component.gx"
+          ],
+          "gxDirective": [
+            "keyword.control.directive.gx"
+          ],
+          "gxStyleClass": [
+            "entity.other.attribute-name.class.css"
+          ],
+          "gxToken": [
+            "variable.other.constant.token.gx"
+          ],
+          "gxEvent": [
+            "entity.other.attribute-name.event.gx"
+          ],
+          "gxSlot": [
+            "entity.name.tag.slot.gx"
+          ],
+          "class": [
+            "entity.name.type.class.gx"
+          ],
+          "property": [
+            "variable.other.property.gx"
+          ],
+          "property.reactive": [
+            "variable.other.property.reactive.gx"
+          ],
+          "variable.reactive": [
+            "variable.other.reactive.gx"
+          ],
+          "event": [
+            "entity.other.attribute-name.event.gx"
+          ],
+          "keyword": [
+            "keyword.control.gx"
+          ],
+          "macro": [
+            "keyword.control.directive.gx"
+          ],
+          "decorator": [
+            "entity.other.attribute-name.event.gx"
+          ],
+          "enumMember": [
+            "variable.other.constant.token.gx"
+          ]
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "gx",
+        "label": "gx (gx generate / gx check / go build)",
+        "owner": "gx",
+        "source": "gx",
+        "applyTo": "allDocuments",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "severity": "error",
+        "pattern": {
+          "regexp": "^\\s*(?:#\\s*)?((?:[A-Za-z]:)?[^\\s:][^:]*?\\.(?:gx|go)):(\\d+)(?::(\\d+))?:\\s+(?:\\[(GX\\d{4})\\]\\s*)?(.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "code": 4,
+          "message": 5
+        }
+      },
+      {
+        "name": "gx-panic",
+        "label": "gx (Go panic stack frames in .gx)",
+        "owner": "gx",
+        "source": "gx-panic",
+        "applyTo": "allDocuments",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "severity": "error",
+        "pattern": {
+          "regexp": "^\\s+((?:[A-Za-z]:)?[^\\s:][^:]*?\\.gx):(\\d+)(?:\\s+\\+0x[0-9a-fA-F]+)?\\s*$",
+          "file": 1,
+          "line": 2,
+          "message": 0
+        }
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "gx",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "generate",
+              "check",
+              "fmt"
+            ],
+            "description": "gx subcommand to run."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Arguments passed after the subcommand (default: [\"./...\"])."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Working directory (default: workspace folder)."
+          }
+        }
+      }
+    ],
+    "configuration": {
+      "title": "gx",
+      "properties": {
+        "gx.lsp.path": {
+          "type": "string",
+          "default": "gx",
+          "scope": "machine-overridable",
+          "markdownDescription": "Path to the `gx` binary used for `gx lsp --stdio`. Bare names are resolved on `PATH`, then `$GOBIN`, `$(go env GOPATH)/bin`, and `<workspace>/bin/gx`."
+        },
+        "gx.lsp.goplsPath": {
+          "type": "string",
+          "default": "gopls",
+          "scope": "machine-overridable",
+          "markdownDescription": "Path to `gopls`, proxied by `gx lsp` for Go expression completion, hover, and navigation inside `{ ... }`. Falls back to the built-in `go/types` engine when missing."
+        },
+        "gx.lsp.generateOnSave": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Regenerate `<name>_gx.go` on disk when a valid `.gx` file is saved (unsaved edits always stay in memory)."
+        },
+        "gx.lsp.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Extra arguments appended to `gx lsp --stdio`."
+        },
+        "gx.lsp.logFile": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "Optional path passed as `gx lsp --log=<path>` for server-side logging."
+        },
+        "gx.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Traces the JSON-RPC communication between VS Code and gx lsp."
+        },
+        "gx.inlayHints.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show inferred types for `@for` items, `@let`, `let:` slot bindings, and `$event` as inlay hints."
+        },
+        "gx.autoCloseTags": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Insert `</Tag>` automatically after typing `>` of an opening tag in `.gx` files."
+        },
+        "gx.godot.executable": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "Godot 4.8 editor/runtime binary. When empty, auto-detects `$GODOT_BIN`, `godot`, `godot4` on `PATH`, then `/Applications/Godot.app/Contents/MacOS/godot`."
+        },
+        "gx.godot.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Extra arguments passed to Godot after `--path <graphicsDir>` when launching a `gx-godot` debug session."
+        },
+        "gx.godot.attachDelayMs": {
+          "type": "number",
+          "default": 1500,
+          "minimum": 0,
+          "markdownDescription": "Delay after spawning Godot before attaching the debugger, giving Godot time to load the Go GDExtension library."
+        },
+        "gx.godot.lldbDapPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "Optional path to `lldb-dap` used on macOS to debug `.gx`/`.go` inside `c-shared` Godot 4.8 GDExtension `.dylib` builds. When empty, auto-detects `lldb-dap` on `PATH` and `xcrun -f lldb-dap`."
+        },
+        "gx.debug.testBuildFlags": {
+          "type": "string",
+          "default": "-tags=sigdebug",
+          "markdownDescription": "`buildFlags` used by **gx: Debug Component Tests** (`-tags=sigdebug` enables signal-graph debug assertions)."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "gx.openCompanionGo",
+        "title": "Open Companion State (.go ↔ .gx)",
+        "category": "gx",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "gx.openGeneratedGo",
+        "title": "Open Generated AOT (_gx.go)",
+        "category": "gx",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "gx.generateWorkspace",
+        "title": "Generate Workspace (gx generate ./...)",
+        "category": "gx",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "gx.debugComponentTest",
+        "title": "Debug Component Tests (gxtest)",
+        "category": "gx",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "gx.debugGodot48",
+        "title": "Launch & Attach Godot 4.8",
+        "category": "gx",
+        "icon": "$(debug-start)"
+      },
+      {
+        "command": "gx.restartServer",
+        "title": "Restart Language Server",
+        "category": "gx"
+      },
+      {
+        "command": "gx.installServer",
+        "title": "Install/Update gx (go install github.com/gradii/gx/cmd/gx@latest)",
+        "category": "gx"
+      },
+      {
+        "command": "gx.showOutput",
+        "title": "Show Language Server Output",
+        "category": "gx"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "gx.openCompanionGo",
+          "when": "resourceLangId == gx || resourceLangId == go"
+        },
+        {
+          "command": "gx.openGeneratedGo",
+          "when": "resourceLangId == gx || resourceLangId == go"
+        },
+        {
+          "command": "gx.debugComponentTest",
+          "when": "resourceLangId == gx || resourceLangId == go"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "gx.openCompanionGo",
+          "when": "resourceLangId == gx",
+          "group": "navigation@1"
+        },
+        {
+          "command": "gx.openGeneratedGo",
+          "when": "resourceLangId == gx",
+          "group": "navigation@2"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "gx.openCompanionGo",
+          "when": "resourceLangId == gx",
+          "group": "navigation@90"
+        },
+        {
+          "command": "gx.openGeneratedGo",
+          "when": "resourceLangId == gx",
+          "group": "navigation@91"
+        },
+        {
+          "command": "gx.debugComponentTest",
+          "when": "resourceLangId == gx",
+          "group": "z_commands@1"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "gx.generateWorkspace",
+          "when": "explorerResourceIsFolder",
+          "group": "z_commands@90"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "gx.openCompanionGo",
+        "key": "ctrl+alt+o",
+        "mac": "cmd+alt+o",
+        "when": "editorTextFocus && (editorLangId == gx || editorLangId == go)"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "gx-godot",
+        "label": "gx: Godot 4.8 (GDExtension)",
+        "languages": [
+          "gx",
+          "go"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "projectDir": {
+                "type": "string",
+                "description": "Directory containing the Go `package main` GDExtension entrypoint and `graphics/project.godot`.",
+                "default": "${workspaceFolder}"
+              },
+              "graphicsDir": {
+                "type": "string",
+                "description": "Godot project directory (default: <projectDir>/graphics)."
+              },
+              "package": {
+                "type": "string",
+                "description": "Go package built as the c-shared library (default: \".\").",
+                "default": "."
+              },
+              "godotPath": {
+                "type": "string",
+                "description": "Godot 4.8 binary (overrides gx.godot.executable)."
+              },
+              "godotArgs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Extra arguments passed to Godot after --path <graphicsDir>.",
+                "default": []
+              },
+              "generate": {
+                "type": "boolean",
+                "description": "Run `gx generate ./...` in projectDir before building.",
+                "default": true
+              },
+              "buildFlags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Extra `go build` flags (in addition to -gcflags=all=-N -l -buildmode=c-shared).",
+                "default": []
+              },
+              "env": {
+                "type": "object",
+                "description": "Extra environment variables for gx generate, go build and Godot.",
+                "default": {}
+              },
+              "attachDelayMs": {
+                "type": "number",
+                "description": "Milliseconds to wait after spawning Godot before attaching (overrides gx.godot.attachDelayMs)."
+              },
+              "debugger": {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "gx-lldb-dap",
+                  "go",
+                  "lldb-dap",
+                  "lldb"
+                ],
+                "enumDescriptions": [
+                  "Auto-select built-in `gx-lldb-dap` on macOS (Mach-O c-shared .dylib DWARF) and Delve (`dlv dap`) on Linux/Windows.",
+                  "Launch via gx's built-in Xcode/LLVM `lldb-dap` adapter (no third-party LLDB extension required).",
+                  "Attach Delve via vscode-go (`dlv dap`, type: go, request: attach, mode: local).",
+                  "Attach external LLVM lldb-dap extension (type: lldb-dap).",
+                  "Attach CodeLLDB extension (type: lldb)."
+                ],
+                "default": "auto",
+                "description": "Debug adapter used for the Godot 4.8 GDExtension session."
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "gx-godot",
+            "request": "launch",
+            "name": "gx: Launch & Attach Godot 4.8",
+            "projectDir": "${workspaceFolder}",
+            "generate": true
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "gx: Launch & Attach Godot 4.8",
+            "description": "gx generate + c-shared debug build + spawn Godot 4.8 + attach dlv dap",
+            "body": {
+              "type": "gx-godot",
+              "request": "launch",
+              "name": "gx: Launch & Attach Godot 4.8",
+              "projectDir": "^\"\\${workspaceFolder}\"",
+              "generate": true
+            }
+          },
+          {
+            "label": "gx: Debug Component Tests (gxtest)",
+            "description": "dlv dap test session for a .gx package (vscode-go)",
+            "body": {
+              "type": "go",
+              "request": "launch",
+              "mode": "test",
+              "name": "gx: Debug Component Tests",
+              "program": "^\"\\${fileDirname}\"",
+              "buildFlags": "-tags=sigdebug",
+              "dlvFlags": [
+                "--check-go-version=false"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "type": "gx-lldb-dap",
+        "label": "gx: Built-in lldb-dap (Godot 4.8 macOS GDExtension)",
+        "languages": [
+          "gx",
+          "go"
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile -- --production",
+    "typecheck": "tsc -p . --noEmit",
+    "bundle": "node esbuild.mjs",
+    "compile": "npm run typecheck && node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "test": "node test/validate_grammar.mjs",
+    "package": "vsce package --no-dependencies --skip-license"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "~1.85.0",
+    "@vscode/vsce": "^3.2.1",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.3",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.1.0"
+  }
+}

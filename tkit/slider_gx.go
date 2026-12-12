@@ -72,6 +72,7 @@ func (_v TSlider) WithTestID(id string) TSlider {
 	return _v
 }
 
+//line slider.gx:3
 func (u TSlider) Mount(m *runtime.Assembler) {
 //line slider.gx:5
 	u.Min = u.Min.WithDefault(0)
@@ -81,14 +82,17 @@ func (u TSlider) Mount(m *runtime.Assembler) {
 	u.Step = u.Step.WithDefault(1)
 //line slider.gx:8
 	u.Disabled = u.Disabled.WithDefault(false)
+//line slider_gx.go:86
 	_b := &_tSliderRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TSlider, u.Mods, func(_ctx *runtime.Ctx) {
 //line slider.gx:4
 		u.Value = runtime.UseModel(_ctx, u.Value, 0)
+//line slider_gx.go:91
 	})
 	_b.n0 = m.ElemLeafRoot(&_b.BlockHead, schema.HSlider, nil, _gxLayout_TSlider_0, u.Mods, false)
 //line slider.gx:11
 	runtime.BindModel(m, _b.n0, schema.ModelValue, u.Value)
+//line slider_gx.go:96
 	_host := m.Host()
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line slider.gx:12
@@ -101,6 +105,7 @@ func (u TSlider) Mount(m *runtime.Assembler) {
 		_v3 := !u.Disabled.Get()
 //line slider.gx:16
 		_v4 := u.Disabled.Get()
+//line slider_gx.go:109
 		if !_b.init || !runtime.EqFloat64(_v0, _b.prev0) {
 			_b.prev0 = _v0
 			_host.SetFloat(_b.n0, schema.PropMinValue.ID, _v0)

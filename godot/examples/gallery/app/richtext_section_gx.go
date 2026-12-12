@@ -63,7 +63,9 @@ func (_v RichTextSection) WithTestID(id string) RichTextSection {
 	return _v
 }
 
+//line richtext_section.gx:7
 func (u RichTextSection) Mount(m *runtime.Assembler) {
+//line richtext_section_gx.go:69
 	_b := &_richTextSectionRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_RichTextSection, u.Mods, nil)
 	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.HBox, nil, _gxLayout_RichTextSection_0, u.Mods, false)
@@ -74,17 +76,21 @@ func (u RichTextSection) Mount(m *runtime.Assembler) {
 		(tkit.TRichText{Doc: runtime.LazyProp(m, func() richtext.Doc {
 //line richtext_section.gx:14
 			return u.TrustedDoc.Get()
+//line richtext_section_gx.go:80
 		}),
 //line richtext_section.gx:14
 			OnLinkClick: u.LinkClick}).Mount(m)
+//line richtext_section_gx.go:84
 		m.ElemLeaf(schema.HSeparator, nil, style.LayoutSpec{})
 		_n0 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
 		runtime.SetStatic(m, _n0, schema.PropText, "Untrusted User Markup (Clamped by PolicySafeUserMarkup):")
 //line richtext_section.gx:17
 		(tkit.TRichText{Markup: runtime.V("[size=9999][b]Clamped Headline[/b][/size] — safe [color=#22c55e]green[/color] & stripped [img]res://secret.png[/img]"), Mods: runtime.Mods{TestID: "gallery-untrusted-richtext"}}).Mount(m)
+//line richtext_section_gx.go:90
 	}), Mods: runtime.Mods{Layout: _gxLayout_RichTextSection_0}}).Mount(m)
 //line richtext_section.gx:19
 	(tkit.TCard{Title: runtime.V("Subtree ErrorBoundary Crash Isolation"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line richtext_section_gx.go:94
 		m.Project(u.CrashDemo)
 	}), Mods: runtime.Mods{Layout: _gxLayout_RichTextSection_0}}).Mount(m)
 	m.ElemEnd()

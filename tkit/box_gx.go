@@ -60,9 +60,11 @@ func (_v TVBox) WithTestID(id string) TVBox {
 	return _v
 }
 
+//line box.gx:3
 func (u TVBox) Mount(m *runtime.Assembler) {
 //line box.gx:4
 	u.Gap = u.Gap.WithDefault(8)
+//line box_gx.go:68
 	_b := &_tVBoxRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TVBox, u.Mods, nil)
 	m.ElemBeginRoot(&_b.BlockHead, schema.Panel, _gxClasses_TVBox_0, style.LayoutSpec{}, u.Mods, false)
@@ -74,6 +76,7 @@ func (u TVBox) Mount(m *runtime.Assembler) {
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line box.gx:12
 		_v0 := u.Gap.Get()
+//line box_gx.go:80
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetInt(_b.n0, schema.PropGap.ID, _v0)
@@ -134,9 +137,11 @@ func (_v THBox) WithTestID(id string) THBox {
 	return _v
 }
 
+//line box.gx:18
 func (u THBox) Mount(m *runtime.Assembler) {
 //line box.gx:19
 	u.Gap = u.Gap.WithDefault(8)
+//line box_gx.go:145
 	_b := &_tHBoxRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_THBox, u.Mods, nil)
 	m.ElemBeginRoot(&_b.BlockHead, schema.Panel, _gxClasses_THBox_0, style.LayoutSpec{}, u.Mods, false)
@@ -148,6 +153,7 @@ func (u THBox) Mount(m *runtime.Assembler) {
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line box.gx:27
 		_v0 := u.Gap.Get()
+//line box_gx.go:157
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetInt(_b.n0, schema.PropGap.ID, _v0)
@@ -223,11 +229,13 @@ func (_v TBox) WithTestID(id string) TBox {
 	return _v
 }
 
+//line box.gx:34
 func (u TBox) Mount(m *runtime.Assembler) {
 //line box.gx:35
 	u.Horizontal = u.Horizontal.WithDefault(false)
 //line box.gx:36
 	u.Gap = u.Gap.WithDefault(8)
+//line box_gx.go:239
 	_b := &_tBoxRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_TBox, u.Mods, nil)
 	m.ElemBeginRoot(&_b.BlockHead, schema.Panel, _gxClasses_TBox_0, style.LayoutSpec{}, u.Mods, false)
@@ -235,6 +243,7 @@ func (u TBox) Mount(m *runtime.Assembler) {
 		Cond: runtime.Fn(func() bool {
 //line box.gx:44
 			return u.Horizontal.Get()
+//line box_gx.go:247
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_sb := &_tBoxSubBlock1{}
@@ -245,6 +254,7 @@ func (u TBox) Mount(m *runtime.Assembler) {
 			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line box.gx:45
 				_v0 := u.Gap.Get()
+//line box_gx.go:258
 				if !_sb.init || _v0 != _sb.prev0 {
 					_sb.prev0 = _v0
 					_host.SetInt(_sb.n0, schema.PropGap.ID, _v0)
@@ -261,6 +271,7 @@ func (u TBox) Mount(m *runtime.Assembler) {
 		m.WatchBlock(m.CurrentBlock(), false, func() {
 //line box.gx:49
 			_v0 := u.Gap.Get()
+//line box_gx.go:275
 			if !_sb.init || _v0 != _sb.prev0 {
 				_sb.prev0 = _v0
 				_host.SetInt(_sb.n0, schema.PropGap.ID, _v0)

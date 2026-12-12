@@ -45,9 +45,11 @@ func (_v PizzaCard) WithTestID(id string) PizzaCard {
 	return _v
 }
 
+//line probe.gx:3
 func (p PizzaCard) Mount(m *runtime.Assembler) {
 //line probe.gx:4
 	p.Topping = p.Topping.WithDefault("Cheese")
+//line probe_gx.go:53
 	_b := &_pizzaCardRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_PizzaCard, p.Mods, func(_ctx *runtime.Ctx) {
 		p.Init(_ctx)
@@ -60,6 +62,7 @@ func (p PizzaCard) Mount(m *runtime.Assembler) {
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line probe.gx:7
 		_v0 := "Pizza:" + p.Topping.Get() + ":" + p.injectedFlavor
+//line probe_gx.go:66
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n0, schema.PropText.ID, _v0)
@@ -139,11 +142,13 @@ func (_v PortalWorkbench) WithTestID(id string) PortalWorkbench {
 	return _v
 }
 
+//line probe.gx:11
 func (u PortalWorkbench) Mount(m *runtime.Assembler) {
 //line probe.gx:12
 	u.Title = u.Title.WithDefault("Lab")
 //line probe.gx:13
 	u.Fruit = u.Fruit.WithDefault("Banana")
+//line probe_gx.go:152
 	_b := &_portalWorkbenchRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_PortalWorkbench, u.Mods, func(_ctx *runtime.Ctx) {
 		u.Init(_ctx)
@@ -152,10 +157,12 @@ func (u PortalWorkbench) Mount(m *runtime.Assembler) {
 	_let1 := m.Runtime().NewComputed(func() string {
 //line probe.gx:20
 		return "[" + u.Title.Get() + "]"
+//line probe_gx.go:161
 	})
 	portal.BindTemplateRef(m,
 //line probe.gx:21
 		&u.CakePortal, portal.NewTemplatePortal(func(_ struct{}) runtime.View {
+//line probe_gx.go:166
 			return runtime.ViewFunc(func(m *runtime.Assembler) {
 				_sb := &_portalWorkbenchSubBlock1{}
 				_sb.n0 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
@@ -163,6 +170,7 @@ func (u PortalWorkbench) Mount(m *runtime.Assembler) {
 				m.WatchBlock(m.CurrentBlock(), false, func() {
 //line probe.gx:22
 					_v0 := (_let1.Get()) + " " + u.Fruit.Get() + " Cake"
+//line probe_gx.go:174
 					if !_sb.init || _v0 != _sb.prev0 {
 						_sb.prev0 = _v0
 						_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -174,6 +182,7 @@ func (u PortalWorkbench) Mount(m *runtime.Assembler) {
 	portal.BindTemplateRef(m,
 //line probe.gx:24
 		&u.SnackPortal, portal.NewTemplatePortalWithContext(func(data SnackCtx) runtime.View {
+//line probe_gx.go:186
 			_ = data
 			return runtime.ViewFunc(func(m *runtime.Assembler) {
 				_sb := &_portalWorkbenchSubBlock2{}
@@ -181,14 +190,17 @@ func (u PortalWorkbench) Mount(m *runtime.Assembler) {
 				_sb.n0 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
 //line probe.gx:28
 				(PizzaCard{}).Mount(m)
+//line probe_gx.go:194
 				m.ElemEnd()
 				_host := m.Host()
 				m.WatchBlock(m.CurrentBlock(), false, func() {
 //line probe.gx:25
 					line := u.Fruit.Get() + " - " + data.Status
+//line probe_gx.go:200
 					_ = line
 //line probe.gx:27
 					_v0 := line
+//line probe_gx.go:204
 					if !_sb.init || _v0 != _sb.prev0 {
 						_sb.prev0 = _v0
 						_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -199,6 +211,7 @@ func (u PortalWorkbench) Mount(m *runtime.Assembler) {
 		}, m,
 //line probe.gx:24
 			SnackCtx{Status: "fresh"}))
+//line probe_gx.go:215
 	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.VBox, _gxClasses_PortalWorkbench_0, style.LayoutSpec{}, u.Mods, false)
 	m.SetDefaultTestID(_n0, "workbench-root", u.Mods)
 	_n1 := m.ElemBegin(schema.VBox)
@@ -207,13 +220,16 @@ func (u PortalWorkbench) Mount(m *runtime.Assembler) {
 	(portal.BindOutletRef(portal.OutletView{Portal: runtime.Fn(func() portal.Any {
 //line probe.gx:33
 		return u.Selected.Get()
+//line probe_gx.go:224
 	}), OnAttached: func(_ev portal.AttachedRef) {
 		_ = _ev
 //line probe.gx:33
 		u.onAttached(_ev)
+//line probe_gx.go:229
 	}},
 //line probe.gx:33
 		&u.MainOutlet)).Mount(m)
+//line probe_gx.go:233
 	m.ElemEnd()
 	_n2 := m.ElemBegin(schema.VBox)
 	m.Host().SetTestID(_n2, "alt-outlet-box")
@@ -221,6 +237,7 @@ func (u PortalWorkbench) Mount(m *runtime.Assembler) {
 	(portal.BindOutletRef(portal.OutletView{},
 //line probe.gx:36
 		&u.AltOutletRef)).Mount(m)
+//line probe_gx.go:241
 	m.ElemEnd()
 	_n3 := m.ElemBegin(schema.HBox)
 	m.Host().SetTestID(_n3, "badge-home")
@@ -231,6 +248,7 @@ func (u PortalWorkbench) Mount(m *runtime.Assembler) {
 	m.Host().SetTestID(_n5, "movable-badge")
 //line probe.gx:40
 	m.BindControlRef(&u.BadgeRef, _n5)
+//line probe_gx.go:252
 	_b.n0 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
 	_n6 := m.ElemLeaf(schema.Button, nil, style.LayoutSpec{})
 	m.Host().SetTestID(_n6, "badge-inc-btn")
@@ -238,6 +256,7 @@ func (u PortalWorkbench) Mount(m *runtime.Assembler) {
 	runtime.OnAction(m, _n6, schema.EvClick, func() {
 //line probe.gx:42
 		u.incBadge()
+//line probe_gx.go:260
 	})
 	m.ElemEnd()
 	_n7 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
@@ -250,6 +269,7 @@ func (u PortalWorkbench) Mount(m *runtime.Assembler) {
 		_for1.Watch(func() {
 //line probe.gx:46
 			_items1 := u.Rows.Get()
+//line probe_gx.go:273
 			if len(_items1) == 0 {
 				_for1.ClearToEmpty()
 				return
@@ -258,6 +278,7 @@ func (u PortalWorkbench) Mount(m *runtime.Assembler) {
 			_ = row
 //line probe.gx:46
 			_firstKey := row.ID
+//line probe_gx.go:282
 			_keys := runtime.AcquireKeyBuf(&_for1, _firstKey, len(_items1))
 			for _i := range _items1 {
 				row := _items1[_i]
@@ -270,6 +291,7 @@ func (u PortalWorkbench) Mount(m *runtime.Assembler) {
 				portal.BindTemplateRef(m,
 //line probe.gx:47
 					u.bindRowPortal(row.ID), portal.NewTemplatePortal(func(data SnackCtx) runtime.View {
+//line probe_gx.go:295
 						_ = data
 						return runtime.ViewFunc(func(m *runtime.Assembler) {
 							_sb := &_portalWorkbenchSubBlock3{}
@@ -282,6 +304,7 @@ func (u PortalWorkbench) Mount(m *runtime.Assembler) {
 								_ = row
 //line probe.gx:48
 								_v0 := "Row:" + row.Name + ":" + data.Status
+//line probe_gx.go:308
 								if !_sb.init || _v0 != _sb.prev0 {
 									_sb.prev0 = _v0
 									_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -298,6 +321,7 @@ func (u PortalWorkbench) Mount(m *runtime.Assembler) {
 	m.WatchBlock(&_b.BlockHead, false, func() {
 //line probe.gx:41
 		_v0 := "Badge:" + u.badgeText()
+//line probe_gx.go:325
 		if !_b.init || _v0 != _b.prev0 {
 			_b.prev0 = _v0
 			_host.SetString(_b.n0, schema.PropText.ID, _v0)

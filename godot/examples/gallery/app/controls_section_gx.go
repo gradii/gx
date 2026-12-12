@@ -151,11 +151,13 @@ func (_v ControlsSection) WithTestID(id string) ControlsSection {
 	return _v
 }
 
+//line controls_section.gx:11
 func (u ControlsSection) Mount(m *runtime.Assembler) {
 //line controls_section.gx:17
 	u.BackendOptions = u.BackendOptions.WithDefault(nil)
 //line controls_section.gx:18
 	u.OverlayResult = u.OverlayResult.WithDefault("")
+//line controls_section_gx.go:161
 	_b := &_controlsSectionRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_ControlsSection, u.Mods, func(_ctx *runtime.Ctx) {
 //line controls_section.gx:12
@@ -168,6 +170,7 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 		u.Volume = runtime.UseModel(_ctx, u.Volume, 75.0)
 //line controls_section.gx:16
 		u.SelectedBackend = runtime.UseModel(_ctx, u.SelectedBackend, "godot48")
+//line controls_section_gx.go:174
 		u.Init(_ctx)
 	})
 	_n0 := m.ElemBeginRoot(&_b.BlockHead, schema.HBox, nil, _gxLayout_ControlsSection_0, u.Mods, false)
@@ -177,6 +180,7 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 	m.BindControlRef(&u.pulseCardRef, _n1)
 //line controls_section.gx:30
 	(tkit.TCard{Title: runtime.V("Two-Way Signal Controls, Segmented Presets & C++ @tween"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line controls_section_gx.go:184
 		_sb := &_controlsSectionSubBlock1{}
 		m.EnterAOTSub(&_sb.BlockHead, &runtime.TViewBranch)
 //line controls_section.gx:31
@@ -185,6 +189,7 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 			Value: u.ProjectName, Placeholder: runtime.V("Enter colony or project name..."), Error: runtime.LazyProp(m, func() string {
 //line controls_section.gx:34
 				return u.projectNameError()
+//line controls_section_gx.go:193
 			}), Clearable: runtime.V(true), Mods: runtime.Mods{TestID: "gallery-input-name"}}).Mount(m)
 		_n0 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_ControlsSection_1)
 		runtime.SetStatic(m, _n0, schema.PropGap, 12)
@@ -200,6 +205,7 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 		(tkit.TSwitch{
 //line controls_section.gx:41
 			Checked: runtime.ToModel(u.lockButtons), Label: runtime.V("Lock Buttons")}).Mount(m)
+//line controls_section_gx.go:209
 		m.ElemEnd()
 		_n1 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_ControlsSection_1)
 		runtime.SetStatic(m, _n1, schema.PropGap, 8)
@@ -207,46 +213,57 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 		(tkit.TButton{Label: runtime.V("Primary"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line controls_section.gx:44
 			return tkit.VariantPrimary
+//line controls_section_gx.go:217
 		}), Disabled: runtime.LazyProp(m, func() bool {
 //line controls_section.gx:44
 			return u.lockButtons.Get()
+//line controls_section_gx.go:221
 		}),
 			Click: func() {
 //line controls_section.gx:44
 				u.onVariantClick("Primary")
+//line controls_section_gx.go:226
 			}}).Mount(m)
 //line controls_section.gx:45
 		(tkit.TButton{Label: runtime.V("Secondary"), Disabled: runtime.LazyProp(m, func() bool {
 //line controls_section.gx:45
 			return u.lockButtons.Get()
+//line controls_section_gx.go:232
 		}),
 			Click: func() {
 //line controls_section.gx:45
 				u.onVariantClick("Secondary")
+//line controls_section_gx.go:237
 			}}).Mount(m)
 //line controls_section.gx:46
 		(tkit.TButton{Label: runtime.V("Danger"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line controls_section.gx:46
 			return tkit.VariantDanger
+//line controls_section_gx.go:243
 		}), Disabled: runtime.LazyProp(m, func() bool {
 //line controls_section.gx:46
 			return u.lockButtons.Get()
+//line controls_section_gx.go:247
 		}),
 			Click: func() {
 //line controls_section.gx:46
 				u.onVariantClick("Danger")
+//line controls_section_gx.go:252
 			}}).Mount(m)
 //line controls_section.gx:47
 		(tkit.TButton{Label: runtime.V("Ghost"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line controls_section.gx:47
 			return tkit.VariantGhost
+//line controls_section_gx.go:258
 		}), Disabled: runtime.LazyProp(m, func() bool {
 //line controls_section.gx:47
 			return u.lockButtons.Get()
+//line controls_section_gx.go:262
 		}),
 			Click: func() {
 //line controls_section.gx:47
 				u.onVariantClick("Ghost")
+//line controls_section_gx.go:267
 			}}).Mount(m)
 		m.ElemEnd()
 		_n2 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_ControlsSection_1)
@@ -256,9 +273,11 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 		(components.SegmentedControl{Options: runtime.LazyProp(m, func() []components.SegmentOption {
 //line controls_section.gx:52
 			return u.volPresetOpts
+//line controls_section_gx.go:277
 		}),
 //line controls_section.gx:52
 			Value: u.volPresetModel()}).Mount(m)
+//line controls_section_gx.go:281
 		m.ElemEnd()
 //line controls_section.gx:54
 		(tkit.TSlider{
@@ -268,6 +287,7 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 		(tkit.TNumberInput{
 //line controls_section.gx:55
 			Value: u.Volume, Min: runtime.V(0.0), Max: runtime.V(100.0), Step: runtime.V(5.0)}).Mount(m)
+//line controls_section_gx.go:291
 		_sb.n1 = m.ElemLeaf(schema.ProgressBar, nil, _gxLayout_ControlsSection_1)
 		m.Host().SetTestID(_sb.n1, "gallery-tween-progress")
 		runtime.SetStatic(m, _sb.n1, schema.PropAriaLabel, "Master volume meter")
@@ -275,9 +295,11 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 		runtime.SetStatic(m, _n3, schema.PropGap, 8)
 //line controls_section.gx:64
 		(tkit.TButton{Label: runtime.V("Pulse Card (C++ Tween)"),
+//line controls_section_gx.go:299
 			Click: func() {
 //line controls_section.gx:64
 				u.pulseCard()
+//line controls_section_gx.go:303
 			}, Mods: runtime.Mods{TestID: "btn-pulse-tween"}}).Mount(m)
 		_n4 := m.ElemLeaf(schema.Label, _gxClasses_ControlsSection_0, _gxLayout_ControlsSection_1)
 		runtime.SetStatic(m, _n4, schema.PropText, "Shortcuts: ⌘P Palette · ⌘T Theme · ⌘K Confirm · ⌘M Modal")
@@ -286,11 +308,13 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 		m.WatchBlock(&_sb.BlockHead, false, func() {
 //line controls_section.gx:49
 			volText := fmt.Sprintf("Master Volume: %.0f%%", u.Volume.Get())
+//line controls_section_gx.go:312
 			_ = volText
 //line controls_section.gx:51
 			_v0 := volText
 //line controls_section.gx:57
 			_v1 := u.Volume.Get()
+//line controls_section_gx.go:318
 			if !_sb.init || _v0 != _sb.prev0 {
 				_sb.prev0 = _v0
 				_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -309,6 +333,7 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 	m.ElemEnd()
 //line controls_section.gx:69
 	(tkit.TCard{Title: runtime.V("Overlays, Menus, Subtree Tooltips & Multi-Overlay FocusTrap"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
+//line controls_section_gx.go:337
 		_sb := &_controlsSectionSubBlock4{}
 		m.EnterAOTSub(&_sb.BlockHead, &runtime.TViewBranch)
 		_n0 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
@@ -317,9 +342,11 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 		(tkit.TSelect{Options: runtime.LazyProp(m, func() []tkit.SelectOption {
 //line controls_section.gx:71
 			return u.BackendOptions.Get()
+//line controls_section_gx.go:346
 		}),
 //line controls_section.gx:71
 			Value: u.SelectedBackend, Searchable: runtime.V(true), Mods: runtime.Mods{TestID: "gallery-select-backend"}}).Mount(m)
+//line controls_section_gx.go:350
 		_n1 := m.ElemBeginStyled(schema.HBox, nil, _gxLayout_ControlsSection_1)
 		runtime.SetStatic(m, _n1, schema.PropGap, 10)
 //line controls_section.gx:73
@@ -328,14 +355,17 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 			Open: runtime.ToModel(u.menuOpen), Items: runtime.LazyProp(m, func() []tkit.MenuItem {
 //line controls_section.gx:73
 				return u.quickActions
+//line controls_section_gx.go:359
 			}),
 //line controls_section.gx:73
 			Select: u.onQuickAction, Trigger: runtime.ViewFunc(func(m *runtime.Assembler) {
 //line controls_section.gx:75
 				(tkit.TButton{Label: runtime.V("Quick Actions ▾"),
+//line controls_section_gx.go:365
 					Click: func() {
 //line controls_section.gx:75
 						u.toggleMenu()
+//line controls_section_gx.go:369
 					}}).Mount(m)
 			})}).Mount(m)
 //line controls_section.gx:78
@@ -344,9 +374,11 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 			Open: runtime.ToModel(u.popoverOpen), Trigger: runtime.ViewFunc(func(m *runtime.Assembler) {
 //line controls_section.gx:80
 				(tkit.TButton{Label: runtime.V("Inspector Popover"),
+//line controls_section_gx.go:378
 					Click: func() {
 //line controls_section.gx:80
 						u.togglePopover()
+//line controls_section_gx.go:382
 					}}).Mount(m)
 			}), Content: runtime.ViewFunc(func(m *runtime.Assembler) {
 				_sb := &_controlsSectionSubBlock2{}
@@ -364,6 +396,7 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 					_v0 := fmt.Sprintf("Selected: %s", u.SelectedBackend.Get())
 //line controls_section.gx:86
 					_v1 := fmt.Sprintf("Volume: %.0f%%", u.Volume.Get())
+//line controls_section_gx.go:400
 					if !_sb.init || _v0 != _sb.prev0 {
 						_sb.prev0 = _v0
 						_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -385,22 +418,27 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 		(tkit.TTooltip{Text: runtime.V("Zero-wrapper hover tooltip mounted via GXTooltips Portal"), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
 //line controls_section.gx:94
 			(tkit.TButton{Label: runtime.V("Hover Tooltip (Bottom)"), Mods: runtime.Mods{TestID: "btn-hover-tooltip"}}).Mount(m)
+//line controls_section_gx.go:422
 		}), Mods: runtime.Mods{TestID: "gallery-tip-bottom"}}).Mount(m)
 //line controls_section.gx:96
 		(tkit.TTooltip{Text: runtime.V("Top-placed tooltip with automatic 4-edge viewport flip"), Placement: runtime.LazyProp(m, func() headless.Placement {
 //line controls_section.gx:96
 			return u.topPlacement()
+//line controls_section_gx.go:428
 		}), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
 //line controls_section.gx:97
 			(tkit.TButton{Label: runtime.V("Hover Top Tip")}).Mount(m)
+//line controls_section_gx.go:432
 		})}).Mount(m)
 //line controls_section.gx:99
 		(tkit.TTooltip{Placement: runtime.LazyProp(m, func() headless.Placement {
 //line controls_section.gx:99
 			return u.topPlacement()
+//line controls_section_gx.go:438
 		}), Children: runtime.ViewFunc(func(m *runtime.Assembler) {
 //line controls_section.gx:108
 			(tkit.TButton{Label: runtime.V("Rich Telemetry Tip ★")}).Mount(m)
+//line controls_section_gx.go:442
 		}), Content: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_sb := &_controlsSectionSubBlock3{}
 			m.EnterAOTSub(&_sb.BlockHead, &runtime.TViewBranch)
@@ -420,6 +458,7 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 				_v1 := fmt.Sprintf("Volume: %.0f%% · AutoSave: %v", u.Volume.Get(), u.AutoSave.Get())
 //line controls_section.gx:105
 				_v2 := fmt.Sprintf("Backend: %s", u.SelectedBackend.Get())
+//line controls_section_gx.go:462
 				if !_sb.init || _v0 != _sb.prev0 {
 					_sb.prev0 = _v0
 					_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -446,19 +485,23 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 		(tkit.TButton{Label: runtime.V("Confirm Action (OpenOverlay)"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line controls_section.gx:114
 			return tkit.VariantPrimary
+//line controls_section_gx.go:489
 		}),
 			Click: func() {
 //line controls_section.gx:114
 				u.OpenConfirm.Emit(m.Runtime())
+//line controls_section_gx.go:494
 			}, Mods: runtime.Mods{TestID: "btn-imperative-overlay"}}).Mount(m)
 //line controls_section.gx:115
 		(tkit.TButton{Label: runtime.V("Critical Alert (Locked Backdrop)"), Variant: runtime.LazyProp(m, func() tkit.ButtonVariant {
 //line controls_section.gx:115
 			return tkit.VariantDanger
+//line controls_section_gx.go:500
 		}),
 			Click: func() {
 //line controls_section.gx:115
 				u.OpenAlert.Emit(m.Runtime())
+//line controls_section_gx.go:505
 			}, Mods: runtime.Mods{TestID: "btn-alert-overlay"}}).Mount(m)
 		m.ElemEnd()
 		_sb.n0 = m.ElemLeaf(schema.Label, _gxClasses_ControlsSection_0, _gxLayout_ControlsSection_1)
@@ -467,6 +510,7 @@ func (u ControlsSection) Mount(m *runtime.Assembler) {
 		m.WatchBlock(&_sb.BlockHead, false, func() {
 //line controls_section.gx:117
 			_v0 := u.OverlayResult.Get()
+//line controls_section_gx.go:514
 			if !_sb.init || _v0 != _sb.prev0 {
 				_sb.prev0 = _v0
 				_host.SetString(_sb.n0, schema.PropText.ID, _v0)
