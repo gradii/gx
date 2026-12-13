@@ -19,6 +19,7 @@ type Tree struct {
 	onDiag         func(Diagnostic)
 	onWakeup       func()
 	portalTargets  map[string]NodeID
+	hostRootSlots  map[hostSlotKey]*Slot
 	defaultOverlay NodeID
 	buckets        [][]*BlockHead
 	leavingSlots   []*Slot
@@ -117,6 +118,31 @@ func (t *Tree) unregisterLeavingSlot(s *Slot) {
 			return
 		}
 	}
+}
+
+type hostSlotKey struct {
+	hostParent NodeID
+	subSlot    SubSlotID
+}
+
+// hostContainerSlot returns the shared root virtual Slot tracking child insertion
+// indices inside (hostParent, subSlot), ensuring multiple <Portal> instances and
+// HostOutlets targeting the same overlay layer stack in chronological LIFO order
+// (newly opened portals append on top of earlier portals rather than at index 0).
+func (t *Tree) hostContainerSlot(hostParent NodeID, subSlot SubSlotID) *Slot {
+	if t == nil {
+		return newRootSlot(hostParent, subSlot)
+	}
+	key := hostSlotKey{hostParent: hostParent, subSlot: subSlot}
+	if s, ok := t.hostRootSlots[key]; ok {
+		return s
+	}
+	if t.hostRootSlots == nil {
+		t.hostRootSlots = make(map[hostSlotKey]*Slot, 8)
+	}
+	s := newRootSlot(hostParent, subSlot)
+	t.hostRootSlots[key] = s
+	return s
 }
 
 func (t *Tree) resolvePortalTarget(layer string, fallback NodeID) NodeID {
@@ -372,7 +398,7 @@ func MountRoot(srt *signals.Runtime, host Host, hostParent NodeID, rootView View
 			opt(tree)
 		}
 	}
-	rootSlot := newRootSlot(hostParent, SubSlotDefault)
+	rootSlot := tree.hostContainerSlot(hostParent, SubSlotDefault)
 	rootHead := &BlockHead{}
 	rootHead.init(&TViewRootBlock, tree, nil, rootSlot, anim.TransitionSpec{})
 	tree.root = rootHead

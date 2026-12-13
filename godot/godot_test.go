@@ -3100,3 +3100,67 @@ func TestGodotLayoutContainersDefaultMouseFilterIgnoreAndAutoUpgrade(t *testing.
 		checkMF("mf-explicit-ignore", Control.MouseFilterPass)
 	})
 }
+
+// 21. Multiple <Portal layer="modal"> dialogs stack in chronological LIFO open order inside
+// GXModals (newest dialog at highest Godot child index = rendered on top and hit-tested first),
+// regardless of template declaration order.
+func TestGodotStackedModalPortalsMountOnTopInLIFOOrder(t *testing.T) {
+	runOnMain(t, func(t testing.TB) {
+		tree := requireSceneTree(t)
+		stage := mountStage(t, tree)
+
+		srt := godot.NewRuntime()
+		openDialog1 := srt.NewSignal(false)
+		openDialog2 := srt.NewSignal(false)
+
+		app := godot.MountApp(stage, runtime.ViewFunc(func(m *runtime.Assembler) {
+			// Declare dialog 2 BEFORE dialog 1 in template order.
+			m.MountConditional([]runtime.CondClause{{
+				Cond: runtime.S[bool](openDialog2),
+				Render: runtime.ViewFunc(func(m *runtime.Assembler) {
+					m.MountPortal("modal", ui.Panel(ui.Button("Close 2").TestID("dlg2-btn")).TestID("dlg2-card"), anim.Fade(200*time.Millisecond))
+				}),
+			}}, nil, anim.Transition{})
+			m.MountConditional([]runtime.CondClause{{
+				Cond: runtime.S[bool](openDialog1),
+				Render: runtime.ViewFunc(func(m *runtime.Assembler) {
+					m.MountPortal("modal", ui.Panel(ui.Button("Open 2").TestID("dlg1-btn")).TestID("dlg1-card"), anim.Transition{})
+				}),
+			}}, nil, anim.Transition{})
+		}), godot.MountOptions{Runtime: srt})
+		defer app.Destroy()
+
+		// Open dialog 1 first, then open dialog 2 from inside dialog 1.
+		openDialog1.Set(true)
+		app.Flush()
+		openDialog2.Set(true)
+		app.Flush()
+
+		id1, ok1 := app.Host().FindByTestID("dlg1-card")
+		id2, ok2 := app.Host().FindByTestID("dlg2-card")
+		if !ok1 || !ok2 {
+			t.Fatalf("missing stacked dialog nodes: ok1=%v ok2=%v", ok1, ok2)
+		}
+		n1, _ := app.Host().NodeOf(id1)
+		n2, _ := app.Host().NodeOf(id2)
+		if Object.Instance(n1.GetParent().AsObject()).ID() != Object.Instance(n2.GetParent().AsObject()).ID() {
+			t.Fatalf("expected dlg1 and dlg2 under same GXModals parent")
+		}
+		if idx1, idx2 := n1.MoreArgs().GetIndex(false), n2.MoreArgs().GetIndex(false); idx2 <= idx1 {
+			t.Fatalf("expected second-opened dialog on top (idx2 > idx1), got idx1=%d idx2=%d", idx1, idx2)
+		}
+
+		// Closing dialog 2 (with 200ms fade-out leave transition) immediately switches its entire
+		// leaving subtree to MouseFilterIgnore so clicks pass straight through to dialog 1.
+		btn2ID, _ := app.Host().FindByTestID("dlg2-btn")
+		btn2Node, _ := app.Host().NodeOf(btn2ID)
+		openDialog2.Set(false)
+		app.Flush()
+		c2, _ := Object.As[Control.Instance](n2)
+		b2, _ := Object.As[Control.Instance](btn2Node)
+		if c2.MouseFilter() != Control.MouseFilterIgnore || b2.MouseFilter() != Control.MouseFilterIgnore {
+			t.Fatalf("expected leaving dialog 2 subtree immediately MouseFilterIgnore, got card=%v btn=%v",
+				c2.MouseFilter(), b2.MouseFilter())
+		}
+	})
+}

@@ -926,6 +926,19 @@ func (h *Host) HasIMEComposition(id runtime.NodeID) bool {
 	return false
 }
 
+func disableSubtreeMouseHitTest(n Node.Instance) {
+	if n == Node.Nil {
+		return
+	}
+	if ctrl, ok := Object.As[Control.Instance](n); ok && ctrl != Control.Nil {
+		ctrl.SetMouseFilter(Control.MouseFilterIgnore)
+	}
+	count := n.MoreArgs().GetChildCount(false)
+	for i := 0; i < count; i++ {
+		disableSubtreeMouseHitTest(n.MoreArgs().GetChild(i, false))
+	}
+}
+
 func (h *Host) StartTransition(id runtime.NodeID, dir anim.Direction, spec anim.TransitionSpec, onDone func()) func() {
 	s := h.resolveSlot(id)
 	if s == nil || s.ctrl == Control.Nil {
@@ -940,6 +953,13 @@ func (h *Host) StartTransition(id runtime.NodeID, dir anim.Direction, spec anim.
 		prev()
 	}
 	s.leaving = dir == anim.Leave
+	if s.leaving {
+		// Leaving subtrees are irreversibly unmounting; disable pointer hit-testing and
+		// focus immediately so exit animations never swallow clicks on underlying dialogs or world.
+		h.releaseFocusWithin(s.node)
+		s.ctrl.SetFocusBehaviorRecursive(Control.FocusBehaviorDisabled)
+		disableSubtreeMouseHitTest(s.node)
+	}
 	cancel := runControlTween(s.ctrl, dir, spec, func() {
 		if cur := h.resolveSlot(id); cur != nil {
 			cur.cancelTween = nil

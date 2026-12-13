@@ -787,3 +787,61 @@ func TestParentHiddenOrthogonalFlagsAndSubtreePruning(t *testing.T) {
 		t.Fatalf("expected deep-leaf synced to 'v1' after full unhide, got %q", got)
 	}
 }
+
+func TestStackedPortalsMountInChronologicalLIFOOrder(t *testing.T) {
+	srt := signals.NewRuntime()
+	openFirst := srt.NewSignal(false)
+	openSecond := srt.NewSignal(false)
+
+	// Declare openSecond BEFORE openFirst in the template, then open openFirst at t=1
+	// and openSecond at t=2 (e.g. a secondary dialog launched from inside the first dialog).
+	// openSecond MUST append AFTER openFirst in OverlayRoot so it renders on top.
+	app := MountWithRuntime(srt, runtime.ViewFunc(func(m *runtime.Assembler) {
+		m.MountConditional([]runtime.CondClause{{
+			Cond: runtime.S[bool](openSecond),
+			Render: runtime.ViewFunc(func(m *runtime.Assembler) {
+				m.MountPortal("modal", runtime.ViewFunc(func(m *runtime.Assembler) {
+					p := m.ElemBegin(schema.Panel)
+					m.Host().SetTestID(p, "dialog-second")
+					m.ElemEnd()
+				}), anim.Transition{})
+			}),
+		}}, nil, anim.Transition{})
+		m.MountConditional([]runtime.CondClause{{
+			Cond: runtime.S[bool](openFirst),
+			Render: runtime.ViewFunc(func(m *runtime.Assembler) {
+				m.MountPortal("modal", runtime.ViewFunc(func(m *runtime.Assembler) {
+					p := m.ElemBegin(schema.Panel)
+					m.Host().SetTestID(p, "dialog-first")
+					m.ElemEnd()
+				}), anim.Transition{})
+			}),
+		}}, nil, anim.Transition{})
+	}))
+	defer app.Destroy()
+
+	openFirst.Set(true)
+	app.Flush()
+	openSecond.Set(true)
+	app.Flush()
+
+	firstID := app.Host.MustFind("dialog-first")
+	secondID := app.Host.MustFind("dialog-second")
+	kids := app.Host.ChildrenOf(app.Host.OverlayID())
+	if len(kids) != 2 || kids[0] != firstID || kids[1] != secondID {
+		t.Fatalf("expected OverlayRoot children [dialog-first(%d), dialog-second(%d)] (second on top), got %v",
+			firstID, secondID, kids)
+	}
+
+	// Closing dialog-first and reopening it places dialog-first on top of dialog-second.
+	openFirst.Set(false)
+	app.Flush()
+	openFirst.Set(true)
+	app.Flush()
+	firstID2 := app.Host.MustFind("dialog-first")
+	kids = app.Host.ChildrenOf(app.Host.OverlayID())
+	if len(kids) != 2 || kids[0] != secondID || kids[1] != firstID2 {
+		t.Fatalf("expected reopened dialog-first on top [dialog-second(%d), dialog-first(%d)], got %v",
+			secondID, firstID2, kids)
+	}
+}

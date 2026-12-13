@@ -94,6 +94,10 @@ func (s *nodeSlot) syncMouseFilter() {
 	if s == nil || s.ctrl == Control.Nil {
 		return
 	}
+	if s.leaving {
+		s.ctrl.SetMouseFilter(Control.MouseFilterIgnore)
+		return
+	}
 	if s.hasExplicitMouseFilter {
 		s.ctrl.SetMouseFilter(s.explicitMouseFilter)
 		return

@@ -50,7 +50,7 @@ func (t *Tree) NewHostPortalAnchor(hostParent NodeID, subSlot SubSlotID, default
 	}
 	return &PortalAnchor{
 		tree:         t,
-		hostRootSlot: newRootSlot(hostParent, subSlot),
+		hostRootSlot: t.hostContainerSlot(hostParent, subSlot),
 		defaultInj:   inj,
 	}
 }
@@ -262,16 +262,17 @@ func (a *PortalAnchor) MountView(cfg PortalMountConfig) *PortalMountRef {
 // BlockHead.parent tethered to m.curBlock for DI Inject, effHidden suspension,
 // and automatic teardown when the owning component unmounts (zero zombie popups).
 func (m *Assembler) MountPortal(layer string, child View, trans anim.Transition) {
-	if child == nil {
+	if child == nil || (m.curBlock != nil && (m.curBlock.flags&flagDestroyed) != 0) {
 		return
 	}
-	targetHostParent := m.tree.resolvePortalTarget(layer, m.curSlot.hostParent)
-	portalAnchor := m.curSlot.newChildSlot()
-
-	physSlot := newRootSlot(targetHostParent, SubSlotDefault)
+	fallback := m.curSlot.hostParent
+	if m.tree != nil && m.tree.root != nil && m.tree.root.slot != nil {
+		fallback = m.tree.root.slot.hostParent
+	}
+	targetHostParent := m.tree.resolvePortalTarget(layer, fallback)
+	layerRoot := m.tree.hostContainerSlot(targetHostParent, SubSlotDefault)
+	physSlot := layerRoot.newChildSlot()
 	physSlot.isPortalRoot = true
-	physSlot.parent = portalAnchor
-	portalAnchor.children = append(portalAnchor.children, physSlot)
 
 	anchor := PortalAnchor{
 		tree:       m.tree,
