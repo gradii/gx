@@ -992,7 +992,11 @@ class GxLexer : LexerBase() {
             "nine-slice", "nine-slice-center", "nine-slice-stretch", "nine-slice-tint", "tint",
         )
 
-        private val STYLE_VALUE_KEYWORDS = setOf("h", "v", "both", "none", "auto", "fill", "shrink", "center", "begin", "end")
+        private val STYLE_VALUE_KEYWORDS = setOf(
+            "h", "v", "both", "hv", "all", "horizontal", "vertical",
+            "none", "auto", "fill", "shrink", "center", "begin", "end",
+            "stretch", "tile", "tile-fit",
+        )
 
         private val IMPLICIT_VARS = setOf("event", "index", "count", "first", "last", "even", "odd")
 

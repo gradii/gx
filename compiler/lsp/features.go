@@ -32,7 +32,7 @@ func (s *server) formatting(_ context.Context, p DocumentFormattingParams) (any,
 }
 
 var (
-	reHexColor  = regexp.MustCompile(`#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?\b`)
+	reHexColor  = regexp.MustCompile(`#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{3,4})\b`)
 	reStyleOpen = regexp.MustCompile(`<style\b[^>]*>`)
 )
 
@@ -55,17 +55,33 @@ func rgbaColor(c style.RGBA) Color {
 
 func parseHexColor(h string) (style.RGBA, bool) {
 	h = strings.TrimPrefix(h, "#")
-	if len(h) != 6 && len(h) != 8 {
-		return style.RGBA{}, false
-	}
-	v, err := strconv.ParseUint(h, 16, 32)
-	if err != nil {
-		return style.RGBA{}, false
-	}
-	if len(h) == 6 {
+	switch len(h) {
+	case 3:
+		v, err := strconv.ParseUint(h, 16, 16)
+		if err != nil {
+			return style.RGBA{}, false
+		}
+		return style.RGBA{R: uint8((v>>8)&0xF) * 0x11, G: uint8((v>>4)&0xF) * 0x11, B: uint8(v&0xF) * 0x11, A: 0xFF}, true
+	case 4:
+		v, err := strconv.ParseUint(h, 16, 16)
+		if err != nil {
+			return style.RGBA{}, false
+		}
+		return style.RGBA{R: uint8((v>>12)&0xF) * 0x11, G: uint8((v>>8)&0xF) * 0x11, B: uint8((v>>4)&0xF) * 0x11, A: uint8(v&0xF) * 0x11}, true
+	case 6:
+		v, err := strconv.ParseUint(h, 16, 32)
+		if err != nil {
+			return style.RGBA{}, false
+		}
 		return style.RGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: 0xFF}, true
+	case 8:
+		v, err := strconv.ParseUint(h, 16, 32)
+		if err != nil {
+			return style.RGBA{}, false
+		}
+		return style.RGBA{R: uint8(v >> 24), G: uint8(v >> 16), B: uint8(v >> 8), A: uint8(v)}, true
 	}
-	return style.RGBA{R: uint8(v >> 24), G: uint8(v >> 16), B: uint8(v >> 8), A: uint8(v)}, true
+	return style.RGBA{}, false
 }
 
 func (s *server) documentColor(_ context.Context, p struct {
@@ -77,7 +93,7 @@ func (s *server) documentColor(_ context.Context, p struct {
 		return out, nil
 	}
 	for _, blk := range styleBlocks(d.text) {
-		body := d.text[blk[0]:blk[1]]
+		body := maskStyleStrings(d.text[blk[0]:blk[1]])
 		for _, loc := range reHexColor.FindAllIndex(body, -1) {
 			if c, ok := parseHexColor(string(body[loc[0]:loc[1]])); ok {
 				out = append(out, ColorInformation{Range: rangeAt(d.text, blk[0]+loc[0], blk[0]+loc[1]), Color: rgbaColor(c)})

@@ -121,7 +121,7 @@ func (s *server) collectSemTokens(d *document) []semTok {
 		add(m[0], m[1], stVariable, smDefaultLibrary|smReadonly)
 	}
 	for _, b := range styles {
-		body := d.text[b[0]:b[1]]
+		body := maskStyleStrings(d.text[b[0]:b[1]])
 		for _, m := range reStyleSel.FindAllSubmatchIndex(body, -1) {
 			add(b[0]+m[2], b[0]+m[3], stType, smDeclaration)
 		}
@@ -129,7 +129,7 @@ func (s *server) collectSemTokens(d *document) []semTok {
 			add(b[0]+m[2], b[0]+m[3], stKeyword, 0)
 		}
 		for _, m := range reStyleKey.FindAllSubmatchIndex(body, -1) {
-			if _, ok := cat.LookupStyleProp(string(body[m[2]:m[3]])); ok {
+			if isStylePropKnown(cat, string(body[m[2]:m[3]])) {
 				add(b[0]+m[2], b[0]+m[3], stProperty, 0)
 			}
 		}
@@ -140,7 +140,9 @@ func (s *server) collectSemTokens(d *document) []semTok {
 			}
 		}
 		for _, m := range reHexColor.FindAllIndex(body, -1) {
-			add(b[0]+m[0], b[0]+m[1], stNumber, 0)
+			if _, ok := parseHexColor(string(body[m[0]:m[1]])); ok {
+				add(b[0]+m[0], b[0]+m[1], stNumber, 0)
+			}
 		}
 	}
 	return toks

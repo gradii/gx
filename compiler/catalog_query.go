@@ -55,6 +55,12 @@ func (c *Catalog) StylePropNames() []string {
 	return sortedMapKeys(set)
 }
 
+// BaseStylePropNames returns `<style>` property keys accepted in base `.class` rules, sorted.
+func (c *Catalog) BaseStylePropNames() []string { return sortedMapKeys(c.styleProps) }
+
+// PseudoPropNames returns `<style>` property keys accepted in `&:state` blocks, sorted.
+func (c *Catalog) PseudoPropNames() []string { return sortedMapKeys(c.pseudoProps) }
+
 // PseudoStateNames returns all `&:<state>` pseudo-state names, sorted.
 func (c *Catalog) PseudoStateNames() []string { return sortedMapKeys(c.pseudoStates) }
 

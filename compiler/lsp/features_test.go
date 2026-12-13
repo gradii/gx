@@ -376,3 +376,156 @@ func TestGoplsProxyIntegration(t *testing.T) {
 		t.Errorf("greeting edit = %s", raw)
 	}
 }
+
+// TestNineSliceAndOxgenUIFeatures verifies 9-slice <style> properties, #RGB/#RGBA
+// shorthand colors, base-vs-pseudo <style> completion filtering, single-line
+// multi-prop diagnostic spans, workspace texture/layer harvesting, structural tag
+// completions, NinePatchRect, free-canvas props/tweens, and @PointerMove/@Wheel.
+func TestNineSliceAndOxgenUIFeatures(t *testing.T) {
+	peer := `package ui
+
+component PeerSkin() {
+	<style>
+		.frame { nine-slice: "klei_frame_dark" 8; }
+	</style>
+	<Portal layer="colony_hud">
+		<NinePatchRect texture="klei_badge_icon" />
+	</Portal>
+}
+`
+	valid := `package ui
+
+import (
+	"github.com/gradii/gx/schema"
+	"github.com/gradii/gx/style"
+)
+
+component (u *SkinCard) SkinCard(
+	out Moved(ev schema.PointerEvent),
+	out Scrolled(ev schema.WheelEvent),
+	slot Header,
+) {
+	<style>
+		.skin {
+			nine-slice: "ui:panel_$main" 6 8 6 10;
+			nine-slice-center: true;
+			nine-slice-stretch: tile tile-fit;
+			nine-slice-tint: $surface.card;
+			bg: #123;
+			&:hover { nine-slice: "ui:panel_hover"; nine-slice-stretch: stretch; tint: #F80A; }
+			&:pressed { nine-slice: "ui:panel_down" 8; nine-slice-center: false; nine-slice-tint: $accent.primary; }
+		}
+	</style>
+
+	<Control
+		class="skin"
+		pos={style.V2(10, 20)}
+		@tween:pos="120ms cubic"
+		size={style.V2(200, 80)}
+		@tween:size="120ms cubic"
+		scale={style.V2(1, 1)}
+		@tween:scale="100ms linear"
+		rotation={0.25}
+		pivot={style.V2(100, 40)}
+		@PointerMove={u.Moved.Emit(m.Runtime(), $event)}
+		@Wheel={u.Scrolled.Emit(m.Runtime(), $event)}
+	>
+		<slot name="Header" />
+		<Portal layer="modal" @transition:fade=120ms>
+			<NinePatchRect
+				texture="icon_frame"
+				patchMargins={style.UniformInsets(4)}
+				regionRect={style.R(0, 0, 32, 32)}
+				drawCenter={true}
+				axisStretchH={1}
+				axisStretchV={2}
+			/>
+		</Portal>
+	</Control>
+}
+`
+	dir := writeFixture(t, map[string]string{"peer.gx": peer, "skin.gx": valid})
+	tc := newTestClient(t, baseOpts())
+	uri := tc.open(filepath.Join(dir, "skin.gx"), valid)
+	dd := tc.waitDiags(uri, func(d []Diagnostic) bool { return d != nil })
+	if len(dd) != 0 {
+		t.Fatalf("expected 0 diagnostics on valid nine-slice + #RGB/#RGBA + NinePatchRect .gx, got: %+v", dd)
+	}
+
+	// Hover on `nine-slice` property key returns rich 9-slice documentation.
+	var h *Hover
+	tc.call("textDocument/hover", TextDocumentPositionParams{
+		TextDocument: TextDocumentIdentifier{URI: uri},
+		Position:     posOf(t, valid, "nine-slice:", true),
+	}, &h)
+	if h == nil || !strings.Contains(h.Contents.Value, "StyleBoxTexture") {
+		t.Fatalf("expected nine-slice hover doc, got: %+v", h)
+	}
+
+	// Base `.skin { ... }` offers base props + `&:hover`, and excludes pseudo-only `border-color`.
+	baseKeyComp := tc.complete(uri, posOf(t, valid, "nine-slice:", true))
+	requireLabels(t, baseKeyComp, "nine-slice", "nine-slice-center", "nine-slice-stretch", "nine-slice-tint", "tint", "padding", "&:hover")
+	if _, leaked := baseKeyComp["border-color"]; leaked {
+		t.Fatalf("pseudo-only border-color must not be offered in base .skin rule")
+	}
+
+	// Pseudo `&:hover { ... }` offers pseudo props (including border-color & nine-slice*), and excludes base-only `padding` & nested `&:hover`.
+	pseudoKeyComp := tc.complete(uri, posOf(t, valid, `nine-slice: "ui:panel_hover"`, true))
+	requireLabels(t, pseudoKeyComp, "nine-slice", "nine-slice-stretch", "nine-slice-tint", "tint", "border-color")
+	if _, leaked := pseudoKeyComp["padding"]; leaked {
+		t.Fatalf("base-only padding must not be offered inside &:hover")
+	}
+	if _, leaked := pseudoKeyComp["&:hover"]; leaked {
+		t.Fatalf("nested &:hover must not be offered inside &:hover")
+	}
+
+	// Value completions:
+	//  - `nine-slice-stretch: ` -> stretch | tile | tile-fit
+	//  - `nine-slice: "` -> workspace-harvested keys ("klei_frame_dark", "klei_badge_icon", "icon_frame") without double-quoting
+	//  - `<NinePatchRect texture="` -> workspace-harvested keys
+	//  - `<Portal ` -> layer + @transition:fade; `<Portal layer="` -> modal, popover, tooltip, toast + harvested "colony_hud"
+	//  - `<slot name="` -> declared `Header`
+	stretchValComp := tc.complete(uri, posOf(t, valid, "nine-slice-stretch: ", false))
+	requireLabels(t, stretchValComp, "stretch", "tile", "tile-fit")
+
+	nsQuoteComp := tc.complete(uri, posOf(t, valid, `nine-slice: "`, false))
+	requireLabels(t, nsQuoteComp, "klei_frame_dark", "klei_badge_icon", "icon_frame")
+	if edit := nsQuoteComp["klei_frame_dark"].TextEdit; edit == nil || strings.Contains(edit.NewText, `"`) {
+		t.Fatalf("expected unquoted insert inside existing quotes, got: %+v", edit)
+	}
+
+	texAttrComp := tc.complete(uri, posOf(t, valid, `texture="`, false))
+	requireLabels(t, texAttrComp, "klei_frame_dark", "klei_badge_icon")
+
+	portalAttrComp := tc.complete(uri, posOf(t, valid, "<Portal ", false))
+	requireLabels(t, portalAttrComp, "@transition:fade")
+
+	portalLayerComp := tc.complete(uri, posOf(t, valid, `<Portal layer="`, false))
+	requireLabels(t, portalLayerComp, "modal", "popover", "tooltip", "toast", "colony_hud")
+
+	slotNameComp := tc.complete(uri, posOf(t, valid, `<slot name="`, false))
+	requireLabels(t, slotNameComp, "Header")
+
+	// documentColor reports #123 (#RGB), #F80A (#RGBA), $surface.card, and $accent.primary (ignoring `$main` inside `"ui:panel_$main"`).
+	var colors []ColorInformation
+	tc.call("textDocument/documentColor", struct {
+		TextDocument TextDocumentIdentifier `json:"textDocument"`
+	}{TextDocument: TextDocumentIdentifier{URI: uri}}, &colors)
+	if len(colors) != 4 {
+		t.Fatalf("expected 4 style color swatches (#123, #F80A, 2 tokens; quoted $main ignored), got %d: %+v", len(colors), colors)
+	}
+
+	// Single-line multi-prop diagnostic precision: `tint: bad` after `nine-slice-tint: $surface.hover` must pinpoint `bad` (not `nine-slice-tint`).
+	broken := strings.Replace(valid,
+		`&:hover { nine-slice: "ui:panel_hover"; nine-slice-stretch: stretch; tint: #F80A; }`,
+		`&:hover { nine-slice-tint: $surface.hover; tint: not-a-color; }`,
+		1,
+	)
+	tc.change(uri, 2, broken)
+	bdd := tc.waitDiags(uri, func(d []Diagnostic) bool { return len(d) > 0 })
+	wantStart := posOf(t, broken, "not-a-color", true)
+	wantEnd := posOf(t, broken, "not-a-color", false)
+	if bdd[0].Range.Start != wantStart || bdd[0].Range.End != wantEnd {
+		t.Fatalf("expected exact diagnostic range %v..%v on 'not-a-color', got %+v", wantStart, wantEnd, bdd[0])
+	}
+}

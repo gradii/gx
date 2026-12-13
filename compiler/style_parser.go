@@ -439,8 +439,8 @@ func recordColorTokenImports(val string, cat *Catalog, recordImport func(string)
 	}
 }
 
-// CompileColorExpr resolves a `#RRGGBB`, `#RRGGBBAA`, or `$token` value in a `<style>`
-// rule against cat's registered color tokens.
+// CompileColorExpr resolves a `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`, or `$token`
+// value in a `<style>` rule against cat's registered color tokens.
 func CompileColorExpr(val string, cat *Catalog) (isToken bool, expr string, err error) {
 	val = strings.TrimSpace(val)
 	if strings.HasPrefix(val, "$") {
@@ -452,14 +452,28 @@ func CompileColorExpr(val string, cat *Catalog) (isToken bool, expr string, err 
 	}
 	if strings.HasPrefix(val, "#") {
 		hex := strings.TrimPrefix(val, "#")
-		if len(hex) == 6 {
+		switch len(hex) {
+		case 3:
+			v, err := strconv.ParseUint(hex, 16, 16)
+			if err != nil {
+				return false, "", err
+			}
+			r, g, b := ((v>>8)&0xF)*0x11, ((v>>4)&0xF)*0x11, (v&0xF)*0x11
+			return false, fmt.Sprintf("style.Hex(0x%02X%02X%02X)", r, g, b), nil
+		case 4:
+			v, err := strconv.ParseUint(hex, 16, 16)
+			if err != nil {
+				return false, "", err
+			}
+			r, g, b, a := ((v>>12)&0xF)*0x11, ((v>>8)&0xF)*0x11, ((v>>4)&0xF)*0x11, (v&0xF)*0x11
+			return false, fmt.Sprintf("style.HexA(0x%02X%02X%02X%02X)", r, g, b, a), nil
+		case 6:
 			v, err := strconv.ParseUint(hex, 16, 32)
 			if err != nil {
 				return false, "", err
 			}
 			return false, fmt.Sprintf("style.Hex(0x%06X)", v), nil
-		}
-		if len(hex) == 8 {
+		case 8:
 			v, err := strconv.ParseUint(hex, 16, 32)
 			if err != nil {
 				return false, "", err

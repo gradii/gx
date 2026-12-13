@@ -634,6 +634,23 @@ func (s *cursorScanner) styleZone(bodyStart int) {
 	valStart := 0
 	for k := bodyStart; k < s.cur; k++ {
 		c := s.src[k]
+		if c == '"' || c == '`' {
+			e := skipLiteralBytes(s.src, k)
+			if s.cur < e {
+				break
+			}
+			k = e - 1
+			continue
+		}
+		if c == '/' && k+1 < len(s.src) && s.src[k+1] == '/' {
+			e := lineEndAt(s.src, k)
+			if s.cur <= e {
+				s.fill(ZoneTopLevel, "style", "", "")
+				return
+			}
+			k = e - 1
+			continue
+		}
 		if c == '/' && k+1 < len(s.src) && s.src[k+1] == '*' {
 			e := indexFrom(s.src, k+2, "*/")
 			if e < 0 || s.cur < e+2 {
@@ -673,7 +690,11 @@ func (s *cursorScanner) styleZone(bodyStart int) {
 	case inValue:
 		s.fill(ZoneStylePropValue, "style", key, lastField(string(s.src[valStart:s.cur])))
 	default:
-		s.fill(ZoneStylePropKey, "style", "", strings.TrimSpace(seg))
+		attr := ""
+		if depth >= 2 {
+			attr = "pseudo"
+		}
+		s.fill(ZoneStylePropKey, "style", attr, strings.TrimSpace(seg))
 	}
 }
 

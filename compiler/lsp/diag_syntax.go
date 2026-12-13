@@ -149,36 +149,48 @@ func (s *server) styleDiagnostics(d *document, ast *compiler.FileAST) []Diagnost
 	cat := s.opts.Catalog
 	var out []Diagnostic
 	tokens := tokenNames(cat)
-	checkProp := func(p compiler.StylePropDecl, pseudo bool) {
-		var ok bool
-		if pseudo {
-			_, ok = cat.LookupPseudoProp(p.Key)
-			if !ok {
-				_, ok = cat.LookupStyleProp(p.Key)
-			}
+	checkProp := func(p compiler.StylePropDecl, pseudoState string) {
+		var (
+			fn         compiler.StylePropCompiler
+			ok         bool
+			candidates []string
+			label      string
+		)
+		if pseudoState != "" {
+			fn, ok = cat.LookupPseudoProp(p.Key)
+			candidates = cat.PseudoPropNames()
+			label = "unsupported pseudo-state property \"" + p.Key + "\" in &:" + pseudoState
 		} else {
-			_, ok = cat.LookupStyleProp(p.Key)
+			fn, ok = cat.LookupStyleProp(p.Key)
+			candidates = cat.BaseStylePropNames()
+			label = "unknown <style> property \"" + p.Key + "\""
 		}
 		if !ok {
 			r := lineRange(d.text, p.Line)
-			if ks, ke, found := findInLine(d.text, p.Line, p.Key+":"); found {
-				r = rangeAt(d.text, ks, ke-1)
+			if ks, ke, _, _, found := findStylePropInLine(d.text, p.Line, p.Key); found {
+				r = rangeAt(d.text, ks, ke)
 			}
-			diag := Diagnostic{Range: r, Severity: SeverityError, Source: srcSyntax,
-				Message: "unknown <style> property \"" + p.Key + "\""}
-			if sug := closestName(p.Key, cat.StylePropNames()); sug != "" {
+			diag := Diagnostic{Range: r, Severity: SeverityError, Source: srcSyntax, Message: label}
+			if sug := closestName(p.Key, candidates); sug != "" {
 				diag.Message += "; did you mean \"" + sug + "\"?"
 				diag = withData(diag, diagData{Fix: "replace", Replacement: sug})
 			}
 			out = append(out, diag)
 		}
-		for _, tok := range reTokenRef.FindAllString(p.Value, -1) {
+		badToken := false
+		maskedVal := string(maskStyleStrings([]byte(p.Value)))
+		for _, tok := range reTokenRef.FindAllString(maskedVal, -1) {
 			tok = strings.TrimRight(tok, ".-")
 			if _, ok := cat.LookupColorToken(tok); ok {
 				continue
 			}
+			badToken = true
 			r := lineRange(d.text, p.Line)
-			if ts, te, found := findInLine(d.text, p.Line, tok); found {
+			if _, _, vs, ve, found := findStylePropInLine(d.text, p.Line, p.Key); found {
+				if rel := strings.Index(string(maskStyleStrings(d.text[vs:ve])), tok); rel >= 0 {
+					r = rangeAt(d.text, vs+rel, vs+rel+len(tok))
+				}
+			} else if ts, te, found := findInLine(d.text, p.Line, tok); found {
 				r = rangeAt(d.text, ts, te)
 			}
 			diag := Diagnostic{Range: r, Severity: SeverityError, Source: srcSyntax,
@@ -189,12 +201,25 @@ func (s *server) styleDiagnostics(d *document, ast *compiler.FileAST) []Diagnost
 			}
 			out = append(out, diag)
 		}
+		if ok && fn != nil && !badToken {
+			if _, err := fn(p.Value, cat); err != nil {
+				r := lineRange(d.text, p.Line)
+				if ks, _, vs, ve, found := findStylePropInLine(d.text, p.Line, p.Key); found {
+					if ve > vs {
+						r = rangeAt(d.text, vs, ve)
+					} else {
+						r = rangeAt(d.text, ks, ve)
+					}
+				}
+				out = append(out, Diagnostic{Range: r, Severity: SeverityError, Source: srcSyntax, Message: err.Error()})
+			}
+		}
 	}
 	pseudos := cat.PseudoStateNames()
 	for _, c := range ast.Components {
 		for _, rule := range c.Styles {
 			for _, p := range rule.Props {
-				checkProp(p, false)
+				checkProp(p, "")
 			}
 			for _, ps := range rule.Pseudos {
 				if _, ok := cat.LookupPseudoState(ps.State); !ok {
@@ -215,9 +240,88 @@ func (s *server) styleDiagnostics(d *document, ast *compiler.FileAST) []Diagnost
 					out = append(out, diag)
 				}
 				for _, p := range ps.Props {
-					checkProp(p, true)
+					checkProp(p, ps.State)
 				}
 			}
+		}
+	}
+	return out
+}
+
+// findStylePropInLine locates `<key>\s*:\s*<val>` on 1-based line with exact
+// hyphen/identifier boundaries (so "tint" never matches inside "nine-slice-tint")
+// and quote-aware `;` / `}` value termination.
+func findStylePropInLine(text []byte, line int, key string) (ks, ke, vs, ve int, ok bool) {
+	ls, le := lineBounds(text, line)
+	masked := maskStyleStrings(text[ls:le])
+	isKeyByte := func(b byte) bool { return isIdentByte(b) || b == '-' }
+	for off := 0; off+len(key) <= len(masked); off++ {
+		if string(masked[off:off+len(key)]) != key {
+			continue
+		}
+		if off > 0 && (isKeyByte(masked[off-1]) || masked[off-1] == ':' || masked[off-1] == '&' || masked[off-1] == '.') {
+			continue
+		}
+		c := off + len(key)
+		if c < len(masked) && isKeyByte(masked[c]) {
+			continue
+		}
+		for c < len(masked) && (masked[c] == ' ' || masked[c] == '\t') {
+			c++
+		}
+		if c >= len(masked) || masked[c] != ':' {
+			continue
+		}
+		c++ // skip ':'
+		for c < len(masked) && (masked[c] == ' ' || masked[c] == '\t') {
+			c++
+		}
+		end := c
+		for end < len(masked) && masked[end] != ';' && masked[end] != '}' {
+			end++
+		}
+		for end > c && (text[ls+end-1] == ' ' || text[ls+end-1] == '\t') {
+			end--
+		}
+		return ls + off, ls + off + len(key), ls + c, ls + end, true
+	}
+	return 0, 0, 0, 0, false
+}
+
+// maskStyleStrings replaces quoted string literal contents ("..." and `...`)
+// with spaces while preserving byte offsets and newlines.
+func maskStyleStrings(src []byte) []byte {
+	out := make([]byte, len(src))
+	copy(out, src)
+	for i := 0; i < len(out); i++ {
+		q := out[i]
+		if q != '"' && q != '`' {
+			continue
+		}
+		out[i] = ' '
+		i++
+		for i < len(out) {
+			ch := out[i]
+			if q == '"' && ch == '\\' && i+1 < len(out) {
+				out[i] = ' '
+				i++
+				if out[i] != '\n' {
+					out[i] = ' '
+				}
+				i++
+				continue
+			}
+			if ch == q {
+				out[i] = ' '
+				break
+			}
+			if q == '"' && ch == '\n' {
+				break
+			}
+			if ch != '\n' {
+				out[i] = ' '
+			}
+			i++
 		}
 	}
 	return out

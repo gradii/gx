@@ -108,14 +108,9 @@ func (c *completer) run(ctx context.Context) {
 			c.add("."+cls, KindClass, "style class", "."+cls, false, c.wordStart("."))
 		}
 	case compiler.ZoneStylePropKey:
-		for _, k := range cat.StylePropNames() {
-			c.add(k, KindProperty, "<style> property", k+": $0;", true, c.wordStart("-"))
-		}
-		for _, st := range cat.PseudoStateNames() {
-			c.add("&:"+st, KindKeyword, "pseudo-state", "&:"+st+" { $0 }", true, c.wordStart("&:"))
-		}
+		c.stylePropKeys()
 	case compiler.ZoneStylePropValue:
-		c.tokens()
+		c.styleValues()
 	case compiler.ZoneTagOpen:
 		c.tags()
 	case compiler.ZoneClosingTag:
@@ -229,9 +224,35 @@ func (c *completer) namedSlots() {
 }
 
 func (c *completer) attrValues() {
-	from := c.wordStart("-")
+	from := c.wordStart("-_:/.")
 	name := c.cc.AttrName
+	tag := c.cc.EnclosingTag
 	switch {
+	case tag == "Portal" && name == "layer":
+		_, layers := c.s.harvestWorkspaceGXKeys(c.d)
+		for _, l := range layers {
+			detail := "custom portal layer"
+			for _, b := range builtinPortalLayers {
+				if l == b {
+					detail = "built-in portal layer"
+					break
+				}
+			}
+			c.add(l, KindEnum, detail, l, false, from)
+		}
+	case tag == "slot" && name == "name":
+		if c.cc.Component != nil {
+			for _, p := range c.cc.Component.Params {
+				if p.Kind == compiler.ParamSlot && p.Name != "Children" {
+					c.add(p.Name, KindField, "declared slot parameter", p.Name, false, from)
+				}
+			}
+		}
+	case name == "texture" || name == "icon":
+		textures, _ := c.s.harvestWorkspaceGXKeys(c.d)
+		for _, k := range textures {
+			c.add(k, KindValue, "workspace texture key", k, false, from)
+		}
 	case name == "class":
 		for _, cls := range localClasses(c.cc.Component) {
 			c.add(cls, KindClass, "<style> class", cls, false, from)

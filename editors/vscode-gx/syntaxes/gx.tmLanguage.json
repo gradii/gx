@@ -492,7 +492,7 @@
       "patterns": [
         {
           "name": "meta.property.gx",
-          "begin": "(?<![\\w-])(border-color|background|font-color|font-size|padding-x|padding-y|min-size|padding|border|expand|radius|shadow|color|bold|gap|bg)\\s*(:)",
+          "begin": "(?<![\\w-])(nine-slice-stretch|nine-slice-center|nine-slice-tint|nine-slice|border-color|background|font-color|font-size|padding-x|padding-y|min-size|padding|border|expand|radius|shadow|color|bold|tint|gap|bg)\\s*(:)",
           "end": "(;)|(?=\\})|$",
           "beginCaptures": {
             "1": {
@@ -570,7 +570,7 @@
           "name": "constant.language.boolean.gx"
         },
         {
-          "match": "\\b(h|v|both|none|auto|fill|shrink|center|begin|end)\\b",
+          "match": "(?<![\\w-])(tile-fit|stretch|tile|horizontal|vertical|both|none|auto|fill|shrink|center|begin|end|hv|all|h|v)(?![\\w-])",
           "name": "support.constant.property-value.css"
         },
         {

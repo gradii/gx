@@ -25,7 +25,11 @@ component (u *MeterCard) MeterCard[T any](
 			bg: $surface.card;
 			border: 1 $border.default;
 			shadow: 0 2 8 #00000080;
-			&:hover { border-color: $border.focus; }
+			nine-slice: "panel_card" 6 8 6 10;
+			nine-slice-center: true;
+			nine-slice-stretch: tile tile-fit;
+			nine-slice-tint: $surface.card;
+			&:hover { border-color: $border.focus; tint: #FF80AA; }
 			&:pressed { bg: #1E2230; }
 		}
 		.danger { border: 1 $danger; color: $text.primary; }

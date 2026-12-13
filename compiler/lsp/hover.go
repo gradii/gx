@@ -91,11 +91,12 @@ func (s *server) hoverMarkdown(d *document, ast *compiler.FileAST, cc compiler.C
 		if ls >= 1 && d.text[ls-1] == '.' && hasClass(c, name) && cc.Zone == compiler.ZoneStyleSelector {
 			return styleRuleMarkdown(c, name), ls - 1, le
 		}
-		if cc.Zone == compiler.ZoneStylePropKey {
+		if cc.Zone == compiler.ZoneStylePropKey || cc.EnclosingTag == "style" {
 			kn, ke := wordAt(d.text, off, "-")
 			key := string(d.text[kn:ke])
-			if _, ok := cat.LookupStyleProp(key); ok {
-				return fmt.Sprintf("`<style>` property **%s**", key), kn, ke
+			after := kn <= ke && ke < len(d.text) && (cc.Zone == compiler.ZoneStylePropKey || isFollowedByColon(d.text, ke))
+			if after && isStylePropKnown(cat, key) {
+				return stylePropDoc(key), kn, ke
 			}
 		}
 	}
@@ -220,6 +221,51 @@ func styleRuleMarkdown(c *compiler.ComponentDecl, class string) string {
 		return b.String()
 	}
 	return ""
+}
+
+func isFollowedByColon(text []byte, i int) bool {
+	for i < len(text) && (text[i] == ' ' || text[i] == '\t') {
+		i++
+	}
+	return i < len(text) && text[i] == ':'
+}
+
+func isStylePropKnown(cat *compiler.Catalog, key string) bool {
+	if _, ok := cat.LookupStyleProp(key); ok {
+		return true
+	}
+	_, ok := cat.LookupPseudoProp(key)
+	return ok
+}
+
+var stylePropDocs = map[string]string{
+	"nine-slice":         "`nine-slice: \"<key>\" [L T R B];` — native Godot `StyleBoxTexture` 9-slice skin (0, 1, 2, or 4 non-negative content margins; supported on base rules and `&:hover`/`&:pressed`/`&:focus`/`&:disabled`/`&:selected`)",
+	"nine-slice-center":  "`nine-slice-center: true | false;` — whether the 9-slice center patch is drawn (`StyleBoxTexture.DrawCenter`)",
+	"nine-slice-stretch": "`nine-slice-stretch: stretch | tile | tile-fit [vMode];` — horizontal (and optional vertical) 9-slice edge/center stretch mode",
+	"nine-slice-tint":    "`nine-slice-tint: <color | $token>;` — `StyleBoxTexture.ModulateColor` tint (decoupled from `bg` fallback fill)",
+	"tint":               "`tint: <color | $token>;` — alias for `nine-slice-tint` (`StyleBoxTexture.ModulateColor`)",
+	"bg":                 "`bg: <color | $token>;` — `StyleBoxFlat` background fill (and headless/missing-texture fallback when paired with `nine-slice`)",
+	"background":         "`background: <color | $token>;` — alias for `bg`",
+	"color":              "`color: <color | $token>;` — font foreground color",
+	"font-color":         "`font-color: <color | $token>;` — alias for `color`",
+	"border":             "`border: <widthPx> <color | $token>;` — uniform border width and color",
+	"border-color":       "`border-color: <color | $token>;` — pseudo-state border color override",
+	"padding":            "`padding: <all> | <v> <h> | <L> <T> <R> <B>;` — content margin insets in px",
+	"padding-x":          "`padding-x: <px>;` — horizontal content padding",
+	"padding-y":          "`padding-y: <px>;` — vertical content padding",
+	"radius":             "`radius: <all> | <TL> <TR> <BR> <BL>;` — corner radius in px",
+	"font-size":          "`font-size: <px>;` — font size override",
+	"bold":               "`bold: true;` — bold font weight",
+	"gap":                "`gap: <px>;` — container child separation",
+	"expand":             "`expand: h | v | both;` — container axis expand flags",
+	"min-size":           "`min-size: <w> <h>;` — minimum control size in px",
+}
+
+func stylePropDoc(key string) string {
+	if doc, ok := stylePropDocs[key]; ok {
+		return "**" + key + "** — `<style>` property\n\n" + doc
+	}
+	return fmt.Sprintf("`<style>` property **%s**", key)
 }
 
 func prefixAll(in []string, p string) []string {

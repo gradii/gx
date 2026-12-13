@@ -84,6 +84,9 @@ func (c *completer) attrNames() {
 			}
 		}
 	}
+	if c.structuralTagAttrs(tag, from, have) {
+		return
+	}
 	if _, ok := cat.LookupWidget(tag); ok {
 		for _, name := range cat.PropNames() {
 			if have[name] {
