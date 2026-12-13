@@ -143,6 +143,15 @@ func (b *trampolineBox) canFire() bool {
 	return b != nil && b.alive && b.suppress == 0
 }
 
+func (h *Host) ensurePointerMouseFilter(s *nodeSlot) {
+	if s == nil || s.ctrl == Control.Nil || s.hasExplicitMouseFilter {
+		return
+	}
+	if s.ctrl.MouseFilter() == Control.MouseFilterIgnore {
+		s.ctrl.SetMouseFilter(Control.MouseFilterPass)
+	}
+}
+
 func (h *Host) ensureGuiInputHook(s *nodeSlot) {
 	box := s.box
 	if box.boundGuiInput || s.ctrl == Control.Nil {
@@ -150,9 +159,7 @@ func (h *Host) ensureGuiInputHook(s *nodeSlot) {
 	}
 	box.boundGuiInput = true
 	ctrl := s.ctrl
-	if !s.hasExplicitMouseFilter && ctrl.MouseFilter() == Control.MouseFilterIgnore {
-		ctrl.SetMouseFilter(Control.MouseFilterPass)
-	}
+	h.ensurePointerMouseFilter(s)
 	_, isBaseButton := Object.As[BaseButton.Instance](s.node)
 
 	ctrl.OnGuiInput(func(ev InputEvent.Instance) {
@@ -527,6 +534,7 @@ func init() {
 		if !ok || s == nil || s.ctrl == Control.Nil {
 			return
 		}
+		h.ensurePointerMouseFilter(s)
 		if !s.hasHoverHook {
 			s.hasHoverHook = true
 			h.hoverListeners++
@@ -547,6 +555,7 @@ func init() {
 		if !ok || s == nil || s.ctrl == Control.Nil {
 			return
 		}
+		h.ensurePointerMouseFilter(s)
 		if !s.hasHoverHook {
 			s.hasHoverHook = true
 			h.hoverListeners++

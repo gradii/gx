@@ -135,21 +135,31 @@ func (h *Host) instantiateWidget(desc runtime.WidgetDesc) (Node.Instance, Contro
 	return n.AsNode(), n, CustomWidgetInstance{}
 }
 
+func newPassthroughLayout(c Control.Instance) Node.Instance {
+	c.SetMouseFilter(Control.MouseFilterIgnore)
+	return c.AsNode()
+}
+
 func init() {
-	// Layout Containers
-	RegisterWidgetFactory(schema.VBox, func() Node.Instance { return VBoxContainer.New().AsNode() })
-	RegisterWidgetFactory(schema.HBox, func() Node.Instance { return HBoxContainer.New().AsNode() })
-	RegisterWidgetFactory(schema.Flow, func() Node.Instance { return HFlowContainer.New().AsNode() })
-	RegisterWidgetFactory(schema.Grid, func() Node.Instance { return GridContainer.New().AsNode() })
-	RegisterWidgetFactory(schema.Margin, func() Node.Instance { return MarginContainer.New().AsNode() })
-	RegisterWidgetFactory(schema.Center, func() Node.Instance { return CenterContainer.New().AsNode() })
+	// Pure non-visual Layout Containers default to MouseFilterIgnore so empty gaps and
+	// stacked sibling wrappers inside PanelContainer/Portal overlays never swallow pointer
+	// events meant for siblings behind them or underlying 2D/3D worlds. Binding pointer
+	// events (@Click, @PointerEnter, @PointerMove, @Wheel) or a non-empty tooltip
+	// automatically upgrades MouseFilterIgnore -> MouseFilterPass unless mouseFilter was
+	// explicitly set.
+	RegisterWidgetFactory(schema.VBox, func() Node.Instance { return newPassthroughLayout(VBoxContainer.New().AsControl()) })
+	RegisterWidgetFactory(schema.HBox, func() Node.Instance { return newPassthroughLayout(HBoxContainer.New().AsControl()) })
+	RegisterWidgetFactory(schema.Flow, func() Node.Instance { return newPassthroughLayout(HFlowContainer.New().AsControl()) })
+	RegisterWidgetFactory(schema.Grid, func() Node.Instance { return newPassthroughLayout(GridContainer.New().AsControl()) })
+	RegisterWidgetFactory(schema.Margin, func() Node.Instance { return newPassthroughLayout(MarginContainer.New().AsControl()) })
+	RegisterWidgetFactory(schema.Center, func() Node.Instance { return newPassthroughLayout(CenterContainer.New().AsControl()) })
 	RegisterWidgetFactory(schema.Panel, func() Node.Instance { return PanelContainer.New().AsNode() })
 	RegisterWidgetFactory(schema.Scroll, func() Node.Instance { return ScrollContainer.New().AsNode() })
 	RegisterWidgetFactory(schema.HSplit, func() Node.Instance { return HSplitContainer.New().AsNode() })
 	RegisterWidgetFactory(schema.VSplit, func() Node.Instance { return VSplitContainer.New().AsNode() })
 	RegisterWidgetFactory(schema.Foldable, func() Node.Instance { return FoldableContainer.New().AsNode() })
-	RegisterWidgetFactory(schema.AspectRatio, func() Node.Instance { return AspectRatioContainer.New().AsNode() })
-	RegisterWidgetFactory(schema.Control, func() Node.Instance { return Control.New().AsNode() })
+	RegisterWidgetFactory(schema.AspectRatio, func() Node.Instance { return newPassthroughLayout(AspectRatioContainer.New().AsControl()) })
+	RegisterWidgetFactory(schema.Control, func() Node.Instance { return newPassthroughLayout(Control.New()) })
 
 	// Display & Separators
 	RegisterWidgetFactory(schema.Label, func() Node.Instance { return Label.New().AsNode() })

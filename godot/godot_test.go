@@ -3010,3 +3010,67 @@ func TestGodotThemeVariationPreservesCompiledClassVariationAndExplicitOverride(t
 		}
 	})
 }
+
+// 20. Pure layout containers default to MouseFilterIgnore and auto-upgrade to MouseFilterPass
+// when pointer events or tooltips are attached, while honoring explicit mouseFilter overrides.
+func TestGodotLayoutContainersDefaultMouseFilterIgnoreAndAutoUpgrade(t *testing.T) {
+	runOnMain(t, func(t testing.TB) {
+		tree := requireSceneTree(t)
+		stage := mountStage(t, tree)
+
+		srt := godot.NewRuntime()
+		app := godot.MountApp(stage, ui.Panel(
+			ui.VBox().TestID("mf-vbox"),
+			ui.HBox().TestID("mf-hbox"),
+			ui.Flow().TestID("mf-flow"),
+			ui.Grid(2).TestID("mf-grid"),
+			ui.Margin(style.InsetsAll(4)).TestID("mf-margin"),
+			ui.Center().TestID("mf-center"),
+			ui.AspectRatio(float32(1)).TestID("mf-aspect"),
+			ui.Control().TestID("mf-ctrl"),
+			ui.Panel().TestID("mf-panel"),
+			ui.Button("OK").TestID("mf-btn"),
+			ui.HBox().OnPointerEnter(func() {}).TestID("mf-hbox-hover"),
+			ui.VBox().OnClick(func() {}).TestID("mf-vbox-click"),
+			ui.Control().Tooltip("Tip").TestID("mf-ctrl-tip"),
+			ui.VBox().FocusMode(style.FocusClick).TestID("mf-vbox-focus"),
+			ui.HBox().MouseFilter(style.MouseIgnore).OnPointerEnter(func() {}).TestID("mf-explicit-ignore"),
+			ui.VBox().MouseFilter(style.MouseStop).TestID("mf-explicit-stop"),
+		), godot.MountOptions{Runtime: srt})
+		defer app.Destroy()
+
+		checkMF := func(tid string, want Control.MouseFilter) {
+			t.Helper()
+			id, ok := app.Host().FindByTestID(tid)
+			if !ok {
+				t.Fatalf("missing TestID %q", tid)
+			}
+			node, ok := app.Host().NodeOf(id)
+			if !ok {
+				t.Fatalf("missing node for %q", tid)
+			}
+			ctrl, ok := Object.As[Control.Instance](node)
+			if !ok {
+				t.Fatalf("node %q is not a Control", tid)
+			}
+			if got := ctrl.MouseFilter(); got != want {
+				t.Errorf("%s MouseFilter = %v, want %v", tid, got, want)
+			}
+		}
+
+		for _, tid := range []string{
+			"mf-vbox", "mf-hbox", "mf-flow", "mf-grid",
+			"mf-margin", "mf-center", "mf-aspect", "mf-ctrl",
+		} {
+			checkMF(tid, Control.MouseFilterIgnore)
+		}
+		checkMF("mf-panel", Control.MouseFilterStop)
+		checkMF("mf-btn", Control.MouseFilterStop)
+		checkMF("mf-hbox-hover", Control.MouseFilterPass)
+		checkMF("mf-vbox-click", Control.MouseFilterPass)
+		checkMF("mf-ctrl-tip", Control.MouseFilterPass)
+		checkMF("mf-vbox-focus", Control.MouseFilterPass)
+		checkMF("mf-explicit-ignore", Control.MouseFilterIgnore)
+		checkMF("mf-explicit-stop", Control.MouseFilterStop)
+	})
+}

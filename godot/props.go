@@ -254,6 +254,9 @@ func (h *Host) SetLayout(id runtime.NodeID, spec style.LayoutSpec) {
 		s.hasExplicitFocusMode = true
 		s.explicitFocusMode = spec.FocusMode
 		c.SetFocusMode(Control.FocusMode(spec.FocusMode))
+		if spec.FocusMode == style.FocusClick || spec.FocusMode == style.FocusAll {
+			h.ensurePointerMouseFilter(s)
+		}
 	}
 	h.syncNonContainerExpand(s)
 }
@@ -686,6 +689,9 @@ func (h *Host) SetString(id runtime.NodeID, prop runtime.PropID, v string) {
 	case schema.PropTooltip.ID:
 		if ctrl != Control.Nil {
 			ctrl.SetTooltipText(v)
+			if v != "" {
+				h.ensurePointerMouseFilter(s)
+			}
 		}
 	case schema.PropTitle.ID:
 		if fc, ok := Object.As[FoldableContainer.Instance](node); ok {
