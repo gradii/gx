@@ -138,13 +138,18 @@ const (
 	AlignFill
 )
 
-// MouseFilter mirrors Godot 4 Control.MouseFilter modes.
+// MouseFilter represents gx's logical pointer hit-test policy.
+// MouseStop (0), MousePass (1), and MouseIgnore (2) map 1:1 to Godot 4
+// Control.MouseFilter, while MouseAuto (3) defers to the widget's logical
+// default (auto-upgrading Ignore -> Pass while pointer handlers, non-empty
+// tooltips, or click/all focus modes are active).
 type MouseFilter uint8
 
 const (
 	MouseStop MouseFilter = iota
 	MousePass
 	MouseIgnore
+	MouseAuto
 )
 
 // FocusMode mirrors Godot 4 Control.FocusMode values.

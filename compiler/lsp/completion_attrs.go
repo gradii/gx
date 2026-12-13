@@ -76,7 +76,7 @@ func (c *completer) attrNames() {
 			case "preset":
 				c.add(l, KindProperty, "anchor preset", `preset="${1:full}"`, true, from)
 			case "mouseFilter":
-				c.add(l, KindProperty, "mouse filter", `mouseFilter="${1|stop,pass,ignore|}"`, true, from)
+				c.add(l, KindProperty, "mouse filter", `mouseFilter="${1|stop,pass,ignore,auto|}"`, true, from)
 			case "focusMode":
 				c.add(l, KindProperty, "focus mode", `focusMode="${1|all,click,none|}"`, true, from)
 			default:

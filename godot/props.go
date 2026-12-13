@@ -247,16 +247,21 @@ func (h *Host) SetLayout(id runtime.NodeID, spec style.LayoutSpec) {
 		c.SetPivotOffset(Vector2.XY{X: Float.X(spec.Pivot.X), Y: Float.X(spec.Pivot.Y)})
 	}
 	if (m & style.LayoutHasMouseFilter) != 0 {
-		s.hasExplicitMouseFilter = true
-		c.SetMouseFilter(Control.MouseFilter(spec.MouseFilter))
+		if spec.MouseFilter >= style.MouseAuto {
+			s.hasExplicitMouseFilter = false
+		} else {
+			s.hasExplicitMouseFilter = true
+			s.explicitMouseFilter = Control.MouseFilter(spec.MouseFilter)
+		}
 	}
 	if (m & style.LayoutHasFocusMode) != 0 {
 		s.hasExplicitFocusMode = true
 		s.explicitFocusMode = spec.FocusMode
 		c.SetFocusMode(Control.FocusMode(spec.FocusMode))
-		if spec.FocusMode == style.FocusClick || spec.FocusMode == style.FocusAll {
-			h.ensurePointerMouseFilter(s)
-		}
+		s.hasClickFocus = spec.FocusMode == style.FocusClick || spec.FocusMode == style.FocusAll
+	}
+	if (m & (style.LayoutHasMouseFilter | style.LayoutHasFocusMode)) != 0 {
+		s.syncMouseFilter()
 	}
 	h.syncNonContainerExpand(s)
 }
@@ -689,8 +694,10 @@ func (h *Host) SetString(id runtime.NodeID, prop runtime.PropID, v string) {
 	case schema.PropTooltip.ID:
 		if ctrl != Control.Nil {
 			ctrl.SetTooltipText(v)
-			if v != "" {
-				h.ensurePointerMouseFilter(s)
+			wantTip := v != ""
+			if s.hasTooltip != wantTip {
+				s.hasTooltip = wantTip
+				s.syncMouseFilter()
 			}
 		}
 	case schema.PropTitle.ID:

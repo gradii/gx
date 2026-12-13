@@ -668,3 +668,65 @@ func (u *Card) Init(_ *runtime.Ctx) {}
 		t.Fatalf("expected error mapped to card.gx:5:, got: %v", err)
 	}
 }
+
+func TestGX1009IgnoredMouseInteraction(t *testing.T) {
+	dir := writePkgFiles(t, map[string]string{
+		"child.gx": `package demo
+
+component (u *Child) Child(out Closed()) {
+	<Control />
+}
+`,
+		"mouse.gx": `package demo
+
+component (u *MouseDemo) MouseDemo(in Tip: string, out Hit()) {
+	<VBox>
+		<Label text="ok-auto-tip" tooltip={u.Tip.Get()} />
+		<HBox mouseFilter="auto" @PointerEnter={u.Hit.Emit(nil)} />
+		<Panel mouseFilter="ignore" focusMode="all" />
+		<Child mouseFilter="ignore" @Closed={u.Hit.Emit(nil)} />
+		//gx:ignore GX1009
+		<Label
+			text="suppressed"
+			tooltip={u.Tip.Get()}
+			mouseFilter="ignore"
+		/>
+		<Label text="bad1" tooltip={u.Tip.Get()} mouseFilter="ignore" />
+		<VBox mouseFilter="ignore" @Click={u.Hit.Emit(nil)} />
+		<Panel mouseFilter="ignore" focusMode="click" />
+	</VBox>
+}
+`,
+		"mouse_go.go": `package demo
+
+import (
+	"github.com/gradii/gx/runtime"
+	"github.com/gradii/gx/style"
+	"github.com/gradii/gx/ui"
+)
+
+func BuildMouseGo() runtime.View {
+	return ui.VBox(
+		ui.Label("ok").Tooltip("tip"),
+		ui.HBox().MouseFilter(style.MouseAuto).OnClick(func() {}),
+		ui.HBox().MouseFilter(style.MouseIgnore).OnClick(func() {}).MouseFilter(style.MousePass),
+		ui.HBox().MouseFilter(style.MouseIgnore).OnClick(func() {}), //gx:ignore GX1009
+		ui.HBox().MouseFilter(style.MouseIgnore).OnPointerEnter(func() {}),
+		ui.Label("bad-tip").Tooltip("tip").MouseFilter(style.MouseIgnore),
+	)
+}
+`,
+	})
+
+	diags, err := vet.Check([]string{dir})
+	if err != nil {
+		t.Fatalf("vet.Check failed: %v", err)
+	}
+	assertDiagCodes(t, diags,
+		vet.CodeIgnoredMouseInteraction,
+		vet.CodeIgnoredMouseInteraction,
+		vet.CodeIgnoredMouseInteraction,
+		vet.CodeIgnoredMouseInteraction,
+		vet.CodeIgnoredMouseInteraction,
+	)
+}

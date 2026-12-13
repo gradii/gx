@@ -57,9 +57,9 @@ cd ./examples/gallery && go tool gd run
 
 ---
 
-## 3. Hard Reactive, DI & Concurrency Rules (`gx check` `GX1001`–`GX1008`)
+## 3. Hard Reactive, DI & Concurrency Rules (`gx check` `GX1001`–`GX1009`)
 
-`gx check` compiles `.gx` files **in memory** (even before `gx generate` runs!) and maps diagnostics back to `.gx:line:col` and `.go:line:col` across 7 deterministic rules:
+`gx check` compiles `.gx` files **in memory** (even before `gx generate` runs!) and maps diagnostics back to `.gx:line:col` and `.go:line:col` across 8 deterministic rules:
 
 | Code | Violation Caught | Canonical Fix |
 | --- | --- | --- |
@@ -70,6 +70,7 @@ cd ./examples/gallery && go tool gd run
 | `GX1006` | Using a constant repeater key (`NG0955` duplicate key) or taking the loop variable address `&item` as a key in `ui.For` / `@for (...; track ...)`. | Track a unique domain field or key (`track item.ID`, `func(it Item, _ int) string { return it.ID }`). |
 | `GX1007` | Creating a slice or map `Signal` via `runtime.Signal(c, slice)` or `rt.NewSignal(slice)` without an explicit `Equal` policy (`[]T` and `map[K]V` are uncomparable in Go). | Use `runtime.SliceSignal(c, initial)` (or `signals.SignalOptions[[]T]{Equal: runtime.AlwaysUpdate[[]T]}`). |
 | `GX1008` | Accessing main-thread `Signal`, `Computed`, `In`, `Model`, `Out`, `Ctx`, `Tree`, `Host`, `ControlHandle`, or `Ref` from a `go func()` background goroutine. | Snapshot plain Go inputs on the UI thread before spawning the goroutine, and marshal UI mutations back via `srt.ScheduleAsync(func() { sig.Set(res) })` (where `srt := c.Runtime()`). |
+| `GX1009` | Explicit `mouseFilter="ignore"` (`style.MouseIgnore`) combined with pointer events (`@Click`, `@PointerEnter`, etc.), `tooltip`, or `focusMode="click"` on the same element. | Omit `mouseFilter` (logical `auto` reversibly upgrades `Ignore -> Pass` while interactive/tooltipped) or set `mouseFilter="pass"` / `"stop"`. |
 
 - **Explicit Per-Line Suppression (for intentional negative panic tests only)**:
   Requires an explicit rule code on the same or immediately preceding line: `//gx:ignore GX1002`. Bare `//gx:ignore` is ignored.
@@ -248,7 +249,7 @@ func (u *MeterCard) onVent() {
   - `@key expr { ... }` — tears down and remounts subtree whenever `expr` changes.
 - **Element Attributes**:
   - Styling: `class="a b"`, conditional `class:active={boolExpr}`
-  - Layout: `expand="h" | "v" | "both"`, `flex={1.5}`, `preset="full" | "center" | "top-left" | "top-right" | "bottom-left" | "bottom-right" | "center-left" | "center-right" | "center-top" | "center-bottom" | "left-wide" | "right-wide" | "top-wide" | "bottom-wide"`, `minWidth={120}`, `minHeight={36}`, `clip=true`, `mouseFilter="stop" | "pass" | "ignore"`, `focusMode="all" | "click" | "none"`, `hidden={boolExpr}`, `testID="my-id"`
+  - Layout: `expand="h" | "v" | "both"`, `flex={1.5}`, `preset="full" | "center" | "top-left" | "top-right" | "bottom-left" | "bottom-right" | "center-left" | "center-right" | "center-top" | "center-bottom" | "left-wide" | "right-wide" | "top-wide" | "bottom-wide"`, `minWidth={120}`, `minHeight={36}`, `clip=true`, `mouseFilter="auto" | "stop" | "pass" | "ignore"`, `focusMode="all" | "click" | "none"`, `hidden={boolExpr}`, `testID="my-id"`
   - Accessibility & Focus: `ariaLabel="Close"`, `ariaDescription="..."`, `ariaLive="off" | "polite" | "assertive"`, `autofocus=true`
   - Refs: `ref={&u.panelRef}` (binds `runtime.Ref[runtime.ControlHandle]` on native widgets, or typed component/outlet/template refs)
   - Two-Way Native Models: `model:Text`, `model:Pressed`, `model:Value`, `model:Folded`, `model:Tab`, `model:Selected`, `model:ScrollX`, `model:ScrollY` (on child components: `model:ParamName={u.sig}`)

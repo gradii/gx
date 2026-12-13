@@ -173,6 +173,8 @@ func (s *server) runVet(dir string) {
 			dg = withData(dg, diagData{Fix: "sliceSignal"})
 		case vet.CodeGoroutineUI:
 			dg = withData(dg, diagData{Fix: "scheduleAsync"})
+		case vet.CodeIgnoredMouseInteraction:
+			dg = withData(dg, diagData{Fix: "mouseFilterPass"})
 		}
 		byPath[path] = append(byPath[path], dg)
 	}

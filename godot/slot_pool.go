@@ -49,6 +49,9 @@ type nodeSlot struct {
 	pointerInside          bool
 	hasExplicitFocusMode   bool
 	hasExplicitMouseFilter bool
+	hasPointerHandler      bool
+	hasTooltip             bool
+	hasClickFocus          bool
 	hasExplicitAnchors     bool
 	hasExplicitPatch       bool
 	hasExplicitPivot       bool
@@ -56,6 +59,8 @@ type nodeSlot struct {
 	explicitPos            style.Vec2
 	expandAxes             uint8
 	explicitFocusMode      style.FocusMode
+	defaultMouseFilter     Control.MouseFilter
+	explicitMouseFilter    Control.MouseFilter
 	widget                 runtime.WidgetDesc
 	node                   Node.Instance
 	ctrl                   Control.Instance
@@ -79,6 +84,25 @@ func (s *nodeSlot) syncThemeVariation() {
 		eff = s.classVariation
 	}
 	s.ctrl.SetThemeTypeVariation(eff)
+}
+
+// syncMouseFilter derives the physical Godot Control.MouseFilter from the slot's
+// logical inputs. Explicit stop/pass/ignore overrides always win; otherwise logical
+// auto mode starts from defaultMouseFilter and reversibly upgrades Ignore -> Pass
+// only while pointer handlers, a non-empty tooltip, or click/all focus are active.
+func (s *nodeSlot) syncMouseFilter() {
+	if s == nil || s.ctrl == Control.Nil {
+		return
+	}
+	if s.hasExplicitMouseFilter {
+		s.ctrl.SetMouseFilter(s.explicitMouseFilter)
+		return
+	}
+	eff := s.defaultMouseFilter
+	if eff == Control.MouseFilterIgnore && (s.hasPointerHandler || s.hasTooltip || s.hasClickFocus) {
+		eff = Control.MouseFilterPass
+	}
+	s.ctrl.SetMouseFilter(eff)
 }
 
 // slotPool manages O(1) generational runtime.NodeID allocation, validation, and free-list reuse.

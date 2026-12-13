@@ -78,7 +78,7 @@ component (u *MeterCard) MeterCard(
 
 ## Static Role-Flow Analyzer (`gx check`)
 
-`gx check` compiles `.gx` templates **in memory** (without writing `*_gx.go` files), maps diagnostics back to `.gx:line:col`, and verifies Go + `.gx` code against 7 deterministic rules:
+`gx check` compiles `.gx` templates **in memory** (without writing `*_gx.go` files), maps diagnostics back to `.gx:line:col`, and verifies Go + `.gx` code against 8 deterministic rules:
 
 | Rule | Description |
 |---|---|
@@ -89,6 +89,7 @@ component (u *MeterCard) MeterCard(
 | `GX1006` | Constant repeater key (`NG0955`) or taking `&item` address of a local value variable in `ui.For` / `@for (...; track ...)` |
 | `GX1007` | Creating a slice or map `Signal` without `runtime.SliceSignal` or explicit `signals.SignalOptions{Equal: ...}` |
 | `GX1008` | Accessing main-thread `Signal`/`In`/`Model`/`Host`/`ControlHandle`/`Ref` from a background goroutine without `Runtime().ScheduleAsync` |
+| `GX1009` | Explicit `mouseFilter="ignore"` (`style.MouseIgnore`) combined with pointer events (`@Click`, `@PointerEnter`, etc.), `tooltip`, or `focusMode="click"` on the same element |
 
 Explicit per-line suppression (for intentional negative panic tests) requires an explicit rule code: `//gx:ignore GX1002`.
 

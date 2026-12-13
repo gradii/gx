@@ -3,8 +3,12 @@ package vet
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
+	"strings"
+
+	"github.com/gradii/gx/compiler"
 )
 
 func (a *analyzer) report(pos token.Pos, code, format string, args ...any) {
@@ -34,6 +38,7 @@ func (a *analyzer) checkCall(call *ast.CallExpr) {
 	a.checkGX1006RepeaterKeyCall(call)
 	a.checkGX1007SliceOrMapSignal(call)
 	a.checkGX1008GoroutineUI(call)
+	a.checkGX1009IgnoredMouseInteraction(call)
 }
 
 func (a *analyzer) checkCompositeLit(lit *ast.CompositeLit) {
@@ -739,4 +744,303 @@ func isPosInsideFuncBody(pos token.Pos, fn ast.Node) bool {
 		body = f.Body
 	}
 	return body != nil && pos >= body.Lbrace && pos <= body.Rbrace
+}
+
+// --- GX1009: Explicit mouseFilter="ignore" conflicting with pointer events, tooltip, or click focus ---
+
+const stylePkgPath = "github.com/gradii/gx/style"
+
+func isGXPointerEventName(name string) bool {
+	switch name {
+	case "Click", "DoubleClick", "RightClick", "PointerEnter", "PointerExit", "PointerMove", "Wheel":
+		return true
+	}
+	return false
+}
+
+func isElemPointerMethodName(name string) (evLabel string, ok bool) {
+	switch name {
+	case "OnClick", "OnDoubleClick", "OnRightClick", "OnPointerEnter", "OnPointerExit", "OnPointerMove", "OnWheel":
+		return "." + name + "(...)", true
+	}
+	return "", false
+}
+
+func checkGX1009Files(mapper *posMapper, cat *compiler.Catalog, files []parsedGXFile) []Diagnostic {
+	if len(files) == 0 {
+		return nil
+	}
+	var out []Diagnostic
+	seen := make(map[string]bool)
+
+	emit := func(f parsedGXFile, pos compiler.Pos, elLine, mfLine int, msg string) {
+		line := pos.Line
+		col := pos.Col
+		if line < 1 {
+			line = elLine
+		}
+		if line < 1 {
+			line = 1
+		}
+		if col < 1 {
+			col = 1
+		}
+		if mapper.isIgnored(f.absPath, line, CodeIgnoredMouseInteraction) ||
+			mapper.isIgnored(f.absPath, elLine, CodeIgnoredMouseInteraction) ||
+			mapper.isIgnored(f.absPath, mfLine, CodeIgnoredMouseInteraction) {
+			return
+		}
+		key := fmt.Sprintf("%s:%d:%d", f.absPath, line, col)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, Diagnostic{
+			File:    f.displayPath,
+			Line:    line,
+			Col:     col,
+			Code:    CodeIgnoredMouseInteraction,
+			Message: msg,
+		})
+	}
+
+	var walkNodes func(f parsedGXFile, nodes []compiler.Node)
+	walkNodes = func(f parsedGXFile, nodes []compiler.Node) {
+		for _, n := range nodes {
+			switch tn := n.(type) {
+			case *compiler.ElementNode:
+				checkElementGX1009(f, cat, tn, emit)
+				for _, ns := range tn.NamedSlots {
+					walkNodes(f, ns.Content)
+				}
+				walkNodes(f, tn.Children)
+			case *compiler.IfNode:
+				for _, br := range tn.Branches {
+					walkNodes(f, br.Body)
+				}
+				walkNodes(f, tn.ElseBody)
+			case *compiler.SwitchNode:
+				for _, cs := range tn.Cases {
+					walkNodes(f, cs.Body)
+				}
+				walkNodes(f, tn.DefaultBody)
+			case *compiler.ForNode:
+				walkNodes(f, tn.Body)
+				walkNodes(f, tn.EmptyBody)
+			case *compiler.KeyNode:
+				walkNodes(f, tn.Body)
+			}
+		}
+	}
+
+	for _, f := range files {
+		if f.ast == nil {
+			continue
+		}
+		for i := range f.ast.Components {
+			walkNodes(f, f.ast.Components[i].Body)
+		}
+	}
+	return out
+}
+
+func isStaticMouseIgnoreAttr(a compiler.AttrDecl) bool {
+	if a.Name != "mouseFilter" {
+		return false
+	}
+	if a.Kind == compiler.AttrStaticString {
+		return strings.EqualFold(strings.TrimSpace(a.Value), "ignore")
+	}
+	if a.Kind == compiler.AttrExpr {
+		v := strings.TrimSpace(a.Value)
+		return v == "MouseIgnore" || strings.HasSuffix(v, ".MouseIgnore")
+	}
+	return false
+}
+
+func isStaticFocusClickAttr(a compiler.AttrDecl) bool {
+	if a.Name != "focusMode" {
+		return false
+	}
+	if a.Kind == compiler.AttrStaticString {
+		return strings.EqualFold(strings.TrimSpace(a.Value), "click")
+	}
+	if a.Kind == compiler.AttrExpr {
+		v := strings.TrimSpace(a.Value)
+		return v == "FocusClick" || strings.HasSuffix(v, ".FocusClick")
+	}
+	return false
+}
+
+func checkElementGX1009(
+	f parsedGXFile,
+	cat *compiler.Catalog,
+	el *compiler.ElementNode,
+	emit func(f parsedGXFile, pos compiler.Pos, elLine, mfLine int, msg string),
+) {
+	if el == nil {
+		return
+	}
+	switch el.Tag {
+	case "slot", "Portal", "PortalTemplate", "PortalOutlet":
+		return
+	}
+	var mfAttr *compiler.AttrDecl
+	for i := range el.Attrs {
+		if isStaticMouseIgnoreAttr(el.Attrs[i]) {
+			mfAttr = &el.Attrs[i]
+		}
+	}
+	if mfAttr == nil {
+		return
+	}
+	isNative := false
+	if cat != nil {
+		_, isNative = cat.LookupWidget(el.Tag)
+	}
+	for _, a := range el.Attrs {
+		switch {
+		case isNative && a.Kind == compiler.AttrEvent && isGXPointerEventName(a.Name):
+			emit(f, a.Pos, el.Pos.Line, mfAttr.Pos.Line,
+				fmt.Sprintf("<%s> sets mouseFilter=\"ignore\", which prevents @%s from ever receiving pointer input; use mouseFilter=\"pass\" or \"stop\"", el.Tag, a.Name))
+		case a.Name == "tooltip" && a.Kind != compiler.AttrEvent && a.Kind != compiler.AttrModel && a.Kind != compiler.AttrTween &&
+			!(a.Kind == compiler.AttrStaticString && a.Value == ""):
+			emit(f, a.Pos, el.Pos.Line, mfAttr.Pos.Line,
+				fmt.Sprintf("<%s> sets mouseFilter=\"ignore\", which prevents tooltip from ever displaying on hover; use mouseFilter=\"pass\" (or remove mouseFilter=\"ignore\")", el.Tag))
+		case isStaticFocusClickAttr(a):
+			emit(f, a.Pos, el.Pos.Line, mfAttr.Pos.Line,
+				fmt.Sprintf("<%s> sets mouseFilter=\"ignore\" with focusMode=\"click\", which can never be clicked to focus; use mouseFilter=\"pass\" or \"stop\"", el.Tag))
+		}
+	}
+}
+
+func (a *analyzer) isUIElemMethodCall(call *ast.CallExpr) (*types.Func, *ast.SelectorExpr, bool) {
+	if call == nil {
+		return nil, nil, false
+	}
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return nil, nil, false
+	}
+	fn := a.callee(call)
+	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != uiPkgPath {
+		return nil, nil, false
+	}
+	sig, ok := fn.Type().(*types.Signature)
+	if !ok || sig.Recv() == nil {
+		return nil, nil, false
+	}
+	if !isNamedType(derefType(sig.Recv().Type()), uiPkgPath, "Elem") {
+		return nil, nil, false
+	}
+	return fn, sel, true
+}
+
+func (a *analyzer) isNamedConst(expr ast.Expr, pkgPath, constName string) bool {
+	if expr == nil {
+		return false
+	}
+	e := ast.Unparen(expr)
+	var id *ast.Ident
+	switch x := e.(type) {
+	case *ast.Ident:
+		id = x
+	case *ast.SelectorExpr:
+		id = x.Sel
+	}
+	if id == nil {
+		return false
+	}
+	obj, ok := a.info.Uses[id].(*types.Const)
+	return ok && obj.Pkg() != nil && obj.Pkg().Path() == pkgPath && obj.Name() == constName
+}
+
+func (a *analyzer) checkGX1009IgnoredMouseInteraction(call *ast.CallExpr) {
+	if _, _, ok := a.isUIElemMethodCall(call); !ok {
+		return
+	}
+	// Only walk once from the outermost call of a fluent ui.Elem chain.
+	if parentSel, ok := a.parents[call].(*ast.SelectorExpr); ok && parentSel.X == call {
+		if parentCall, ok := a.parents[parentSel].(*ast.CallExpr); ok {
+			if _, _, isChain := a.isUIElemMethodCall(parentCall); isChain {
+				return
+			}
+		}
+	}
+
+	type conflictItem struct {
+		pos token.Pos
+		msg string
+	}
+	hasMouseIgnore := false
+	var mfPos token.Pos
+	var conflicts []conflictItem
+
+	cur := call
+	for {
+		fn, sel, ok := a.isUIElemMethodCall(cur)
+		if !ok {
+			break
+		}
+		switch fn.Name() {
+		case "MouseFilter":
+			if len(cur.Args) == 1 {
+				if a.isNamedConst(cur.Args[0], stylePkgPath, "MouseIgnore") {
+					hasMouseIgnore = true
+					mfPos = sel.Sel.Pos()
+				} else {
+					// Later .MouseFilter(...) in fluent chain overrides earlier ones; stop if overridden first!
+					if !hasMouseIgnore {
+						return
+					}
+				}
+			}
+		case "Tooltip":
+			if len(cur.Args) == 1 {
+				tv := a.info.Types[cur.Args[0]]
+				if tv.Value == nil || tv.Value.Kind() != constant.String || constant.StringVal(tv.Value) != "" {
+					conflicts = append(conflicts, conflictItem{
+						pos: sel.Sel.Pos(),
+						msg: "ui.Elem sets MouseFilter(style.MouseIgnore), which prevents .Tooltip(...) from ever displaying on hover; use style.MousePass or omit MouseFilter",
+					})
+				}
+			}
+		case "BindTooltip":
+			conflicts = append(conflicts, conflictItem{
+				pos: sel.Sel.Pos(),
+				msg: "ui.Elem sets MouseFilter(style.MouseIgnore), which prevents .BindTooltip(...) from ever displaying on hover; use style.MousePass or omit MouseFilter",
+			})
+		case "FocusMode":
+			if len(cur.Args) == 1 && a.isNamedConst(cur.Args[0], stylePkgPath, "FocusClick") {
+				conflicts = append(conflicts, conflictItem{
+					pos: sel.Sel.Pos(),
+					msg: "ui.Elem sets MouseFilter(style.MouseIgnore) with FocusMode(style.FocusClick), which can never be clicked to focus; use style.MousePass or style.MouseStop",
+				})
+			}
+		default:
+			if label, isPtr := isElemPointerMethodName(fn.Name()); isPtr {
+				conflicts = append(conflicts, conflictItem{
+					pos: sel.Sel.Pos(),
+					msg: fmt.Sprintf("ui.Elem sets MouseFilter(style.MouseIgnore), which prevents %s from ever receiving pointer input; use style.MousePass or style.MouseStop", label),
+				})
+			}
+		}
+		nextCall, ok := ast.Unparen(sel.X).(*ast.CallExpr)
+		if !ok {
+			break
+		}
+		cur = nextCall
+	}
+
+	if !hasMouseIgnore || len(conflicts) == 0 {
+		return
+	}
+	absMF, _, mfLine, _ := a.mapper.resolve(mfPos)
+	for i := len(conflicts) - 1; i >= 0; i-- {
+		c := conflicts[i]
+		if absMF != "" && a.mapper.isIgnored(absMF, mfLine, CodeIgnoredMouseInteraction) {
+			continue
+		}
+		a.report(c.pos, CodeIgnoredMouseInteraction, "%s", c.msg)
+	}
 }

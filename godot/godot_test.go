@@ -3019,6 +3019,7 @@ func TestGodotLayoutContainersDefaultMouseFilterIgnoreAndAutoUpgrade(t *testing.
 		stage := mountStage(t, tree)
 
 		srt := godot.NewRuntime()
+		dynTip := srt.NewSignal("")
 		app := godot.MountApp(stage, ui.Panel(
 			ui.VBox().TestID("mf-vbox"),
 			ui.HBox().TestID("mf-hbox"),
@@ -3033,8 +3034,10 @@ func TestGodotLayoutContainersDefaultMouseFilterIgnoreAndAutoUpgrade(t *testing.
 			ui.HBox().OnPointerEnter(func() {}).TestID("mf-hbox-hover"),
 			ui.VBox().OnClick(func() {}).TestID("mf-vbox-click"),
 			ui.Control().Tooltip("Tip").TestID("mf-ctrl-tip"),
+			ui.Label("Dyn").Tooltip(dynTip).TestID("mf-lbl-dyntip"),
+			ui.Panel().Tooltip(dynTip).TestID("mf-panel-dyntip"),
 			ui.VBox().FocusMode(style.FocusClick).TestID("mf-vbox-focus"),
-			ui.HBox().MouseFilter(style.MouseIgnore).OnPointerEnter(func() {}).TestID("mf-explicit-ignore"),
+			ui.HBox().MouseFilter(style.MouseIgnore).OnPointerEnter(func() {}).TestID("mf-explicit-ignore"), //gx:ignore GX1009 -- intentional explicit MouseIgnore override test
 			ui.VBox().MouseFilter(style.MouseStop).TestID("mf-explicit-stop"),
 		), godot.MountOptions{Runtime: srt})
 		defer app.Destroy()
@@ -3069,8 +3072,31 @@ func TestGodotLayoutContainersDefaultMouseFilterIgnoreAndAutoUpgrade(t *testing.
 		checkMF("mf-hbox-hover", Control.MouseFilterPass)
 		checkMF("mf-vbox-click", Control.MouseFilterPass)
 		checkMF("mf-ctrl-tip", Control.MouseFilterPass)
+		checkMF("mf-lbl-dyntip", Control.MouseFilterIgnore)
+		checkMF("mf-panel-dyntip", Control.MouseFilterStop)
 		checkMF("mf-vbox-focus", Control.MouseFilterPass)
 		checkMF("mf-explicit-ignore", Control.MouseFilterIgnore)
 		checkMF("mf-explicit-stop", Control.MouseFilterStop)
+
+		// Dynamic tooltip reversibly upgrades Ignore -> Pass and restores Ignore when cleared,
+		// while preserving Stop default on Panel.
+		dynTip.Set("Live tooltip")
+		app.Flush()
+		checkMF("mf-lbl-dyntip", Control.MouseFilterPass)
+		checkMF("mf-panel-dyntip", Control.MouseFilterStop)
+
+		dynTip.Set("")
+		app.Flush()
+		checkMF("mf-lbl-dyntip", Control.MouseFilterIgnore)
+		checkMF("mf-panel-dyntip", Control.MouseFilterStop)
+
+		// Logical MouseAuto clears explicit override and restores derived MouseFilter.
+		stopID, _ := app.Host().FindByTestID("mf-explicit-stop")
+		app.Host().SetLayout(stopID, style.LayoutSpec{Mask: style.LayoutHasMouseFilter, MouseFilter: style.MouseAuto})
+		checkMF("mf-explicit-stop", Control.MouseFilterIgnore)
+
+		ignID, _ := app.Host().FindByTestID("mf-explicit-ignore")
+		app.Host().SetLayout(ignID, style.LayoutSpec{Mask: style.LayoutHasMouseFilter, MouseFilter: style.MouseAuto})
+		checkMF("mf-explicit-ignore", Control.MouseFilterPass)
 	})
 }

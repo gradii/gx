@@ -44,6 +44,10 @@ func (s *server) codeAction(_ context.Context, p CodeActionParams) (any, error) 
 			if e, ok := scheduleAsyncEdit(text, dg.Range); ok {
 				single("Marshal onto the UI thread via ScheduleAsync", []TextEdit{e}, true)
 			}
+		case "mouseFilterPass":
+			if e, ok := mouseFilterPassEdit(text, dg.Range); ok {
+				single(`Change mouseFilter="ignore" to "pass"`, []TextEdit{e}, true)
+			}
 		case "scaffoldState":
 			if d := s.ws.get(uri); d != nil {
 				if a, ok := s.scaffoldAction(d, data.Component); ok {
@@ -143,6 +147,91 @@ func scheduleAsyncEdit(text []byte, r Range) (TextEdit, bool) {
 		indent++
 	}
 	return TextEdit{Range: rangeAt(text, indent, le), NewText: recv + ".ScheduleAsync(func() { " + stmt + " })"}, true
+}
+
+var reMouseFilterIgnoreAttr = regexp.MustCompile(`\bmouseFilter\s*=\s*"(?i:ignore)"`)
+
+// enclosingOpenTagBounds locates the `<Tag ...>` opening tag containing offset off
+// without crossing into parent or sibling element tags.
+func enclosingOpenTagBounds(text []byte, off int) (start, end int, ok bool) {
+	if len(text) == 0 {
+		return 0, 0, false
+	}
+	if off < 0 {
+		off = 0
+	}
+	if off >= len(text) {
+		off = len(text) - 1
+	}
+	// Scan all `<Tag ...>` opening tags in text using quote- and brace-aware balancing,
+	// and pick the one whose [tagStart, tagEnd) encloses off.
+	n := len(text)
+	for i := 0; i < n; {
+		if text[i] == '/' && i+1 < n && text[i+1] == '/' {
+			for i < n && text[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		if text[i] == '<' && i+1 < n && ((text[i+1] >= 'A' && text[i+1] <= 'Z') || (text[i+1] >= 'a' && text[i+1] <= 'z')) {
+			tagStart := i
+			brace := 0
+			var quote byte
+			j := i + 1
+			for j < n {
+				ch := text[j]
+				if quote != 0 {
+					if ch == '\\' && quote != '`' && j+1 < n {
+						j += 2
+						continue
+					}
+					if ch == quote {
+						quote = 0
+					}
+				} else {
+					switch ch {
+					case '"', '\'', '`':
+						quote = ch
+					case '{':
+						brace++
+					case '}':
+						if brace > 0 {
+							brace--
+						}
+					case '>':
+						if brace == 0 {
+							tagEnd := j + 1
+							if off >= tagStart && off < tagEnd {
+								return tagStart, tagEnd, true
+							}
+							i = tagEnd
+							goto next
+						}
+					}
+				}
+				j++
+			}
+			break
+		}
+		i++
+	next:
+	}
+	return 0, 0, false
+}
+
+func mouseFilterPassEdit(text []byte, r Range) (TextEdit, bool) {
+	off := offsetAt(text, r.Start)
+	ts, te, ok := enclosingOpenTagBounds(text, off)
+	if !ok {
+		return TextEdit{}, false
+	}
+	if m := reMouseFilterIgnoreAttr.FindIndex(text[ts:te]); m != nil {
+		return TextEdit{
+			Range:   rangeAt(text, ts+m[0], ts+m[1]),
+			NewText: `mouseFilter="pass"`,
+		}, true
+	}
+	return TextEdit{}, false
 }
 
 func lowerFirst(s string) string {

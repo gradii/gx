@@ -3,8 +3,8 @@
 //
 // It relies exclusively on Go's standard library (go/parser, go/ast, go/token,
 // go/types, go/importer, and `go list -export`) and reports only deterministic,
-// zero-false-positive reactive, DI, repeater-key, slice-signal, and concurrency
-// violations (GX1001, GX1002, GX1003, GX1004, GX1006, GX1007, GX1008).
+// zero-false-positive reactive, DI, repeater-key, slice-signal, concurrency, and
+// pointer-filter conflict violations (GX1001..GX1004, GX1006..GX1009).
 package vet
 
 import (
@@ -18,13 +18,14 @@ import (
 )
 
 const (
-	CodeSetupRead      = "GX1001"
-	CodeTrackedWrite   = "GX1002"
-	CodeDIOutsideSetup = "GX1003"
-	CodeTrackedAlloc   = "GX1004"
-	CodeBadRepeaterKey = "GX1006"
-	CodeSliceNoEqual   = "GX1007"
-	CodeGoroutineUI    = "GX1008"
+	CodeSetupRead               = "GX1001"
+	CodeTrackedWrite            = "GX1002"
+	CodeDIOutsideSetup          = "GX1003"
+	CodeTrackedAlloc            = "GX1004"
+	CodeBadRepeaterKey          = "GX1006"
+	CodeSliceNoEqual            = "GX1007"
+	CodeGoroutineUI             = "GX1008"
+	CodeIgnoredMouseInteraction = "GX1009"
 )
 
 // Diagnostic represents one static finding mapped to a .go or .gx source coordinate.

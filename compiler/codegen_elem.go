@@ -197,7 +197,7 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 			return fmt.Errorf("%s:%d: raw:%s is only valid on Go component struct fields, not native widget <%s>",
 				sb.gc.file.Filename, a.Pos.Line, a.Name, el.Tag)
 		default:
-			if a.Kind == AttrExpr && (a.Name == "minWidth" || a.Name == "minHeight" || a.Name == "focusMode") {
+			if a.Kind == AttrExpr && (a.Name == "minWidth" || a.Name == "minHeight" || a.Name == "focusMode" || a.Name == "mouseFilter") {
 				sb.gc.needsStyle = true
 				needsField = true
 				continue
@@ -422,8 +422,20 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 
 		default:
 			switch a.Name {
-			case "class", "testID", "hidden", "expand", "flex", "clip", "preset", "mouseFilter":
+			case "class", "testID", "hidden", "expand", "flex", "clip", "preset":
 				// handled in Pass 1/2
+			case "mouseFilter":
+				if a.Kind == AttrExpr {
+					prevIdx := len(sb.bindings)
+					sb.bindings = append(sb.bindings, flatWatchBinding{
+						nodeField:    nRef,
+						prevField:    fmt.Sprintf("%s.prev%d", sb.blockVar, prevIdx),
+						goType:       "style.MouseFilter",
+						expr:         sb.rewriteWatchExpr(a.Value),
+						line:         a.Pos.Line,
+						initApplyFmt: "_host.SetLayout(%s, style.LayoutSpec{Mask: style.LayoutHasMouseFilter, MouseFilter: %s})",
+					})
+				}
 			case "minWidth", "minHeight":
 				if a.Kind == AttrExpr {
 					initFmt := "_host.SetLayout(%s, style.LayoutSpec{Mask: style.LayoutHasMinWidth, MinSize: style.Vec2{X: %s}})"

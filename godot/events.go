@@ -143,13 +143,12 @@ func (b *trampolineBox) canFire() bool {
 	return b != nil && b.alive && b.suppress == 0
 }
 
-func (h *Host) ensurePointerMouseFilter(s *nodeSlot) {
-	if s == nil || s.ctrl == Control.Nil || s.hasExplicitMouseFilter {
+func (h *Host) markPointerHandler(s *nodeSlot) {
+	if s == nil || s.hasPointerHandler {
 		return
 	}
-	if s.ctrl.MouseFilter() == Control.MouseFilterIgnore {
-		s.ctrl.SetMouseFilter(Control.MouseFilterPass)
-	}
+	s.hasPointerHandler = true
+	s.syncMouseFilter()
 }
 
 func (h *Host) ensureGuiInputHook(s *nodeSlot) {
@@ -159,7 +158,7 @@ func (h *Host) ensureGuiInputHook(s *nodeSlot) {
 	}
 	box.boundGuiInput = true
 	ctrl := s.ctrl
-	h.ensurePointerMouseFilter(s)
+	h.markPointerHandler(s)
 	_, isBaseButton := Object.As[BaseButton.Instance](s.node)
 
 	ctrl.OnGuiInput(func(ev InputEvent.Instance) {
@@ -495,6 +494,7 @@ func init() {
 		box := s.box
 		box.onClick = append(box.onClick, fn)
 		if bb, ok := Object.As[BaseButton.Instance](node); ok {
+			h.markPointerHandler(s)
 			if !box.boundClick {
 				box.boundClick = true
 				bb.OnPressed(func() {
@@ -534,7 +534,7 @@ func init() {
 		if !ok || s == nil || s.ctrl == Control.Nil {
 			return
 		}
-		h.ensurePointerMouseFilter(s)
+		h.markPointerHandler(s)
 		if !s.hasHoverHook {
 			s.hasHoverHook = true
 			h.hoverListeners++
@@ -555,7 +555,7 @@ func init() {
 		if !ok || s == nil || s.ctrl == Control.Nil {
 			return
 		}
-		h.ensurePointerMouseFilter(s)
+		h.markPointerHandler(s)
 		if !s.hasHoverHook {
 			s.hasHoverHook = true
 			h.hoverListeners++
@@ -871,6 +871,7 @@ func init() {
 		s.box.onKeyDown = append(s.box.onKeyDown, fn)
 		if s.ctrl != Control.Nil && s.ctrl.FocusMode() == Control.FocusNone && !s.hasExplicitFocusMode {
 			s.ctrl.SetFocusMode(Control.FocusClick)
+			s.hasClickFocus = true
 		}
 		h.ensureGuiInputHook(s)
 	})
@@ -884,6 +885,7 @@ func init() {
 		s.box.onKeyUp = append(s.box.onKeyUp, fn)
 		if s.ctrl != Control.Nil && s.ctrl.FocusMode() == Control.FocusNone && !s.hasExplicitFocusMode {
 			s.ctrl.SetFocusMode(Control.FocusClick)
+			s.hasClickFocus = true
 		}
 		h.ensureGuiInputHook(s)
 	})

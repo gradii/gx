@@ -266,7 +266,7 @@ func (c *completer) attrValues() {
 			c.add(v, KindEnum, "anchor preset", v, false, from)
 		}
 	case name == "mouseFilter":
-		for _, v := range []string{"stop", "pass", "ignore"} {
+		for _, v := range []string{"stop", "pass", "ignore", "auto"} {
 			c.add(v, KindEnum, "mouse filter", v, false, from)
 		}
 	case name == "focusMode":

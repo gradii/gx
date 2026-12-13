@@ -196,6 +196,12 @@ func parseModulePath(gomod []byte) string {
 	return ""
 }
 
+type parsedGXFile struct {
+	absPath     string
+	displayPath string
+	ast         *compiler.FileAST
+}
+
 type parsedPkgUnit struct {
 	absDir     string
 	importPath string
@@ -203,6 +209,7 @@ type parsedPkgUnit struct {
 	hasGoFiles bool
 	files      []*ast.File
 	xtestFiles []*ast.File
+	gxFiles    []parsedGXFile
 	imports    map[string]bool
 	xImports   map[string]bool
 }
@@ -368,6 +375,7 @@ func analyzeModuleGroup(
 	var out []Diagnostic
 
 	for _, u := range ordered {
+		out = append(out, checkGX1009Files(mapper, opt.Catalog, u.gxFiles)...)
 		strictTypes := modRoot != "" || u.hasGoFiles
 		if len(u.files) > 0 {
 			info := newTypesInfo()
@@ -488,6 +496,13 @@ func parsePackageDir(
 			})
 			if err != nil {
 				return nil, compiler.QualifyFileError(joinDisplay(gxName), gxName, err)
+			}
+			if gxAST, perr := compiler.Parse(gxName, string(rawGX)); perr == nil {
+				unit.gxFiles = append(unit.gxFiles, parsedGXFile{
+					absPath:     absGX,
+					displayPath: joinDisplay(gxName),
+					ast:         gxAST,
+				})
 			}
 			stem := strings.TrimSuffix(gxName, ".gx")
 			synthGoPath := filepath.Join(dir, stem+"_gx.go")

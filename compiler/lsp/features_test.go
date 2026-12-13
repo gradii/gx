@@ -529,3 +529,29 @@ component (u *SkinCard) SkinCard(
 		t.Fatalf("expected exact diagnostic range %v..%v on 'not-a-color', got %+v", wantStart, wantEnd, bdd[0])
 	}
 }
+
+func TestMouseFilterPassEditStaysWithinEnclosingTag(t *testing.T) {
+	src := []byte(`package demo
+
+component (u *Card) Card(in Tip: string) {
+	<VBox>
+		<Label
+			mouseFilter="ignore"
+			text="target"
+			tooltip={u.Tip.Get()}
+		/>
+		<TextureRect texture="icon" mouseFilter="ignore" />
+	</VBox>
+}
+`)
+	// Diagnostic points at `tooltip={u.Tip.Get()}` on line 8; sibling TextureRect on line 10 also has mouseFilter="ignore".
+	tipPos := posOf(t, string(src), "tooltip=", true)
+	edit, ok := mouseFilterPassEdit(src, Range{Start: tipPos, End: tipPos})
+	if !ok {
+		t.Fatal("expected mouseFilterPassEdit to locate enclosing <Label>'s mouseFilter=\"ignore\"")
+	}
+	wantPos := posOf(t, string(src), `mouseFilter="ignore"`, true)
+	if edit.Range.Start != wantPos || edit.NewText != `mouseFilter="pass"` {
+		t.Fatalf("expected edit on <Label> at %+v, got %+v", wantPos, edit)
+	}
+}

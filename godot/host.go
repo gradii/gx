@@ -192,6 +192,8 @@ func (h *Host) CanFireEvent(id runtime.NodeID) bool {
 // taking ownership of freeing it.
 func (h *Host) WrapExternalParent(parent Node.Instance) runtime.NodeID {
 	ctrl, _ := Object.As[Control.Instance](parent)
+	var defMF Control.MouseFilter
+	var hasClickFoc bool
 	if ctrl != Control.Nil {
 		if h.rootCtrl == Control.Nil {
 			h.rootCtrl = ctrl
@@ -199,12 +201,17 @@ func (h *Host) WrapExternalParent(parent Node.Instance) runtime.NodeID {
 		if h.themeCache != nil && h.themeCache.Theme() != Theme.Nil {
 			ctrl.SetTheme(h.themeCache.Theme())
 		}
+		defMF = ctrl.MouseFilter()
+		fm := ctrl.FocusMode()
+		hasClickFoc = fm == Control.FocusClick || fm == Control.FocusAll
 	}
 	id := h.allocSlot(nodeSlot{
-		external: true,
-		node:     parent,
-		ctrl:     ctrl,
-		box:      &trampolineBox{alive: true},
+		external:           true,
+		hasClickFocus:      hasClickFoc,
+		defaultMouseFilter: defMF,
+		node:               parent,
+		ctrl:               ctrl,
+		box:                &trampolineBox{alive: true},
 	})
 	if parent != Node.Nil {
 		h.byObjID[Object.Instance(parent.AsObject()).ID()] = id
@@ -227,18 +234,27 @@ func (h *Host) getOrCreateButtonGroup(name string) ButtonGroup.Instance {
 
 func (h *Host) CreateNode(desc runtime.WidgetDesc) runtime.NodeID {
 	node, ctrl, custom := h.instantiateWidget(desc)
-	if h.releaseBtnFocus && ctrl != Control.Nil {
-		switch desc.BaseTheme {
-		case runtime.BaseButton, runtime.BaseCheckBox, runtime.BaseCheckButton:
-			ctrl.SetFocusMode(Control.FocusNone)
+	var defMF Control.MouseFilter
+	var hasClickFoc bool
+	if ctrl != Control.Nil {
+		if h.releaseBtnFocus {
+			switch desc.BaseTheme {
+			case runtime.BaseButton, runtime.BaseCheckBox, runtime.BaseCheckButton:
+				ctrl.SetFocusMode(Control.FocusNone)
+			}
 		}
+		defMF = ctrl.MouseFilter()
+		fm := ctrl.FocusMode()
+		hasClickFoc = fm == Control.FocusClick || fm == Control.FocusAll
 	}
 	id := h.allocSlot(nodeSlot{
-		widget: desc,
-		node:   node,
-		ctrl:   ctrl,
-		box:    &trampolineBox{alive: true},
-		custom: custom,
+		hasClickFocus:      hasClickFoc,
+		defaultMouseFilter: defMF,
+		widget:             desc,
+		node:               node,
+		ctrl:               ctrl,
+		box:                &trampolineBox{alive: true},
+		custom:             custom,
 	})
 	if node != Node.Nil {
 		h.byObjID[Object.Instance(node.AsObject()).ID()] = id

@@ -231,6 +231,8 @@ func (la *layoutAccum) addAttr(a AttrDecl, mountLets map[string]string, loops []
 			la.mouseFilterExpr = val
 		} else {
 			switch strings.ToLower(strings.TrimSpace(a.Value)) {
+			case "auto":
+				la.mouseFilterExpr = "style.MouseAuto"
 			case "ignore":
 				la.mouseFilterExpr = "style.MouseIgnore"
 			case "pass":
