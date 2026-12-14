@@ -8,7 +8,7 @@ Both CNB (`main: push` and `"**": pull_request`) and GitHub Actions run the exac
 
 | Job | Command | Coverage |
 | --- | --- | --- |
-| `Vet` | `bash .cnb/ci.sh vet` | `runtime/*.go <= 400` line cap, `go vet ./...` (default + `-tags=sigdebug`), `go mod tidy -diff`, `gx fmt -l`, `gx check`, and `gx generate` freshness |
+| `Vet` | `bash .cnb/ci.sh vet` | `go vet ./...` (default + `-tags=sigdebug`), `go mod tidy -diff`, `gx fmt -l`, `gx check`, and `gx generate` freshness |
 | `Test` | `bash .cnb/ci.sh test` | Standard `CGO_ENABLED=0` tests, `-tags=sigdebug` diagnostic-guard tests, and `-race` tests |
 | `Wasm` | `bash .cnb/ci.sh wasm` | Live `GOOS=js GOARCH=wasm` pure-Go core tests (default + `-tags=sigdebug`) via Node + `go_js_wasm_exec` |
 | `Build` | `bash .cnb/ci.sh build` | Pure-Go `CGO_ENABLED=0` build, `GOOS=js GOARCH=wasm` build, `godot/` host build, and standalone `examples/gallery` `-buildmode=c-shared` GDExtension library build |
