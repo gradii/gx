@@ -23,7 +23,7 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$script_dir/.." && pwd)
 cd "$repo_root"
 
-root_gx_packages=("./tkit" "./gxtest/internal/letprobe" "./gxtest/internal/portalprobe")
+root_gx_packages=("./tkit" "./gxtest/internal/letprobe" "./gxtest/internal/portalprobe" "./gxtest/internal/showprobe")
 gallery_gx_packages=("./examples/gallery/components" "./examples/gallery/app")
 
 run_vet() {
@@ -49,7 +49,7 @@ run_vet() {
   (cd examples/gallery && GOWORK=off CGO_ENABLED=0 go run ../../cmd/gx check -tests ./...)
   echo "==> gx generate freshness check"
   GOWORK=off CGO_ENABLED=0 go run ./cmd/gx generate "${root_gx_packages[@]}" "${gallery_gx_packages[@]}"
-  git diff --exit-code -- 'tkit/*_gx.go' 'examples/gallery/components/*_gx.go' 'examples/gallery/app/*_gx.go' 'gxtest/internal/letprobe/*_gx.go' 'gxtest/internal/portalprobe/*_gx.go'
+  git diff --exit-code -- 'tkit/*_gx.go' 'examples/gallery/components/*_gx.go' 'examples/gallery/app/*_gx.go' 'gxtest/internal/letprobe/*_gx.go' 'gxtest/internal/portalprobe/*_gx.go' 'gxtest/internal/showprobe/*_gx.go'
 }
 
 run_test() {

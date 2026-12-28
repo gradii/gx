@@ -202,6 +202,45 @@ func TestPhase3TTabsWAIARIARovingTabindexSingleTabStopAndArrowKeys(t *testing.T)
 	if activeSig.Get() != "video" || app.Host.FocusedID() != tabVideo {
 		t.Fatalf("expected ArrowLeft wraparound to select & focus tab-video, active=%q", activeSig.Get())
 	}
+
+	// Verify TabsController avoids WalkNodesIn when Active matches an enabled tab,
+	// and executes WalkNodesIn strictly once (not O(K)) on unmatched fallback.
+	walkHost := &walkCountingHost{Host: gxtest.NewHost()}
+	walkRT := signals.NewRuntime()
+	walkActive := walkRT.NewSignal("t1")
+	walkRoot := runtime.MountRoot(walkRT, walkHost, walkHost.RootID(), tkit.TTabs{}.
+		WithActive(walkActive).
+		WithBar(
+			tkit.TTab{}.WithID("t1").WithLabel("T1"),
+			tkit.TTab{}.WithID("t2").WithLabel("T2"),
+			tkit.TTab{}.WithID("t3").WithLabel("T3"),
+			tkit.TTab{}.WithID("t4").WithLabel("T4"),
+			tkit.TTab{}.WithID("t5").WithLabel("T5"),
+		))
+	defer walkRoot.Destroy()
+	if walkHost.walks != 0 {
+		t.Fatalf("expected 0 WalkNodesIn on valid active tab mount, got %d", walkHost.walks)
+	}
+	walkActive.Set("t4")
+	walkRoot.Flush()
+	if walkHost.walks != 0 {
+		t.Fatalf("expected 0 WalkNodesIn on valid active tab switch, got %d", walkHost.walks)
+	}
+	walkActive.Set("missing")
+	walkRoot.Flush()
+	if walkHost.walks != 1 {
+		t.Fatalf("expected strictly 1 WalkNodesIn on unmatched active fallback across 5 tabs, got %d", walkHost.walks)
+	}
+}
+
+type walkCountingHost struct {
+	*gxtest.Host
+	walks int
+}
+
+func (h *walkCountingHost) WalkNodesIn(root runtime.NodeID, visit func(runtime.NodeID)) {
+	h.walks++
+	h.Host.WalkNodesIn(root, visit)
 }
 
 func TestPhase3TMenuTypeaheadPageNavigationShortcutBadgeToastAriaAndKeyUp(t *testing.T) {

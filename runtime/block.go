@@ -365,29 +365,6 @@ func (b *BlockHead) propagateShow(toggleOwnSlot bool) {
 	}
 }
 
-// SetNodeHidden sets a native widget's own hidden state on its Slot so
-// enclosing visibility regions (such as @show branches or hidden components)
-// compose with element-level hidden instead of clobbering it.
-func (b *BlockHead) SetNodeHidden(id NodeID, hidden bool) {
-	if b == nil || b.tree == nil {
-		return
-	}
-	for cur := b; cur != nil; cur = cur.parent {
-		if cur.slot == nil {
-			continue
-		}
-		if cur.slot.node == id {
-			cur.slot.setNodeHidden(b.tree.host, hidden)
-			return
-		}
-		if leaf := cur.slot.findMountedLeafSlot(id); leaf != nil {
-			leaf.setNodeHidden(b.tree.host, hidden)
-			return
-		}
-	}
-	b.tree.host.SetVisible(id, !hidden)
-}
-
 func (b *BlockHead) attachWatch(fn func(), allowSignalWrites bool) {
 	w := b.tree.rt.CreateWatch(fn, func(_ *signals.Watch) {
 		b.tree.enqueue(b)

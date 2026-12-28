@@ -321,6 +321,7 @@ func (h *Host) AddChild(parent, child runtime.NodeID, subSlot runtime.SubSlotID,
 	if subSlot == runtime.SubSlotHeader {
 		if fc, ok := Object.As[FoldableContainer.Instance](ps.node); ok && cs.ctrl != Control.Nil {
 			cs.titleBar = true
+			cs.inPlainControl = false
 			fc.AddTitleBarControl(cs.ctrl)
 			return
 		}
@@ -330,6 +331,7 @@ func (h *Host) AddChild(parent, child runtime.NodeID, subSlot runtime.SubSlotID,
 	if index >= 0 && index < count-1 {
 		ps.node.MoveChild(cs.node, index)
 	}
+	cs.inPlainControl = ps.isPlainParent()
 	h.syncNonContainerExpand(cs)
 }
 
@@ -376,6 +378,7 @@ func (h *Host) Reparent(child, newParent runtime.NodeID, subSlot runtime.SubSlot
 	if toIndex >= 0 && toIndex < count-1 {
 		np.node.MoveChild(cs.node, toIndex)
 	}
+	cs.inPlainControl = !cs.titleBar && np.isPlainParent()
 	h.syncNonContainerExpand(cs)
 }
 

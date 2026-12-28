@@ -200,7 +200,13 @@ func (s *Slot) setHidden(host Host, hidden bool) {
 	s.syncRegionVisibility(host, s.parentRegionHidden())
 }
 
-func (s *Slot) setNodeHidden(host Host, hidden bool) {
+// SetNodeHidden records a native widget's own hidden state on its leaf Slot so
+// enclosing visibility regions (such as @show branches or hidden components)
+// compose with element-level hidden instead of clobbering it.
+func (s *Slot) SetNodeHidden(host Host, hidden bool) {
+	if s == nil {
+		return
+	}
 	s.nodeHidden = hidden
 	if s.node != 0 {
 		host.SetVisible(s.node, !(s.isRegionHidden() || s.nodeHidden))

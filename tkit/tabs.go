@@ -22,11 +22,12 @@ type tTabRegistration struct {
 // TabsController coordinates active tab selection and WAI-ARIA Roving Tabindex
 // keyboard navigation between <TTabs>, <TTab>, and <TTabPanel> via DI.
 type TabsController struct {
-	Active runtime.Model[string]
-	srt    *signals.Runtime
-	barRef *runtime.Ref[runtime.ControlHandle]
-	ver    *signals.Signal[uint64]
-	tabs   []*tTabRegistration
+	Active  runtime.Model[string]
+	srt     *signals.Runtime
+	barRef  *runtime.Ref[runtime.ControlHandle]
+	ver     *signals.Signal[uint64]
+	tabStop *signals.Computed[string]
+	tabs    []*tTabRegistration
 }
 
 func (tc *TabsController) Select(id string) {
@@ -109,30 +110,33 @@ func (tc *TabsController) orderedTabs() []*tTabRegistration {
 	return ordered
 }
 
-func (tc *TabsController) isTabStop(tabID string, selfDisabled bool) bool {
-	if tc != nil && tc.ver != nil {
+func (tc *TabsController) resolveTabStop() string {
+	if tc == nil {
+		return ""
+	}
+	if tc.ver != nil {
 		_ = tc.ver.Get()
 	}
-	if selfDisabled {
+	activeID := tc.Active.Get()
+	for _, ent := range tc.tabs {
+		if ent != nil && ent.alive && ent.id() == activeID && !ent.disabled() {
+			return activeID
+		}
+	}
+	// Fallback when no enabled tab matches activeID: keep the first enabled tab in visual order.
+	for _, ent := range tc.orderedTabs() {
+		if ent != nil && ent.alive && !ent.disabled() {
+			return ent.id()
+		}
+	}
+	return ""
+}
+
+func (tc *TabsController) isTabStop(tabID string, selfDisabled bool) bool {
+	if tc == nil || selfDisabled || tc.tabStop == nil {
 		return false
 	}
-	activeID := tc.Active.Get()
-	if activeID == tabID {
-		return true
-	}
-	tabs := tc.orderedTabs()
-	// If no enabled tab matches activeID, keep the first enabled tab in visual order as the single Tab stop.
-	for _, ent := range tabs {
-		if ent != nil && ent.alive && !ent.disabled() && ent.id() == activeID {
-			return false
-		}
-	}
-	for _, ent := range tabs {
-		if ent != nil && ent.alive && !ent.disabled() {
-			return ent.id() == tabID
-		}
-	}
-	return false
+	return tc.tabStop.Get() == tabID
 }
 
 func (tc *TabsController) moveFrom(currentID string, delta int) bool {
@@ -196,13 +200,15 @@ type tTabsState struct {
 }
 
 func (u *TTabs) Init(c *runtime.Ctx) {
-	u.ctrl = &TabsController{
+	ctrl := &TabsController{
 		Active: u.Active,
 		srt:    c.Runtime(),
 		barRef: &u.barRef,
 		ver:    runtime.Signal(c, uint64(0)),
 	}
-	TabsToken.Provide(c, u.ctrl)
+	ctrl.tabStop = runtime.Computed(c, ctrl.resolveTabStop)
+	u.ctrl = ctrl
+	TabsToken.Provide(c, ctrl)
 }
 
 type tTabState struct {

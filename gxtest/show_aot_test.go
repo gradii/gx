@@ -144,4 +144,25 @@ func TestShowAOTOnlyHiddenLeafAndChainedOuterLet(t *testing.T) {
 	if !chainApp.Host.Node(c1).Visible || chainApp.Host.TextOf(c1) != "b:one" {
 		t.Fatalf("ChainedShow first branch did not refresh outer @let: vis=%v text=%q", chainApp.Host.Node(c1).Visible, chainApp.Host.TextOf(c1))
 	}
+
+	pOpen := rt.NewSignal(true)
+	pHide := rt.NewSignal(true)
+	pApp := MountWithRuntime(rt, showprobe.PortalHiddenLeaf{}.WithOpen(pOpen).WithHide(pHide))
+	defer pApp.Destroy()
+	pID := pApp.Host.MustFind("aot-portal-hidden")
+	if pApp.Host.Node(pID).Visible {
+		t.Fatal("portal leaf with hidden=true started visible")
+	}
+	pOpen.Set(false)
+	pApp.Flush()
+	pOpen.Set(true)
+	pApp.Flush()
+	if pApp.Host.Node(pID).Visible {
+		t.Fatal("portal leaf with hidden=true became visible after @show hide/show toggle")
+	}
+	pHide.Set(false)
+	pApp.Flush()
+	if !pApp.Host.Node(pID).Visible {
+		t.Fatal("portal leaf did not become visible when Hide=false")
+	}
 }

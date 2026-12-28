@@ -199,8 +199,14 @@ func (m *Assembler) BindTransition(id NodeID, trans anim.Transition) {
 		var leaf *Slot
 		if n := len(m.elemStack); n > m.elemBase && m.elemStack[n-1].id == id && m.elemStack[n-1].slot != nil {
 			leaf = m.elemStack[n-1].slot.parent
-		} else if m.curSlot != nil {
-			leaf = m.curSlot.findMountedLeafSlot(id)
+		} else if s := m.curSlot; s != nil {
+			if s.node == id {
+				leaf = s
+			} else if cs := s.children; len(cs) > 0 && cs[len(cs)-1].node == id {
+				leaf = cs[len(cs)-1]
+			} else {
+				leaf = s.findMountedLeafSlot(id)
+			}
 		}
 		leaf.setDefaultLeave(trans.Leave)
 	}

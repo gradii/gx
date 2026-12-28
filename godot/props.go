@@ -16,7 +16,6 @@ import (
 	"graphics.gd/classdb/BoxContainer"
 	"graphics.gd/classdb/Button"
 	"graphics.gd/classdb/ColorRect"
-	"graphics.gd/classdb/Container"
 	"graphics.gd/classdb/Control"
 	"graphics.gd/classdb/FoldableContainer"
 	"graphics.gd/classdb/GridContainer"
@@ -272,14 +271,7 @@ func (h *Host) SetLayout(id runtime.NodeID, spec style.LayoutSpec) {
 // fills its parent Control identically whether mounted inside a Container or at a layer root,
 // without corrupting offsets when mounted detached prior to SceneTree attachment.
 func (h *Host) syncNonContainerExpand(s *nodeSlot) {
-	if s == nil || s.ctrl == Control.Nil || s.titleBar || s.hasExplicitAnchors || s.expandAxes == 0 {
-		return
-	}
-	parent := s.ctrl.AsNode().GetParent()
-	if parent == Node.Nil {
-		return
-	}
-	if _, isContainer := Object.As[Container.Instance](parent); isContainer {
+	if s == nil || s.ctrl == Control.Nil || !s.inPlainControl || s.titleBar || s.hasExplicitAnchors || s.expandAxes == 0 {
 		return
 	}
 	c := s.ctrl

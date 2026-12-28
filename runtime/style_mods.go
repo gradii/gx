@@ -141,10 +141,10 @@ func (m *Assembler) ApplyStyleAndMods(
 	}
 
 	if ext.Hidden.IsSet() {
-		leafSlot := m.pinNodeSlot(id)
+		leafSlot := m.PinNodeSlot(id)
 		setHidden := func(h bool) {
 			if leafSlot != nil {
-				leafSlot.setNodeHidden(host, h)
+				leafSlot.SetNodeHidden(host, h)
 				return
 			}
 			host.SetVisible(id, !h)
@@ -247,10 +247,10 @@ func (m *Assembler) ApplyExternalMods(head *BlockHead, dyn *DynamicBlock, ext Mo
 // visibility-suspending child BlockHead so hidden={true} suspends all descendant
 // watches (0 CPU) and flushes deferred updates before flipping SetVisible(true).
 func (m *Assembler) MountHiddenChildren(containerID NodeID, hidden In[bool], child View) {
-	leafSlot := m.pinNodeSlot(containerID)
+	leafSlot := m.PinNodeSlot(containerID)
 	setContainerHidden := func(h bool) {
 		if leafSlot != nil {
-			leafSlot.setNodeHidden(m.tree.host, h)
+			leafSlot.SetNodeHidden(m.tree.host, h)
 			return
 		}
 		m.tree.host.SetVisible(containerID, !h)

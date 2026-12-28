@@ -65,3 +65,14 @@ component (u *ChainedShow) ChainedShow(
 		<Label text={tag + ":else"} testID="aot-chain-else" />
 	}
 }
+
+component (u *PortalHiddenLeaf) PortalHiddenLeaf(
+	in Open: bool = true,
+	in Hide: bool = true,
+) {
+	@show u.Open.Get() {
+		<Portal>
+			<Label text="in-portal" hidden={u.Hide.Get()} testID="aot-portal-hidden" />
+		</Portal>
+	}
+}

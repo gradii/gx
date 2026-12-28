@@ -204,6 +204,7 @@ func (gc *genCtx) compileTweenAttr(a AttrDecl, tag string) (compiledTweenAttr, e
 
 type flatWatchBinding struct {
 	nodeField    string
+	slotField    string
 	prevField    string
 	goType       string
 	expr         string
@@ -592,7 +593,7 @@ func (gc *genCtx) emitComponent() (string, error) {
 	}
 
 	var subDecls bytes.Buffer
-	mountBody, nodeCount, classSyncs, bindings, liveProps, watchLets, err := gc.compileBlockBody("_b", c.Body, nil, inheritedLetScope{}, singleRootElem, &subDecls)
+	mountBody, nodeCount, slotCount, classSyncs, bindings, liveProps, watchLets, err := gc.compileBlockBody("_b", c.Body, nil, inheritedLetScope{}, singleRootElem, &subDecls)
 	if err != nil {
 		return "", err
 	}
@@ -606,6 +607,9 @@ func (gc *genCtx) emitComponent() (string, error) {
 	fmt.Fprintf(&gc.extraDecls, "type %s struct {\n\t%s.BlockHead\n", blockTypeName, rt)
 	for i := 0; i < nodeCount; i++ {
 		fmt.Fprintf(&gc.extraDecls, "\tn%d %s.NodeID\n", i, rt)
+	}
+	for i := 0; i < slotCount; i++ {
+		fmt.Fprintf(&gc.extraDecls, "\ts%d *%s.Slot\n", i, rt)
 	}
 	for i, bd := range bindings {
 		fmt.Fprintf(&gc.extraDecls, "\tprev%d %s\n", i, bd.goType)
@@ -676,6 +680,7 @@ type subBlockBuilder struct {
 	singleRootElem *ElementNode
 	subDecls       *bytes.Buffer
 	nodeCount      int
+	slotCount      int
 	localNodeCount int
 	classSyncs     []classWatchSync
 	bindings       []flatWatchBinding
@@ -697,7 +702,7 @@ func (gc *genCtx) compileBlockBody(
 	letScope inheritedLetScope,
 	singleRootElem *ElementNode,
 	subDecls *bytes.Buffer,
-) (code string, nodeCount int, classSyncs []classWatchSync, bindings []flatWatchBinding, liveProps []livePropSync, watchLets []watchLetDecl, err error) {
+) (code string, nodeCount int, slotCount int, classSyncs []classWatchSync, bindings []flatWatchBinding, liveProps []livePropSync, watchLets []watchLetDecl, err error) {
 	sb := &subBlockBuilder{
 		gc:             gc,
 		blockVar:       blockVar,
@@ -710,25 +715,25 @@ func (gc *genCtx) compileBlockBody(
 		scopedSlotVar:  letScope.scopedSlotVar,
 	}
 	if err := sb.planViewLets(nodes); err != nil {
-		return "", 0, nil, nil, nil, nil, err
+		return "", 0, 0, nil, nil, nil, nil, err
 	}
 	for _, n := range nodes {
 		if err := sb.emitNode(n); err != nil {
-			return "", 0, nil, nil, nil, nil, err
+			return "", 0, 0, nil, nil, nil, nil, err
 		}
 	}
-	return sb.buf.String(), sb.nodeCount, sb.classSyncs, sb.bindings, sb.liveProps, sb.watchLets, nil
+	return sb.buf.String(), sb.nodeCount, sb.slotCount, sb.classSyncs, sb.bindings, sb.liveProps, sb.watchLets, nil
 }
 
 func (gc *genCtx) emitSubBlockBody(nodes []Node, loops []forLoopCtx, letScope inheritedLetScope, directiveOwnsBlock bool, subDecls *bytes.Buffer) (string, error) {
 	rt := gc.rtPkg
 	placeholderVar := "_sb"
-	code, nCnt, csyncs, binds, lps, wlets, err := gc.compileBlockBody(placeholderVar, nodes, loops, letScope, nil, subDecls)
+	code, nCnt, sCnt, csyncs, binds, lps, wlets, err := gc.compileBlockBody(placeholderVar, nodes, loops, letScope, nil, subDecls)
 	if err != nil {
 		return "", err
 	}
 	hasWatch := len(csyncs) > 0 || len(binds) > 0 || len(lps) > 0 || hasActiveWatchLets(wlets)
-	needsStateStruct := nCnt > 0 || len(csyncs) > 0 || len(binds) > 0
+	needsStateStruct := nCnt > 0 || sCnt > 0 || len(csyncs) > 0 || len(binds) > 0
 
 	var out bytes.Buffer
 	if !hasWatch && !needsStateStruct {
@@ -746,6 +751,9 @@ func (gc *genCtx) emitSubBlockBody(nodes []Node, loops []forLoopCtx, letScope in
 			fmt.Fprintf(subDecls, "type %s struct {\n", bType)
 			for i := 0; i < nCnt; i++ {
 				fmt.Fprintf(subDecls, "\tn%d %s.NodeID\n", i, rt)
+			}
+			for i := 0; i < sCnt; i++ {
+				fmt.Fprintf(subDecls, "\ts%d *%s.Slot\n", i, rt)
 			}
 			for i, bd := range binds {
 				fmt.Fprintf(subDecls, "\tprev%d %s\n", i, bd.goType)
@@ -776,6 +784,9 @@ func (gc *genCtx) emitSubBlockBody(nodes []Node, loops []forLoopCtx, letScope in
 	fmt.Fprintf(subDecls, "type %s struct {\n\t%s.BlockHead\n", bType, rt)
 	for i := 0; i < nCnt; i++ {
 		fmt.Fprintf(subDecls, "\tn%d %s.NodeID\n", i, rt)
+	}
+	for i := 0; i < sCnt; i++ {
+		fmt.Fprintf(subDecls, "\ts%d *%s.Slot\n", i, rt)
 	}
 	for i, bd := range binds {
 		fmt.Fprintf(subDecls, "\tprev%d %s\n", i, bd.goType)
@@ -823,24 +834,10 @@ func (gc *genCtx) emitWatchBlock(
 ) string {
 	rt := gc.rtPkg
 	var b bytes.Buffer
-	needsHost := len(classSyncs) > 0
-	needsBlock := false
-	for _, bd := range bindings {
-		if bd.isHidden {
-			needsBlock = true
-		} else {
-			needsHost = true
-		}
-	}
-	if needsHost {
+	if len(classSyncs) > 0 || len(bindings) > 0 {
 		b.WriteString("\t_host := m.Host()\n")
 	}
-	watchHead := headExpr
-	if needsBlock {
-		fmt.Fprintf(&b, "\t_gxBlk := %s\n", headExpr)
-		watchHead = "_gxBlk"
-	}
-	fmt.Fprintf(&b, "\tm.WatchBlock(%s, false, func() {\n", watchHead)
+	fmt.Fprintf(&b, "\tm.WatchBlock(%s, false, func() {\n", headExpr)
 	b.WriteString(gc.emitLoopPreamble(loops))
 	var liveLetSyncs []watchLetDecl
 	for _, wl := range watchLets {
@@ -919,7 +916,7 @@ func (gc *genCtx) emitWatchBlock(
 		}
 		var staticApplyLine string
 		if bd.isHidden {
-			staticApplyLine = fmt.Sprintf("_gxBlk.SetNodeHidden(%s, _v%d)", bd.nodeField, i)
+			staticApplyLine = fmt.Sprintf("%s.SetNodeHidden(_host, _v%d)", bd.slotField, i)
 		} else if bd.initApplyFmt != "" {
 			staticApplyLine = fmt.Sprintf(bd.initApplyFmt, bd.nodeField, fmt.Sprintf("_v%d", i))
 		} else if bd.spec.HostSetter != "" {

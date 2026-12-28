@@ -3,9 +3,11 @@ package godot
 import (
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/style"
+	"graphics.gd/classdb/Container"
 	"graphics.gd/classdb/Control"
 	"graphics.gd/classdb/Node"
 	"graphics.gd/classdb/Tween"
+	"graphics.gd/variant/Object"
 )
 
 const (
@@ -40,6 +42,9 @@ type nodeSlot struct {
 	gen                    uint16
 	alive                  bool
 	external               bool
+	contChecked            bool
+	isContainer            bool
+	inPlainControl         bool
 	titleBar               bool
 	disabled               bool
 	inert                  bool
@@ -73,6 +78,16 @@ type nodeSlot struct {
 	cancelTween            func()
 	propTweens             []slotTweenEntry
 	extTweens              []Tween.Instance
+}
+
+func (s *nodeSlot) isPlainParent() bool {
+	if !s.contChecked {
+		s.contChecked = true
+		if s.node != Node.Nil {
+			_, s.isContainer = Object.As[Container.Instance](s.node)
+		}
+	}
+	return s.node != Node.Nil && !s.isContainer
 }
 
 func (s *nodeSlot) syncThemeVariation() {

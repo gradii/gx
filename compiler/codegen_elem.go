@@ -229,7 +229,7 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 					needsLocal = true
 				} else if a.Kind == AttrExpr {
 					leafDynHiddenAttr = a
-					needsField = true
+					needsLocal = true
 				} else {
 					leafStaticHidden = a.Value
 					needsLocal = true
@@ -368,9 +368,13 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 		fmt.Fprintf(&sb.buf, "\tm.SetNodeHidden(%s, %s)\n", nRef, leafStaticHidden)
 	}
 	if leafDynHiddenAttr != nil {
+		sIdx := sb.slotCount
+		sb.slotCount++
+		sRef := fmt.Sprintf("%s.s%d", sb.blockVar, sIdx)
+		fmt.Fprintf(&sb.buf, "\t%s = m.PinNodeSlot(%s)\n", sRef, nRef)
 		prevIdx := len(sb.bindings)
 		sb.bindings = append(sb.bindings, flatWatchBinding{
-			nodeField: nRef,
+			slotField: sRef,
 			prevField: fmt.Sprintf("%s.prev%d", sb.blockVar, prevIdx),
 			goType:    "bool",
 			expr:      sb.rewriteWatchExpr(leafDynHiddenAttr.Value),

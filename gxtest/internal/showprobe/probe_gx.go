@@ -215,6 +215,7 @@ type _hiddenChildSubBlock1 struct {
 
 type _hiddenChildSubBlock2 struct {
 	n0    runtime.NodeID
+	s0    *runtime.Slot
 	prev0 bool
 	prev1 string
 	init  bool
@@ -272,14 +273,14 @@ func (u HiddenChild) Mount(m *runtime.Assembler) {
 	u.HideBox = u.HideBox.WithDefault(true)
 //line probe.gx:34
 	u.LabelText = u.LabelText.WithDefault("init")
-//line probe_gx.go:276
+//line probe_gx.go:277
 	_b := &_hiddenChildRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_HiddenChild, u.Mods, nil)
 	m.MountShow([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
 //line probe.gx:36
 			return u.Open.Get()
-//line probe_gx.go:283
+//line probe_gx.go:284
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_sb := &_hiddenChildSubBlock2{}
@@ -289,12 +290,13 @@ func (u HiddenChild) Mount(m *runtime.Assembler) {
 			runtime.SetStatic(m, _n0, schema.PropText, "always-hidden")
 			_sb.n0 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
 			m.Host().SetTestID(_sb.n0, "aot-dyn-hidden")
+			_sb.s0 = m.PinNodeSlot(_sb.n0)
 			_n1 := m.ElemBegin(schema.VBox)
 			m.Host().SetTestID(_n1, "aot-box-hidden")
 			m.MountHiddenChildren(_n1, runtime.Fn(func() bool {
 //line probe.gx:39
 				return u.HideBox.Get()
-//line probe_gx.go:298
+//line probe_gx.go:300
 			}), runtime.ViewFunc(func(m *runtime.Assembler) {
 				_sb := &_hiddenChildSubBlock1{}
 				_sb.n0 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
@@ -303,7 +305,7 @@ func (u HiddenChild) Mount(m *runtime.Assembler) {
 				m.WatchBlock(m.CurrentBlock(), false, func() {
 //line probe.gx:40
 					_v0 := u.LabelText.Get()
-//line probe_gx.go:307
+//line probe_gx.go:309
 					if !_sb.init || _v0 != _sb.prev0 {
 						_sb.prev0 = _v0
 						_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -316,16 +318,15 @@ func (u HiddenChild) Mount(m *runtime.Assembler) {
 			m.Host().SetTestID(_n2, "aot-shown")
 			runtime.SetStatic(m, _n2, schema.PropText, "shown")
 			_host := m.Host()
-			_gxBlk := m.CurrentBlock()
-			m.WatchBlock(_gxBlk, false, func() {
+			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line probe.gx:38
 				_v0 := u.HideLeaf.Get()
 //line probe.gx:38
 				_v1 := u.LabelText.Get()
-//line probe_gx.go:326
+//line probe_gx.go:327
 				if !_sb.init || _v0 != _sb.prev0 {
 					_sb.prev0 = _v0
-					_gxBlk.SetNodeHidden(_sb.n0, _v0)
+					_sb.s0.SetNodeHidden(_host, _v0)
 				}
 				if !_sb.init || _v1 != _sb.prev1 {
 					_sb.prev1 = _v1
@@ -341,7 +342,7 @@ func (u HiddenChild) Mount(m *runtime.Assembler) {
 var _gxTView_OnlyHiddenLeaf = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "OnlyHiddenLeaf", File: "probe.gx", Line: 46}
 
 type _onlyHiddenLeafSubBlock1 struct {
-	n0    runtime.NodeID
+	s0    *runtime.Slot
 	prev0 bool
 	init  bool
 }
@@ -382,28 +383,29 @@ func (u OnlyHiddenLeaf) Mount(m *runtime.Assembler) {
 	u.Open = u.Open.WithDefault(true)
 //line probe.gx:48
 	u.Hide = u.Hide.WithDefault(true)
-//line probe_gx.go:386
+//line probe_gx.go:387
 	_b := &_onlyHiddenLeafRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_OnlyHiddenLeaf, u.Mods, nil)
 	m.MountShow([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
 //line probe.gx:50
 			return u.Open.Get()
-//line probe_gx.go:393
+//line probe_gx.go:394
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_sb := &_onlyHiddenLeafSubBlock1{}
-			_sb.n0 = m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
-			m.Host().SetTestID(_sb.n0, "aot-only-hidden")
-			runtime.SetStatic(m, _sb.n0, schema.PropText, "const")
-			_gxBlk := m.CurrentBlock()
-			m.WatchBlock(_gxBlk, false, func() {
+			_n0 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
+			m.Host().SetTestID(_n0, "aot-only-hidden")
+			_sb.s0 = m.PinNodeSlot(_n0)
+			runtime.SetStatic(m, _n0, schema.PropText, "const")
+			_host := m.Host()
+			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line probe.gx:51
 				_v0 := u.Hide.Get()
-//line probe_gx.go:404
+//line probe_gx.go:406
 				if !_sb.init || _v0 != _sb.prev0 {
 					_sb.prev0 = _v0
-					_gxBlk.SetNodeHidden(_sb.n0, _v0)
+					_sb.s0.SetNodeHidden(_host, _v0)
 				}
 				_sb.init = true
 			})
@@ -468,20 +470,20 @@ func (u ChainedShow) Mount(m *runtime.Assembler) {
 	u.Tab = u.Tab.WithDefault(0)
 //line probe.gx:57
 	u.Prefix = u.Prefix.WithDefault("p")
-//line probe_gx.go:472
+//line probe_gx.go:474
 	_b := &_chainedShowRootBlock{}
 	m.EnterAOT(&_b.BlockHead, &_gxTView_ChainedShow, u.Mods, nil)
 //line probe.gx:59
 	_let1 := m.Runtime().NewComputed(func() string {
 //line probe.gx:59
 		return u.Prefix.Get()
-//line probe_gx.go:479
+//line probe_gx.go:481
 	})
 	m.MountShow([]runtime.CondClause{{
 		Cond: runtime.Fn(func() bool {
 //line probe.gx:60
 			return u.Tab.Get() == 1
-//line probe_gx.go:485
+//line probe_gx.go:487
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_sb := &_chainedShowSubBlock1{}
@@ -491,7 +493,7 @@ func (u ChainedShow) Mount(m *runtime.Assembler) {
 			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line probe.gx:61
 				_v0 := (_let1.Get()) + ":one"
-//line probe_gx.go:495
+//line probe_gx.go:497
 				if !_sb.init || _v0 != _sb.prev0 {
 					_sb.prev0 = _v0
 					_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -503,7 +505,7 @@ func (u ChainedShow) Mount(m *runtime.Assembler) {
 		Cond: runtime.Fn(func() bool {
 //line probe.gx:62
 			return u.Tab.Get() == 2
-//line probe_gx.go:507
+//line probe_gx.go:509
 		}),
 		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
 			_sb := &_chainedShowSubBlock2{}
@@ -513,7 +515,7 @@ func (u ChainedShow) Mount(m *runtime.Assembler) {
 			m.WatchBlock(m.CurrentBlock(), false, func() {
 //line probe.gx:63
 				_v0 := (_let1.Get()) + ":two"
-//line probe_gx.go:517
+//line probe_gx.go:519
 				if !_sb.init || _v0 != _sb.prev0 {
 					_sb.prev0 = _v0
 					_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -529,7 +531,7 @@ func (u ChainedShow) Mount(m *runtime.Assembler) {
 		m.WatchBlock(m.CurrentBlock(), false, func() {
 //line probe.gx:65
 			_v0 := (_let1.Get()) + ":else"
-//line probe_gx.go:533
+//line probe_gx.go:535
 			if !_sb.init || _v0 != _sb.prev0 {
 				_sb.prev0 = _v0
 				_host.SetString(_sb.n0, schema.PropText.ID, _v0)
@@ -537,5 +539,82 @@ func (u ChainedShow) Mount(m *runtime.Assembler) {
 			_sb.init = true
 		})
 	}))
+	m.LeaveAOT()
+}
+
+var _gxTView_PortalHiddenLeaf = runtime.TView{Type: runtime.TViewComponent, Kind: "Comp", Name: "PortalHiddenLeaf", File: "probe.gx", Line: 69}
+
+type _portalHiddenLeafSubBlock1 struct {
+	s0    *runtime.Slot
+	prev0 bool
+	init  bool
+}
+
+type _portalHiddenLeafRootBlock struct {
+	runtime.BlockHead
+}
+
+type PortalHiddenLeaf struct {
+	Open runtime.In[bool]
+	Hide runtime.In[bool]
+	Mods runtime.Mods
+}
+
+func (_v PortalHiddenLeaf) WithMods(mods runtime.Mods) PortalHiddenLeaf {
+	_v.Mods = _v.Mods.Merge(mods)
+	return _v
+}
+
+func (_v PortalHiddenLeaf) WithOpen[_gxV runtime.BoolVal](v _gxV) PortalHiddenLeaf {
+	_v.Open = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v PortalHiddenLeaf) WithHide[_gxV runtime.BoolVal](v _gxV) PortalHiddenLeaf {
+	_v.Hide = runtime.ToInBool(v)
+	return _v
+}
+
+func (_v PortalHiddenLeaf) WithTestID(id string) PortalHiddenLeaf {
+	_v.Mods.TestID = id
+	return _v
+}
+
+//line probe.gx:69
+func (u PortalHiddenLeaf) Mount(m *runtime.Assembler) {
+//line probe.gx:70
+	u.Open = u.Open.WithDefault(true)
+//line probe.gx:71
+	u.Hide = u.Hide.WithDefault(true)
+//line probe_gx.go:590
+	_b := &_portalHiddenLeafRootBlock{}
+	m.EnterAOT(&_b.BlockHead, &_gxTView_PortalHiddenLeaf, u.Mods, nil)
+	m.MountShow([]runtime.CondClause{{
+		Cond: runtime.Fn(func() bool {
+//line probe.gx:73
+			return u.Open.Get()
+//line probe_gx.go:597
+		}),
+		Render: runtime.ViewFunc(func(m *runtime.Assembler) {
+			m.MountPortal("overlay", runtime.ViewFunc(func(m *runtime.Assembler) {
+				_sb := &_portalHiddenLeafSubBlock1{}
+				_n0 := m.ElemLeaf(schema.Label, nil, style.LayoutSpec{})
+				m.Host().SetTestID(_n0, "aot-portal-hidden")
+				_sb.s0 = m.PinNodeSlot(_n0)
+				runtime.SetStatic(m, _n0, schema.PropText, "in-portal")
+				_host := m.Host()
+				m.WatchBlock(m.CurrentBlock(), false, func() {
+//line probe.gx:75
+					_v0 := u.Hide.Get()
+//line probe_gx.go:610
+					if !_sb.init || _v0 != _sb.prev0 {
+						_sb.prev0 = _v0
+						_sb.s0.SetNodeHidden(_host, _v0)
+					}
+					_sb.init = true
+				})
+			}), anim.Transition{})
+		}),
+	}}, nil)
 	m.LeaveAOT()
 }

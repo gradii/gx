@@ -103,7 +103,7 @@ component (u *OnlyShow) OnlyShow(in Open: bool = true, in HideLeaf: bool = false
 	}
 }
 
-func TestShowOnlyDynamicHiddenOmitsUnusedHostLocal(t *testing.T) {
+func TestShowOnlyDynamicHiddenPinsSlotDirectlyWithoutBlockLookup(t *testing.T) {
 	const src = `package p
 component (u *OnlyHidden) OnlyHidden(in Open: bool = true, in Hide: bool = false) {
 	@show u.Open.Get() {
@@ -116,11 +116,11 @@ component (u *OnlyHidden) OnlyHidden(in Open: bool = true, in Hide: bool = false
 	}
 	mustParseValidGo(t, "only_hidden_gx.go", result.GoCode)
 	code := string(result.GoCode)
-	if strings.Contains(code, "_host := m.Host()") {
-		t.Fatalf("dynamic-hidden-only @show emitted unused _host:\n%s", code)
+	if strings.Contains(code, "_gxBlk") {
+		t.Fatalf("dynamic-hidden @show unexpectedly emitted _gxBlk lookup:\n%s", code)
 	}
-	if !strings.Contains(code, "_gxBlk.SetNodeHidden(") {
-		t.Fatalf("expected _gxBlk.SetNodeHidden in generated code:\n%s", code)
+	if !strings.Contains(code, "m.PinNodeSlot(") || !strings.Contains(code, ".SetNodeHidden(_host,") {
+		t.Fatalf("expected direct PinNodeSlot + Slot.SetNodeHidden in generated code:\n%s", code)
 	}
 }
 

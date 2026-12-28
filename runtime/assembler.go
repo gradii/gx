@@ -339,9 +339,10 @@ func (m *Assembler) BindControlRef(ref *Ref[ControlHandle], id NodeID) {
 	})
 }
 
-// pinNodeSlot resolves id's dedicated leaf Slot, promoting an inline single-leaf
-// Slot when needed so subsequent siblings cannot relocate id to a different Slot.
-func (m *Assembler) pinNodeSlot(id NodeID) *Slot {
+// PinNodeSlot resolves id's dedicated leaf Slot in O(1) during assembly,
+// promoting an inline single-leaf Slot when needed so subsequent siblings
+// cannot relocate id to a different Slot.
+func (m *Assembler) PinNodeSlot(id NodeID) *Slot {
 	if n := len(m.elemStack); n > m.elemBase && m.elemStack[n-1].id == id && m.elemStack[n-1].slot != nil {
 		return m.elemStack[n-1].slot.parent
 	}
@@ -349,6 +350,9 @@ func (m *Assembler) pinNodeSlot(id NodeID) *Slot {
 		if m.curSlot.node == id {
 			m.curSlot.promoteOwnNode()
 			return m.curSlot.children[0]
+		}
+		if cs := m.curSlot.children; len(cs) > 0 && cs[len(cs)-1].node == id {
+			return cs[len(cs)-1]
 		}
 		return m.curSlot.findMountedLeafSlot(id)
 	}
@@ -358,8 +362,8 @@ func (m *Assembler) pinNodeSlot(id NodeID) *Slot {
 // SetNodeHidden records a native widget's own hidden state on its Slot so
 // enclosing @show / hidden regions never overwrite element-level hidden.
 func (m *Assembler) SetNodeHidden(id NodeID, hidden bool) {
-	if leaf := m.pinNodeSlot(id); leaf != nil {
-		leaf.setNodeHidden(m.tree.host, hidden)
+	if leaf := m.PinNodeSlot(id); leaf != nil {
+		leaf.SetNodeHidden(m.tree.host, hidden)
 		return
 	}
 	m.tree.host.SetVisible(id, !hidden)
