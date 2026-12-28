@@ -5,7 +5,7 @@ go 1.27
 require (
 	github.com/gradii/gx v0.0.0
 	github.com/gradii/signals v0.2.2
-	graphics.gd v0.0.0-20261211040924-9c2aebd8fc2e
+	graphics.gd v0.0.0-20261228003517-9813e4295f7e
 )
 
 require (
@@ -16,7 +16,6 @@ require (
 	github.com/pavlo-v-chernykh/keystore-go/v4 v4.5.0 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/schollz/progressbar/v3 v3.19.1 // indirect
-	github.com/splizard/godot v0.0.0-20261211012624-024074d5f969 // indirect
 	github.com/tetratelabs/wazero v1.12.0 // indirect
 	github.com/ulikunitz/xz v0.5.15 // indirect
 	golang.org/x/crypto v0.54.0 // indirect
