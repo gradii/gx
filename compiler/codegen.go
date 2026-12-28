@@ -823,10 +823,24 @@ func (gc *genCtx) emitWatchBlock(
 ) string {
 	rt := gc.rtPkg
 	var b bytes.Buffer
-	if len(classSyncs) > 0 || len(bindings) > 0 {
+	needsHost := len(classSyncs) > 0
+	needsBlock := false
+	for _, bd := range bindings {
+		if bd.isHidden {
+			needsBlock = true
+		} else {
+			needsHost = true
+		}
+	}
+	if needsHost {
 		b.WriteString("\t_host := m.Host()\n")
 	}
-	fmt.Fprintf(&b, "\tm.WatchBlock(%s, false, func() {\n", headExpr)
+	watchHead := headExpr
+	if needsBlock {
+		fmt.Fprintf(&b, "\t_gxBlk := %s\n", headExpr)
+		watchHead = "_gxBlk"
+	}
+	fmt.Fprintf(&b, "\tm.WatchBlock(%s, false, func() {\n", watchHead)
 	b.WriteString(gc.emitLoopPreamble(loops))
 	var liveLetSyncs []watchLetDecl
 	for _, wl := range watchLets {
@@ -905,7 +919,7 @@ func (gc *genCtx) emitWatchBlock(
 		}
 		var staticApplyLine string
 		if bd.isHidden {
-			staticApplyLine = fmt.Sprintf("_host.SetVisible(%s, !_v%d)", bd.nodeField, i)
+			staticApplyLine = fmt.Sprintf("_gxBlk.SetNodeHidden(%s, _v%d)", bd.nodeField, i)
 		} else if bd.initApplyFmt != "" {
 			staticApplyLine = fmt.Sprintf(bd.initApplyFmt, bd.nodeField, fmt.Sprintf("_v%d", i))
 		} else if bd.spec.HostSetter != "" {

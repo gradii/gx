@@ -154,10 +154,12 @@ type IfBranch struct {
 	Pos  Pos
 }
 
-// IfNode represents `@if cond { ... } @else if cond2 { ... } @else { ... }`.
+// IfNode represents @if or @show with optional @else if and @else branches.
+// Retain selects @show's persistent, visibility-suspended branch lifecycle.
 type IfNode struct {
 	Branches []IfBranch
 	ElseBody []Node
+	Retain   bool
 	Pos      Pos
 }
 

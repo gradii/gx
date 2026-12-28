@@ -339,6 +339,32 @@ func (m *Assembler) BindControlRef(ref *Ref[ControlHandle], id NodeID) {
 	})
 }
 
+// pinNodeSlot resolves id's dedicated leaf Slot, promoting an inline single-leaf
+// Slot when needed so subsequent siblings cannot relocate id to a different Slot.
+func (m *Assembler) pinNodeSlot(id NodeID) *Slot {
+	if n := len(m.elemStack); n > m.elemBase && m.elemStack[n-1].id == id && m.elemStack[n-1].slot != nil {
+		return m.elemStack[n-1].slot.parent
+	}
+	if m.curSlot != nil {
+		if m.curSlot.node == id {
+			m.curSlot.promoteOwnNode()
+			return m.curSlot.children[0]
+		}
+		return m.curSlot.findMountedLeafSlot(id)
+	}
+	return nil
+}
+
+// SetNodeHidden records a native widget's own hidden state on its Slot so
+// enclosing @show / hidden regions never overwrite element-level hidden.
+func (m *Assembler) SetNodeHidden(id NodeID, hidden bool) {
+	if leaf := m.pinNodeSlot(id); leaf != nil {
+		leaf.setNodeHidden(m.tree.host, hidden)
+		return
+	}
+	m.tree.host.SetVisible(id, !hidden)
+}
+
 // Project mounts a default or named slot View in the current virtual Slot (0 extra wrapper nodes).
 func (m *Assembler) Project(slotView View) {
 	if slotView != nil {

@@ -12,7 +12,9 @@ import (
 
 func (sb *subBlockBuilder) emitIf(n *IfNode) error {
 	rt := sb.gc.rtPkg
-	sb.gc.needsAnim = true
+	if !n.Retain {
+		sb.gc.needsAnim = true
+	}
 	preamble := sb.gc.emitInlineLoopCaptures(sb.loops)
 	pLine := preambleLine(preamble)
 	var clauses []string
@@ -33,8 +35,13 @@ func (sb *subBlockBuilder) emitIf(n *IfNode) error {
 		}
 		elseCode = ev
 	}
-	fmt.Fprintf(&sb.buf, "\tm.MountConditional([]%s.CondClause{%s}, %s, anim.Transition{})\n",
-		rt, strings.Join(clauses, ", "), elseCode)
+	if n.Retain {
+		fmt.Fprintf(&sb.buf, "\tm.MountShow([]%s.CondClause{%s}, %s)\n",
+			rt, strings.Join(clauses, ", "), elseCode)
+	} else {
+		fmt.Fprintf(&sb.buf, "\tm.MountConditional([]%s.CondClause{%s}, %s, anim.Transition{})\n",
+			rt, strings.Join(clauses, ", "), elseCode)
+	}
 	return nil
 }
 

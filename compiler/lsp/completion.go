@@ -15,6 +15,7 @@ import (
 // directiveSnippets are the gx control-flow templates offered after `@`.
 var directiveSnippets = []struct{ label, snippet, doc string }{
 	{"@if", "@if ${1:cond} {\n\t$0\n}", "Conditional block"},
+	{"@show", "@show ${1:cond} {\n\t$0\n}", "Retain branch controls; hide and suspend updates while false"},
 	{"@else if", "@else if ${1:cond} {\n\t$0\n}", "Else-if branch"},
 	{"@else", "@else {\n\t$0\n}", "Else branch"},
 	{"@for", "@for (${1:item} of ${2:items}; track ${3:$1.ID}) {\n\t$0\n}", "Keyed repeater ($index, $count, $first, $last, $even, $odd)"},

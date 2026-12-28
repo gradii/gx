@@ -4,6 +4,39 @@
 
 > **AI / LLM Reference**: See [`llms.txt`](./llms.txt) for the complete AI coding assistant, `.gx` template grammar, static `GX1001`–`GX1008` analyzer, and Godot 4.8 host integration guide.
 
+## Retained visibility with @show
+
+Use @show for panels and tabs that repeatedly open and close. It mounts every
+branch once, hides inactive branches, and suspends their reactive watches. When a
+branch becomes visible, pending updates are applied before showing it. Switching
+adds no container nodes and creates/frees no component instances.
+
+    @show u.Open.Get() {
+        <InventoryPanel Store={u.Store.Get()} />
+    } @else if u.ShowHelp.Get() {
+        <HelpPanel />
+    } @else {
+        <Label text="Choose a panel" />
+    }
+
+The first matching branch is visible. Pure Go uses
+ui.Show(open, panel).ElseIf(help, helpPanel).Else(fallback).
+
+Use @if / ui.When when a false condition should destroy a component, defer its
+initialization, or guard setup that requires a non-nil model. @show runs setup for
+inactive branches too, so it supplements @if without changing its semantics.
+Reactive watches and AfterRender hooks suspend while hidden, whereas Ctx.Effect
+subscriptions remain active until the enclosing scope is destroyed.
+Structural enter/leave holds apply to @if; @show changes visibility immediately,
+and any @transition enter animation on a widget inside @show starts on initial mount.
+A retained panel still needs loading-time initialization and a rendered frame to
+warm assets, fonts, and shaders before its first interactive opening.
+
+The Godot host batches ThemeCache changes during MountApp and App.Flush, emits
+one shared Theme notification per update batch, and skips unchanged palette
+updates (including custom tokens). Custom hosts may use nested BeginUpdate /
+EndUpdate pairs.
+
 ## Highlights
 
 - **Dual-Track Isomorphic Target (`runtime.View` + 104-Byte `runtime.BlockHead`)**: Author UI either in **100% Pure Go (`gx/ui`)** or in **AOT-compiled `.gx` single-file templates (`cmd/gx`)** — both compile to the exact same zero-VDOM `BlockHead` + `CreateWatch` instruction kernel and interoperate seamlessly.

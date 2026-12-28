@@ -346,6 +346,8 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 	}
 
 	host := NewHost(opts.HostOptions)
+	host.ThemeCache().BeginUpdate()
+	defer host.ThemeCache().EndUpdate()
 	rootCtrl.SetTheme(host.ThemeCache().Theme())
 
 	mkLayer := func(name string) Control.Instance {
@@ -630,6 +632,8 @@ func (a *App) Flush() {
 	if a == nil || a.destroyed.Load() {
 		return
 	}
+	a.host.ThemeCache().BeginUpdate()
+	defer a.host.ThemeCache().EndUpdate()
 	a.flushCount.Add(1)
 	a.rtDirty.Store(false)
 	if a.rootRef != nil {

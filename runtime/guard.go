@@ -11,13 +11,14 @@ func runConstructorScope(_ *BlockHead, fn func()) {
 	}
 }
 
-func openProvideScope(_ *BlockHead)                 {}
-func closeProvideScope(_ *BlockHead)                {}
-func assertAfterRenderScope(_ *BlockHead, _ string) {}
-func formatDebugSignalName(_ *Ctx, _ string) string { return "" }
-func setBlockDebugName(_ *BlockHead, _ string)      {}
-func setBlockDebugKey[K any](_ *BlockHead, _ K)     {}
-func setBlockDebugIndex(_ *BlockHead, _ int)        {}
+func openProvideScope(_ *BlockHead)                  {}
+func closeProvideScope(_ *BlockHead)                 {}
+func assertAfterRenderScope(_ *BlockHead, _ string)  {}
+func formatDebugSignalName(_ *Ctx, _ string) string  { return "" }
+func setBlockDebugName(_ *BlockHead, _ string)       {}
+func setBlockDebugKey[K any](_ *BlockHead, _ K)      {}
+func setBlockDebugIndex(_ *BlockHead, _ int)         {}
+func copyBlockDebugLabel(_ *BlockHead, _ *BlockHead) {}
 
 func (b *BlockHead) formatBlockLabel(includeRootKind bool) string {
 	return b.tview.label(includeRootKind)

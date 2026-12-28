@@ -365,7 +365,7 @@ func (sb *subBlockBuilder) emitNativeElement(el *ElementNode, wSpec WidgetSpec, 
 		}
 	}
 	if leafStaticHidden != "" {
-		fmt.Fprintf(&sb.buf, "\tm.Host().SetVisible(%s, !(%s))\n", nRef, leafStaticHidden)
+		fmt.Fprintf(&sb.buf, "\tm.SetNodeHidden(%s, %s)\n", nRef, leafStaticHidden)
 	}
 	if leafDynHiddenAttr != nil {
 		prevIdx := len(sb.bindings)

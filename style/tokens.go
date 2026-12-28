@@ -1,6 +1,9 @@
 package style
 
-import "sync"
+import (
+	"maps"
+	"sync"
+)
 
 // Tokens defines a semantic design-system palette (dark, light, or custom game theme).
 type Tokens struct {
@@ -55,6 +58,41 @@ func (t Tokens) WithCustom(id TokenColorID, col RGBA) Tokens {
 	cp[id] = col
 	t.Custom = cp
 	return t
+}
+
+// Equal reports whether t and other have identical built-in and custom token values.
+func (t Tokens) Equal(other Tokens) bool {
+	return t.Name == other.Name &&
+		t.SurfaceCanvas == other.SurfaceCanvas &&
+		t.SurfaceCard == other.SurfaceCard &&
+		t.SurfaceElevated == other.SurfaceElevated &&
+		t.SurfaceInput == other.SurfaceInput &&
+		t.SurfaceHover == other.SurfaceHover &&
+		t.SurfaceActive == other.SurfaceActive &&
+		t.TextPrimary == other.TextPrimary &&
+		t.TextSecondary == other.TextSecondary &&
+		t.TextMuted == other.TextMuted &&
+		t.TextInverse == other.TextInverse &&
+		t.BorderSubtle == other.BorderSubtle &&
+		t.BorderDefault == other.BorderDefault &&
+		t.BorderFocus == other.BorderFocus &&
+		t.AccentPrimary == other.AccentPrimary &&
+		t.AccentHover == other.AccentHover &&
+		t.Success == other.Success &&
+		t.Warning == other.Warning &&
+		t.Danger == other.Danger &&
+		t.RadiusSM == other.RadiusSM &&
+		t.RadiusMD == other.RadiusMD &&
+		t.RadiusLG == other.RadiusLG &&
+		t.SpaceXS == other.SpaceXS &&
+		t.SpaceSM == other.SpaceSM &&
+		t.SpaceMD == other.SpaceMD &&
+		t.SpaceLG == other.SpaceLG &&
+		t.FontSizeSM == other.FontSizeSM &&
+		t.FontSizeMD == other.FontSizeMD &&
+		t.FontSizeLG == other.FontSizeLG &&
+		t.FontSizeXL == other.FontSizeXL &&
+		maps.Equal(t.Custom, other.Custom)
 }
 
 // DarkTokens returns the built-in modern dark design tokens.

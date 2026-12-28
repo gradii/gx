@@ -1,0 +1,67 @@
+package showprobe
+
+import "fmt"
+
+component (u *Probe) Probe(
+	in Visible: bool = false,
+	in Value: string = "",
+) {
+	@show u.Visible.Get() {
+		@let text = u.Value.Get()
+		<Label text={text} testID="show-value" />
+	} @else {
+		<Label text="fallback" testID="show-fallback" />
+	}
+}
+
+component (u *Rows) Rows(
+	in Visible: bool = false,
+	in Values: []int = nil,
+) {
+	<VBox testID="rows">
+		@for (item of u.Values.Get(); track item) {
+			@show u.Visible.Get() {
+				<Label text={fmt.Sprintf("%d:%d", $index, item)} />
+			}
+		}
+	</VBox>
+}
+
+component (u *HiddenChild) HiddenChild(
+	in Open: bool = true,
+	in HideLeaf: bool = true,
+	in HideBox: bool = true,
+	in LabelText: string = "init",
+) {
+	@show u.Open.Get() {
+		<Label text="always-hidden" hidden=true testID="aot-static-hidden" />
+		<Label text={u.LabelText.Get()} hidden={u.HideLeaf.Get()} testID="aot-dyn-hidden" />
+		<VBox hidden={u.HideBox.Get()} testID="aot-box-hidden">
+			<Label text={u.LabelText.Get()} testID="aot-box-label" />
+		</VBox>
+		<Label text="shown" testID="aot-shown" />
+	}
+}
+
+component (u *OnlyHiddenLeaf) OnlyHiddenLeaf(
+	in Open: bool = true,
+	in Hide: bool = true,
+) {
+	@show u.Open.Get() {
+		<Label text="const" hidden={u.Hide.Get()} testID="aot-only-hidden" />
+	}
+}
+
+component (u *ChainedShow) ChainedShow(
+	in Tab: int = 0,
+	in Prefix: string = "p",
+) {
+	@let tag = u.Prefix.Get()
+	@show u.Tab.Get() == 1 {
+		<Label text={tag + ":one"} testID="aot-chain-1" />
+	} @else if u.Tab.Get() == 2 {
+		<Label text={tag + ":two"} testID="aot-chain-2" />
+	} @else {
+		<Label text={tag + ":else"} testID="aot-chain-else" />
+	}
+}

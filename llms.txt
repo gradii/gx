@@ -243,7 +243,8 @@ func (u *MeterCard) onVent() {
 
 - **Control Flow & Local Derivations**:
   - `@let name = expr` or `@let name: GoType = expr` — strictly scoped to its enclosing `{ ... }` block (reactive `Computed` when referencing signals/inputs, zero-overhead local variable when static).
-  - `@if cond { ... } @else if cond2 { ... } @else { ... }`
+  - `@if cond { ... } @else if cond2 { ... } @else { ... }` — mount/destroy the selected branch.
+  - `@show cond { ... } @else if cond2 { ... } @else { ... }` — eagerly mount all branches once, retain inactive instances, suspend their watches/AfterRender hooks (Ctx.Effect remains active until enclosing unmount), and refresh before showing; no native wrapper. Use for frequently toggled panels. Keep @if for deferred/guarded setup or destruction. Pure Go: ui.Show(cond, views...).ElseIf(cond2, views...).Else(views...).
   - `@for (item of sliceExpr; track item.ID) { ... }` or `@for (item, idx of sliceExpr; track item.ID) { ... } @empty { ... }`
   - `@switch expr { @case val1: ... @case val2: ... @default: ... }`
   - `@key expr { ... }` — tears down and remounts subtree whenever `expr` changes.

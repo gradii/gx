@@ -94,6 +94,36 @@ func (w WhenView) Mount(m *runtime.Assembler) {
 	m.MountConditional(w.clauses, w.elseV, w.trans)
 }
 
+// ShowView is the pure-Go counterpart of @show: branches are mounted once and
+// retained while hidden, with their watches suspended until shown again.
+type ShowView struct {
+	clauses []runtime.CondClause
+	elseV   runtime.View
+}
+
+// Show constructs a retained visibility branch without a layout wrapper.
+// Setup runs even when initially false; use When to defer or destroy instances.
+func Show[V runtime.BoolVal](cond V, views ...runtime.View) ShowView {
+	return ShowView{clauses: []runtime.CondClause{{Cond: runtime.ToInBool(cond), Render: runtime.Fragment(views...)}}}
+}
+
+func (s ShowView) ElseIf[V runtime.BoolVal](cond V, views ...runtime.View) ShowView {
+	clauses := make([]runtime.CondClause, len(s.clauses)+1)
+	copy(clauses, s.clauses)
+	clauses[len(s.clauses)] = runtime.CondClause{Cond: runtime.ToInBool(cond), Render: runtime.Fragment(views...)}
+	s.clauses = clauses
+	return s
+}
+
+func (s ShowView) Else(views ...runtime.View) ShowView {
+	s.elseV = runtime.Fragment(views...)
+	return s
+}
+
+func (s ShowView) Mount(m *runtime.Assembler) {
+	m.MountShow(s.clauses, s.elseV)
+}
+
 // WhenVal mounts thenFn(narrowedVal) when read() returns (val, true).
 func WhenVal[T any](read func() (T, bool), thenFn func(runtime.In[T]) runtime.View, elseViews ...runtime.View) runtime.View {
 	elseV := runtime.Fragment(elseViews...)

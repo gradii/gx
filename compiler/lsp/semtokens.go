@@ -16,7 +16,7 @@ import (
 type semTok struct{ start, end, typ, mods int }
 
 var (
-	reDirective   = regexp.MustCompile(`@(?:else if|if|else|for|empty|switch|case|default|key|let)\b`)
+	reDirective   = regexp.MustCompile(`@(?:else if|if|show|else|for|empty|switch|case|default|key|let)\b`)
 	reImplicitVar = regexp.MustCompile(`\$(?:event|index|count|first|last|even|odd)\b`)
 	reCompHeader  = regexp.MustCompile(`(?m)^\s*(component)\b`)
 	reParamKind   = regexp.MustCompile(`(?m)^\s*(in|model|out|slot)\s+[A-Za-z_]`)

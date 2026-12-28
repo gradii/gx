@@ -70,6 +70,14 @@ func setBlockDebugIndex(b *BlockHead, idx int) {
 	}
 }
 
+// copyBlockDebugLabel reuses the retained branch label without formatting a new
+// string on every visibility switch in race/sigdebug builds.
+func copyBlockDebugLabel(dst, src *BlockHead) {
+	if dst != nil && src != nil {
+		dst.debugLabel = src.debugLabel
+	}
+}
+
 func (b *BlockHead) formatBlockLabel(includeRootKind bool) string {
 	if b.debugLabel != "" && b.tview != nil && b.tview.Kind != "" && b.tview.Kind != "Comp" {
 		return b.tview.Kind + ":" + b.debugLabel

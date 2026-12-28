@@ -738,7 +738,7 @@
         },
         {
           "name": "meta.directive.if.gx",
-          "begin": "(@if|@else\\s+if)(?![\\w])\\s*",
+          "begin": "(@if|@show|@else\\s+if)(?![\\w])\\s*",
           "end": "(?<=\\})",
           "beginCaptures": {
             "1": {

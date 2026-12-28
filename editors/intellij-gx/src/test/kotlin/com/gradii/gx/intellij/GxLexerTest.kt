@@ -270,4 +270,16 @@ class GxLexerTest {
         }
         assertEquals(end, expected)
     }
+
+    @Test
+    fun lexesShowDirective() {
+        val src = "package p\ncomponent (u *P) P(in Open: bool = true, in Alt: bool = false) {\n\t@show u.Open.Get() {\n\t\t<Label text=\"ok\" />\n\t} @else if u.Alt.Get() {\n\t\t<Label text=\"alt\" />\n\t} @else {\n\t\t<Label text=\"off\" />\n\t}\n\t@showcase\n}\n"
+        val toks = lex(src)
+        assertCoverage("show directive", src, toks)
+        assertTrue(toks.any { it.text == "@show" && it.type == GxTokenTypes.DIRECTIVE })
+        assertTrue(toks.any { it.text == "Label" && it.type == GxTokenTypes.WIDGET_TAG })
+        assertTrue(toks.any { it.text == "@else" && it.type == GxTokenTypes.DIRECTIVE })
+        assertTrue(toks.any { it.text == "if" && it.type == GxTokenTypes.DIRECTIVE })
+        assertTrue(toks.none { it.text == "@showcase" && it.type == GxTokenTypes.DIRECTIVE })
+    }
 }

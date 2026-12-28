@@ -504,7 +504,7 @@ func (s *cursorScanner) directive(i int) (int, bool) {
 		return 0, true
 	}
 	switch kw {
-	case "if", "switch", "key":
+	case "if", "show", "switch", "key":
 		return s.headerBlock(j, "@"+kw, "{", nil)
 	case "else":
 		k := skipSpaces(s.src, j)
@@ -789,7 +789,7 @@ func startsMarkupLine(src []byte, i int) bool {
 }
 
 func isDirectiveKeywordAt(src []byte, i int) bool {
-	for _, kw := range [...]string{"@if", "@else", "@for", "@empty", "@switch", "@case", "@default", "@key", "@let"} {
+	for _, kw := range [...]string{"@if", "@show", "@else", "@for", "@empty", "@switch", "@case", "@default", "@key", "@let"} {
 		if i+len(kw) <= len(src) && string(src[i:i+len(kw)]) == kw && (i+len(kw) == len(src) || !isIdentChar(src[i+len(kw)])) {
 			return true
 		}

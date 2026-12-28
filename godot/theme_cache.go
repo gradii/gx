@@ -6,6 +6,7 @@ package godot
 
 import (
 	"fmt"
+	"maps"
 
 	"github.com/gradii/gx/runtime"
 	"github.com/gradii/gx/style"
@@ -70,13 +71,17 @@ type cachedVariation struct {
 // TypeVariations on top of a shared Theme.Instance merged with an optional
 // artist-authored base Theme, supporting O(K) zero-re-render token hot-swapping.
 type ThemeCache struct {
-	theme      Theme.Instance
-	baseTheme  Theme.Instance
-	tokens     style.Tokens
-	textures   TextureResolver
-	entries    map[variationKey]int
-	list       []*cachedVariation
-	nextSerial int
+	theme         Theme.Instance
+	baseTheme     Theme.Instance
+	tokens        style.Tokens
+	textures      TextureResolver
+	entries       map[variationKey]int
+	list          []*cachedVariation
+	nextSerial    int
+	updateDepth   int
+	updateDirty   bool
+	updateBlocked bool
+	updateTheme   Theme.Instance
 
 	// Base control StyleBoxes mutated in place on SetTokens.
 	basePanelSB  StyleBoxFlat.Instance
@@ -102,6 +107,7 @@ func NewThemeCacheWithTextures(base Theme.Instance, tokens style.Tokens, texture
 	if tokens.Name == "" {
 		tokens = style.DarkTokens()
 	}
+	tokens.Custom = maps.Clone(tokens.Custom)
 	tc := &ThemeCache{
 		theme:        Theme.New(),
 		baseTheme:    base,
@@ -137,12 +143,14 @@ func (tc *ThemeCache) SetTextures(textures TextureResolver) {
 	if tc == nil {
 		return
 	}
+	tc.BeginUpdate()
+	defer tc.EndUpdate()
 	tc.textures = textures
 	for _, cv := range tc.list {
 		tc.allocateVariationBoxes(cv)
 	}
 	if tc.theme != Theme.Nil {
-		tc.theme = Theme.New()
+		tc.replaceTheme(Theme.New())
 		tc.rebuildTheme()
 	}
 }
@@ -166,15 +174,20 @@ func (tc *ThemeCache) BaseTheme() Theme.Instance {
 // SetBaseTheme replaces or attaches an artist-authored base Theme underneath all
 // compiled TypeVariations and semantic token defaults without mutating base.
 func (tc *ThemeCache) SetBaseTheme(base Theme.Instance) {
-	if tc == nil {
+	if tc == nil || tc.theme == Theme.Nil {
 		return
 	}
+	tc.BeginUpdate()
+	defer tc.EndUpdate()
 	tc.baseTheme = base
-	tc.theme = Theme.New()
+	tc.replaceTheme(Theme.New())
 	tc.rebuildTheme()
 }
 
 func (tc *ThemeCache) rebuildTheme() {
+	tc.BeginUpdate()
+	defer tc.EndUpdate()
+	tc.updateDirty = true
 	tc.theme.Clear()
 	tc.installBaseTheme()
 	tc.syncBaseTokens()
@@ -210,6 +223,13 @@ func (tc *ThemeCache) SetTokens(tokens style.Tokens) {
 	if tc == nil || tc.theme == Theme.Nil {
 		return
 	}
+	if tc.tokens.Equal(tokens) {
+		return
+	}
+	tc.BeginUpdate()
+	defer tc.EndUpdate()
+	tc.updateDirty = true
+	tokens.Custom = maps.Clone(tokens.Custom)
 	tc.tokens = tokens
 	tc.syncBaseTokens()
 	for _, cv := range tc.list {
@@ -231,6 +251,9 @@ func (tc *ThemeCache) ResolveVariation(baseKind runtime.BaseThemeKind, classes [
 		hit := tc.list[idx]
 		return hit.name, hit.states[style.StateBase]
 	}
+	tc.BeginUpdate()
+	defer tc.EndUpdate()
+	tc.updateDirty = true
 
 	_, states := style.MergeClasses(classes...)
 	tc.nextSerial++

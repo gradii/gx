@@ -910,6 +910,17 @@ func (p *parser) parseControlFlow() (Node, error) {
 	switch {
 	case p.matchKeyword("@if"):
 		return p.parseIf(pos)
+	case p.matchKeyword("@show"):
+		node, err := p.parseIf(pos)
+		if node != nil {
+			node.Retain = true
+			for _, branch := range node.Branches {
+				if strings.TrimSpace(branch.Cond) == "" {
+					return nil, fmt.Errorf("%s:%d: expected boolean condition for @show branch", p.filename, branch.Pos.Line)
+				}
+			}
+		}
+		return node, err
 	case p.matchKeyword("@for"):
 		return p.parseFor(pos)
 	case p.matchKeyword("@switch"):

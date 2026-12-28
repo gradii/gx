@@ -336,7 +336,7 @@ func gxLineExprSpans(line string) []lineSpan {
 			directiveEnd = e
 			add(s, e)
 		}
-	case hasWordPrefix(rest, "@if"), hasWordPrefix(rest, "@switch"), hasWordPrefix(rest, "@key"):
+	case hasWordPrefix(rest, "@if"), hasWordPrefix(rest, "@show"), hasWordPrefix(rest, "@switch"), hasWordPrefix(rest, "@key"):
 		kw := len(rest) - len(strings.TrimLeft(rest[1:], "abcdefghijklmnopqrstuvwxyz")) // '@' + keyword
 		s := ind + kw
 		e := indexTopLevelInLine(line, s, "{")

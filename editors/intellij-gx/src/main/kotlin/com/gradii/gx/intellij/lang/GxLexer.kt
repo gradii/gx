@@ -966,7 +966,7 @@ class GxLexer : LexerBase() {
 
     companion object {
         private val DIRECTIVES = mapOf(
-            "if" to Dir.IF, "else" to Dir.ELSE, "empty" to Dir.EMPTY, "for" to Dir.FOR,
+            "if" to Dir.IF, "show" to Dir.IF, "else" to Dir.ELSE, "empty" to Dir.EMPTY, "for" to Dir.FOR,
             "switch" to Dir.SWITCH, "case" to Dir.CASE, "default" to Dir.DEFAULT,
             "key" to Dir.KEY, "let" to Dir.LET,
         )

@@ -730,3 +730,82 @@ func BuildMouseGo() runtime.View {
 		vet.CodeIgnoredMouseInteraction,
 	)
 }
+
+func TestVetShowDirectiveAndPureGoShow(t *testing.T) {
+	dir := writePkgFiles(t, map[string]string{
+		"show.gx": `package demo
+
+component (u *ShowBad) ShowBad(in Open: bool, in Alt: bool, out Hit()) state {
+	@show u.badCond() {
+		<Button mouseFilter="ignore" @Click={u.Hit.Emit(nil)} />
+	} @else if u.badAlt() {
+		<Panel mouseFilter="ignore" focusMode="click" />
+	} @else {
+		<Label text="tip" tooltip="never" mouseFilter="ignore" />
+	}
+}
+`,
+		"show.go": `package demo
+
+import (
+	"github.com/gradii/gx/runtime"
+	"github.com/gradii/gx/style"
+	"github.com/gradii/gx/ui"
+	"github.com/gradii/signals"
+)
+
+type showBadState struct {
+	sig *signals.Signal[int]
+}
+
+func (u *ShowBad) Init(c *runtime.Ctx) {
+	u.sig = runtime.Signal(c, 0)
+}
+
+func (u *ShowBad) badCond() bool {
+	u.sig.Set(1)
+	return u.Open.Get()
+}
+
+func (u *ShowBad) badAlt() bool {
+	u.sig.Set(2)
+	return u.Alt.Get()
+}
+
+func BuildPureGoShowBad(rt *signals.Runtime, sig *signals.Signal[int], open *signals.Signal[bool]) runtime.View {
+	return ui.Show(func() bool {
+		sig.Set(1)
+		_ = rt.NewSignal(0)
+		return open.Get()
+	}, ui.Comp("BadBranch", func(c *runtime.Ctx) runtime.View {
+		_ = sig.Get()
+		return ui.HBox().MouseFilter(style.MouseIgnore).OnClick(func() {})
+	})).ElseIf(func() bool {
+		sig.Set(2)
+		return true
+	}, ui.Label("alt"))
+}
+`,
+	})
+
+	diags, err := vet.Check([]string{dir})
+	if err != nil {
+		t.Fatalf("vet.Check failed: %v", err)
+	}
+	assertDiagCodes(t, diags,
+		// show.go (sorted before show.gx):
+		//   badCond (GX1002), badAlt (GX1002),
+		//   BuildPureGoShowBad: Show cond (GX1002, GX1004), Comp setup (GX1001), HBox (GX1009), ElseIf cond (GX1002)
+		vet.CodeTrackedWrite,
+		vet.CodeTrackedWrite,
+		vet.CodeTrackedWrite,
+		vet.CodeTrackedAlloc,
+		vet.CodeSetupRead,
+		vet.CodeIgnoredMouseInteraction,
+		vet.CodeTrackedWrite,
+		// show.gx: 3x GX1009 across @show, @else if, @else
+		vet.CodeIgnoredMouseInteraction,
+		vet.CodeIgnoredMouseInteraction,
+		vet.CodeIgnoredMouseInteraction,
+	)
+}

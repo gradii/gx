@@ -25,6 +25,7 @@ type Tree struct {
 	leavingSlots   []*Slot
 	afterRender    []*afterRenderEntry
 	afterRenderBuf []*afterRenderEntry
+	visHooks       []*BlockHead
 	asm            Assembler
 	treeDebugState
 	maxQueuedDepth   int

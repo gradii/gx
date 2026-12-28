@@ -2,6 +2,7 @@ package style
 
 import (
 	"math"
+	"reflect"
 	"testing"
 )
 
@@ -151,5 +152,54 @@ func TestEqVec2AndEqRectNaNSafety(t *testing.T) {
 	r2 := Rect{Pos: V2(nan, 4), Size: V2(20, nan)}
 	if !EqRect(r1, r2) {
 		t.Fatal("expected EqRect to treat NaN == NaN as equal")
+	}
+}
+
+func TestTokensEqualCoversAllFieldsAndCustomMaps(t *testing.T) {
+	base := DarkTokens()
+	if !base.Equal(DarkTokens()) {
+		t.Fatal("identical DarkTokens compared unequal")
+	}
+	if base.Equal(LightTokens()) {
+		t.Fatal("DarkTokens compared equal to LightTokens")
+	}
+	gold := RegisterColorToken("$test.equal.gold", Hex(0xFFD700))
+	a := base.WithCustom(gold, Hex(0x112233))
+	b := base.WithCustom(gold, Hex(0x112233))
+	if !a.Equal(b) {
+		t.Fatal("identical custom token palettes compared unequal")
+	}
+	c := base.WithCustom(gold, Hex(0x445566))
+	if a.Equal(c) {
+		t.Fatal("distinct custom token values compared equal")
+	}
+	emptyCustom := base
+	emptyCustom.Custom = map[TokenColorID]RGBA{}
+	if !base.Equal(emptyCustom) {
+		t.Fatal("nil and empty Custom maps should compare equal")
+	}
+
+	// Verify every exported field of Tokens is observed by Equal.
+	rt := reflect.TypeOf(Tokens{})
+	for i := 0; i < rt.NumField(); i++ {
+		f := rt.Field(i)
+		mut := base
+		fv := reflect.ValueOf(&mut).Elem().Field(i)
+		switch f.Type.Kind() {
+		case reflect.String:
+			fv.SetString(fv.String() + "-diff")
+		case reflect.Int:
+			fv.SetInt(fv.Int() + 1)
+		case reflect.Struct:
+			if c, ok := fv.Interface().(RGBA); ok {
+				c.R ^= 1
+				fv.Set(reflect.ValueOf(c))
+			}
+		case reflect.Map:
+			fv.Set(reflect.ValueOf(map[TokenColorID]RGBA{gold: Hex(0xABCDEF)}))
+		}
+		if base.Equal(mut) {
+			t.Fatalf("Tokens.Equal missed change in field %s", f.Name)
+		}
 	}
 }

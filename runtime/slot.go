@@ -18,6 +18,7 @@ type Slot struct {
 	isPortalRoot bool
 	borrowed     bool
 	hidden       bool
+	nodeHidden   bool
 	leaveSpec    *anim.TransitionSpec
 	cancelLeave  func()
 }
@@ -65,9 +66,11 @@ func (s *Slot) promoteOwnNode() {
 		subSlot:    s.subSlot,
 		node:       s.node,
 		realCount:  1,
+		nodeHidden: s.nodeHidden,
 		leaveSpec:  s.leaveSpec,
 	}
 	s.node = 0
+	s.nodeHidden = false
 	s.leaveSpec = nil
 	s.children = append(s.children, first)
 }
@@ -197,10 +200,17 @@ func (s *Slot) setHidden(host Host, hidden bool) {
 	s.syncRegionVisibility(host, s.parentRegionHidden())
 }
 
+func (s *Slot) setNodeHidden(host Host, hidden bool) {
+	s.nodeHidden = hidden
+	if s.node != 0 {
+		host.SetVisible(s.node, !(s.isRegionHidden() || s.nodeHidden))
+	}
+}
+
 func (s *Slot) syncRegionVisibility(host Host, parentHidden bool) {
 	hidden := parentHidden || s.hidden
 	if s.node != 0 {
-		host.SetVisible(s.node, !hidden)
+		host.SetVisible(s.node, !(hidden || s.nodeHidden))
 		return
 	}
 	for _, c := range s.children {
@@ -275,6 +285,7 @@ func (s *Slot) removeSubtreeImmediate(host Host) {
 	if s.node != 0 {
 		id := s.node
 		s.node = 0
+		s.nodeHidden = false
 		s.addRealCount(-1)
 		host.RemoveAndFree(s.hostParent, id, s.subSlot)
 	}

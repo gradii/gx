@@ -145,9 +145,13 @@ func formatNode(b *bytes.Buffer, n Node, indent string) {
 	case *ElementNode:
 		formatElement(b, v, indent)
 	case *IfNode:
+		directive := "@if"
+		if v.Retain {
+			directive = "@show"
+		}
 		for i, br := range v.Branches {
 			if i == 0 {
-				fmt.Fprintf(b, "%s@if %s {\n", indent, br.Cond)
+				fmt.Fprintf(b, "%s%s %s {\n", indent, directive, br.Cond)
 			} else {
 				fmt.Fprintf(b, " @else if %s {\n", br.Cond)
 			}

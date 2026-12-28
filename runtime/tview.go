@@ -46,6 +46,7 @@ var (
 	TViewBranchSome    = TView{Type: TViewEmbedded, Kind: "Branch", Name: "some"}
 	TViewBranchElse    = TView{Type: TViewEmbedded, Kind: "Branch", Name: "else"}
 	TViewWhen          = TView{Type: TViewEmbedded, Kind: "When"}
+	TViewShow          = TView{Type: TViewEmbedded, Kind: "Show"}
 	TViewWhenVal       = TView{Type: TViewEmbedded, Kind: "WhenVal"}
 	TViewSwitch        = TView{Type: TViewEmbedded, Kind: "Switch"}
 	TViewCase          = TView{Type: TViewEmbedded, Kind: "Case"}

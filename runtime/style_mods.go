@@ -141,8 +141,16 @@ func (m *Assembler) ApplyStyleAndMods(
 	}
 
 	if ext.Hidden.IsSet() {
+		leafSlot := m.pinNodeSlot(id)
+		setHidden := func(h bool) {
+			if leafSlot != nil {
+				leafSlot.setNodeHidden(host, h)
+				return
+			}
+			host.SetVisible(id, !h)
+		}
 		if lit, ok := ext.Hidden.Static(); ok {
-			host.SetVisible(id, !lit)
+			setHidden(lit)
 		} else {
 			var init bool
 			var prev bool
@@ -151,7 +159,7 @@ func (m *Assembler) ApplyStyleAndMods(
 				if !init || h != prev {
 					prev = h
 					init = true
-					host.SetVisible(id, !h)
+					setHidden(h)
 				}
 			}
 			if dyn != nil {
@@ -239,12 +247,20 @@ func (m *Assembler) ApplyExternalMods(head *BlockHead, dyn *DynamicBlock, ext Mo
 // visibility-suspending child BlockHead so hidden={true} suspends all descendant
 // watches (0 CPU) and flushes deferred updates before flipping SetVisible(true).
 func (m *Assembler) MountHiddenChildren(containerID NodeID, hidden In[bool], child View) {
+	leafSlot := m.pinNodeSlot(containerID)
+	setContainerHidden := func(h bool) {
+		if leafSlot != nil {
+			leafSlot.setNodeHidden(m.tree.host, h)
+			return
+		}
+		m.tree.host.SetVisible(containerID, !h)
+	}
 	hBlock := &BlockHead{}
 	hBlock.init(&TViewHiddenScope, m.tree, m.curBlock, nil, anim.TransitionSpec{})
 	if hidden.IsSet() {
 		if lit, ok := hidden.Static(); ok {
 			hBlock.setHidden(lit)
-			m.tree.host.SetVisible(containerID, !lit)
+			setContainerHidden(lit)
 		} else {
 			ctrl := &BlockHead{}
 			ctrl.init(&TViewHiddenCtrl, m.tree, m.curBlock, nil, anim.TransitionSpec{})
@@ -253,7 +269,7 @@ func (m *Assembler) MountHiddenChildren(containerID NodeID, hidden In[bool], chi
 				h := hidden.Get()
 				m.tree.rt.UntrackDo(func() {
 					hBlock.setHidden(h)
-					m.tree.host.SetVisible(containerID, !h)
+					setContainerHidden(h)
 				})
 			}, false)
 		}

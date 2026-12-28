@@ -146,6 +146,7 @@ const foldCases = [
   ['\t\t\texpand="h" />', 'end'],
   ['\t\t/>', 'end'],
   ['\t@if isDanger {', 'start'],
+  ['\t@show u.Open.Get() {', 'start'],
   ['\t@for (item of u.items(); track item.ID) {', 'start'],
   ['\t@switch u.mode() {', 'start'],
   ['\t@key u.k() {', 'start'],
@@ -165,6 +166,7 @@ for (const [line, want] of foldCases) {
 check(incIndent.test('\t<VBox gap=8>'), 'increaseIndent after open tag');
 check(!incIndent.test('\t<Label text="x" />'), 'no increaseIndent after self-closing tag');
 check(incIndent.test('\t@if x {'), 'increaseIndent after directive brace');
+check(incIndent.test('\t@show u.Open.Get() {'), 'increaseIndent after @show brace');
 check(decIndent.test('\t</VBox>') && decIndent.test('\t}'), 'decreaseIndent on closers');
 check(
   ['{', '"', '/*'].every((o) => langCfg.autoClosingPairs.some((p) => p.open === o)) &&
@@ -567,6 +569,31 @@ for (const [label, goPath] of grammarsToTest) {
     continue;
   }
   const n = assertFixture(tokenize(g, fixture), label);
+  const showTok = tokenize(
+    g,
+    'package p\ncomponent (u *P) P(in Open: bool = true, in Alt: bool = false) {\n\t@show u.Open.Get() {\n\t\t<Label text="ok" />\n\t} @else if u.Alt.Get() {\n\t\t<Label text="alt" />\n\t} @else {\n\t\t<Label text="off" />\n\t}\n\t@showcase\n}\n',
+  );
+  const showKwScopes = scopesAt(showTok, '@show u.Open.Get() {', '@show', 0);
+  check(
+    showKwScopes && showKwScopes.includes('keyword.control.conditional.gx'),
+    `[${label}] @show keyword scope; got ${JSON.stringify(showKwScopes)}`,
+  );
+  const showExprScopes = scopesAt(showTok, '@show u.Open.Get() {', 'u.Open.Get()', 0);
+  check(
+    showExprScopes && showExprScopes.includes('meta.embedded.expression.go'),
+    `[${label}] @show condition Go expr scope; got ${JSON.stringify(showExprScopes)}`,
+  );
+  const showElseIfScopes = scopesAt(showTok, '} @else if u.Alt.Get() {', '@else if', 0);
+  check(
+    showElseIfScopes && showElseIfScopes.includes('keyword.control.conditional.gx'),
+    `[${label}] @show @else if scope; got ${JSON.stringify(showElseIfScopes)}`,
+  );
+  const showcaseScopes = scopesAt(showTok, '@showcase', '@showcase', 0);
+  check(
+    !showcaseScopes || !showcaseScopes.includes('keyword.control.conditional.gx'),
+    `[${label}] @showcase must not match @show keyword; got ${JSON.stringify(showcaseScopes)}`,
+  );
+  check(showTok.depth === 1, `[${label}] @show snippet ends in root state (depth ${showTok.depth})`);
   let balanced = 0;
   for (const file of repoGx) {
     const tok = tokenize(g, fs.readFileSync(file, 'utf8'));
