@@ -170,7 +170,10 @@ func (s *server) runVet(dir string) {
 			Code: vd.Code, Source: srcVet, Message: demangle(vd.Message)}
 		switch vd.Code {
 		case vet.CodeSliceNoEqual:
-			dg = withData(dg, diagData{Fix: "sliceSignal"})
+			if !strings.Contains(vd.Message, " on map type ") &&
+				(!strings.Contains(vd.Message, " on slice type ") || strings.Contains(vd.Message, " on slice type []")) {
+				dg = withData(dg, diagData{Fix: "sliceSignal"})
+			}
 		case vet.CodeGoroutineUI:
 			dg = withData(dg, diagData{Fix: "scheduleAsync"})
 		case vet.CodeIgnoredMouseInteraction:

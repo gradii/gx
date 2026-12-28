@@ -188,20 +188,128 @@ func TestLSPImportEditAndSpanLookupIgnoreCommentsAndGoSelectors(t *testing.T) {
 }
 
 func TestLSPGoASTCodeActionsStateAndTestInspection(t *testing.T) {
-	// 1. sliceSignalEdit handles nested generic brackets `Signal[map[string][]int]` via go/parser.
-	goSlice := []byte("package ui\n\nfunc f() {\n\ts := runtime.Signal[map[string][]int](c, nil)\n\t_ = s\n}\n")
-	posSlice := posOf(t, string(goSlice), "runtime.Signal", true)
-	ed, ok := sliceSignalEdit(goSlice, Range{Start: posSlice, End: posSlice})
-	if !ok || ed.NewText != "runtime.SliceSignal(" {
-		t.Fatalf("expected sliceSignalEdit on nested generic type args, got ok=%v ed=%+v", ok, ed)
+	// 1. GX1007 sliceSignalEdit:
+	//    - rejects maps (explicit `[map[...]]`, map literals, `make(map...)`, map variables)
+	//    - preserves element type `[T]` when explicit `[[]T]` is paired with `nil` (including nested generic `[[]map[string][]int]`)
+	//    - omits redundant `[T]` when the initial argument already carries `[]T`
+	sliceCases := []struct {
+		name string
+		body string
+		ok   bool
+		want string
+	}{
+		{
+			name: "reject explicit map type arg",
+			body: "s := runtime.Signal[map[string][]int](c, nil)",
+			ok:   false,
+		},
+		{
+			name: "reject map composite literal",
+			body: `s := runtime.Signal(c, map[string]int{"a": 1})`,
+			ok:   false,
+		},
+		{
+			name: "reject make map",
+			body: "s := runtime.Signal(c, make(map[string]int))",
+			ok:   false,
+		},
+		{
+			name: "reject local map variable",
+			body: "m := make(map[string]int)\n\ts := runtime.Signal(c, m)",
+			ok:   false,
+		},
+		{
+			name: "preserve element type on explicit slice with nil",
+			body: "s := runtime.Signal[[]int](c, nil)",
+			ok:   true,
+			want: "runtime.SliceSignal[int](",
+		},
+		{
+			name: "preserve nested generic element type on explicit slice with nil",
+			body: "s := runtime.Signal[[]map[string][]int](c, nil)",
+			ok:   true,
+			want: "runtime.SliceSignal[map[string][]int](",
+		},
+		{
+			name: "omit redundant type arg when slice literal carries type",
+			body: "s := runtime.Signal[[]int](c, []int{1, 2})",
+			ok:   true,
+			want: "runtime.SliceSignal(",
+		},
+		{
+			name: "inferred slice literal",
+			body: "s := runtime.Signal(c, []string{})",
+			ok:   true,
+			want: "runtime.SliceSignal(",
+		},
+	}
+	for _, tc := range sliceCases {
+		goSrc := []byte("package ui\n\nimport \"github.com/gradii/gx/runtime\"\n\nfunc f(c *runtime.Ctx) {\n\t" + tc.body + "\n\t_ = s\n}\n")
+		pos := posOf(t, string(goSrc), "runtime.Signal", true)
+		ed, ok := sliceSignalEdit(goSrc, Range{Start: pos, End: pos})
+		if ok != tc.ok {
+			t.Fatalf("%s: sliceSignalEdit ok = %v, want %v (ed=%+v)", tc.name, ok, tc.ok, ed)
+		}
+		if ok && ed.NewText != tc.want {
+			t.Fatalf("%s: NewText = %q, want %q", tc.name, ed.NewText, tc.want)
+		}
 	}
 
-	// 2. scheduleAsyncEdit scopes strictly to the enclosing function (no leakage from earlier function's `srt :=`, supports `ctx *runtime.Ctx`).
-	goAsync := []byte("package ui\n\nfunc earlier() {\n\tsrt := getRT()\n\t_ = srt\n}\n\nfunc handler(ctx *runtime.Ctx) {\n\tgo func() {\n\t\tu.count.Set(1)\n\t}()\n}\n")
-	posAsync := posOf(t, string(goAsync), "u.count.Set(1)", true)
-	asyncEd, ok := scheduleAsyncEdit(goAsync, Range{Start: posAsync, End: posAsync})
-	if !ok || asyncEd.NewText != "ctx.Runtime().ScheduleAsync(func() { u.count.Set(1) })" {
-		t.Fatalf("expected ctx.Runtime().ScheduleAsync without leaking earlier srt, got ok=%v ed=%+v", ok, asyncEd)
+	// 2. GX1008 scheduleAsyncEdit respects Go lexical block scopes and shadowing:
+	//    - ignores out-of-scope `srt` from a closed `if` block or earlier function
+	//    - ignores `srt` shadowed by a non-runtime local inside the goroutine
+	//    - resolves `c *runtime.Ctx` from enclosing FuncLit closures
+	//    - rejects unsafe off-thread `*runtime.Assembler` unless `srt := m.Runtime()` was captured before `go`
+	asyncCases := []struct {
+		name string
+		src  string
+		ok   bool
+		want string
+	}{
+		{
+			name: "closed if-block srt falls back to enclosing ctx",
+			src:  "package ui\n\nimport \"github.com/gradii/gx/runtime\"\n\nfunc handler(ctx *runtime.Ctx) {\n\tif true {\n\t\tsrt := ctx.Runtime()\n\t\t_ = srt\n\t}\n\tgo func() {\n\t\tu.count.Set(1)\n\t}()\n}\n",
+			ok:   true,
+			want: "ctx.Runtime().ScheduleAsync(func() { u.count.Set(1) })",
+		},
+		{
+			name: "closed bare-block srt with no outer ctx returns false (no undefined srt)",
+			src:  "package ui\n\nfunc handler() {\n\t{\n\t\tsrt := getRT()\n\t\t_ = srt\n\t}\n\tgo func() {\n\t\tu.count.Set(1)\n\t}()\n}\n",
+			ok:   false,
+		},
+		{
+			name: "shadowed srt inside goroutine falls back to outer c.Runtime()",
+			src:  "package ui\n\nimport \"github.com/gradii/gx/runtime\"\n\nfunc handler(c *runtime.Ctx) {\n\tsrt := c.Runtime()\n\t_ = srt\n\tgo func() {\n\t\tsrt := \"shadow\"\n\t\t_ = srt\n\t\tu.count.Set(1)\n\t}()\n}\n",
+			ok:   true,
+			want: "c.Runtime().ScheduleAsync(func() { u.count.Set(1) })",
+		},
+		{
+			name: "enclosing FuncLit c *runtime.Ctx resolved inside nested OnClick goroutine",
+			src:  "package ui\n\nimport \"github.com/gradii/gx/runtime\"\n\nfunc View() {\n\t_ = func(c *runtime.Ctx) {\n\t\t_ = func() {\n\t\t\tgo func() {\n\t\t\t\tu.count.Set(1)\n\t\t\t}()\n\t\t}\n\t}\n}\n",
+			ok:   true,
+			want: "c.Runtime().ScheduleAsync(func() { u.count.Set(1) })",
+		},
+		{
+			name: "raw Assembler m is rejected off-thread without main-thread capture",
+			src:  "package ui\n\nimport \"github.com/gradii/gx/runtime\"\n\nfunc Mount(m *runtime.Assembler) {\n\tgo func() {\n\t\tu.count.Set(1)\n\t}()\n}\n",
+			ok:   false,
+		},
+		{
+			name: "main-thread captured rt := m.Runtime() is used",
+			src:  "package ui\n\nimport \"github.com/gradii/gx/runtime\"\n\nfunc Mount(m *runtime.Assembler) {\n\trt := m.Runtime()\n\tgo func() {\n\t\tu.count.Set(1)\n\t}()\n}\n",
+			ok:   true,
+			want: "rt.ScheduleAsync(func() { u.count.Set(1) })",
+		},
+	}
+	for _, tc := range asyncCases {
+		pos := posOf(t, tc.src, "u.count.Set(1)", true)
+		ed, ok := scheduleAsyncEdit([]byte(tc.src), Range{Start: pos, End: pos})
+		if ok != tc.ok {
+			t.Fatalf("%s: scheduleAsyncEdit ok = %v, want %v (ed=%+v)", tc.name, ok, tc.ok, ed)
+		}
+		if ok && ed.NewText != tc.want {
+			t.Fatalf("%s: NewText = %q, want %q", tc.name, ed.NewText, tc.want)
+		}
 	}
 
 	// 3. Grouped `type ( groupedBoxState struct{} )` satisfies `state` check and `findDecl`,

@@ -14,6 +14,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -41,8 +42,11 @@ func (s *server) codeAction(_ context.Context, p CodeActionParams) (any, error) 
 		case "replace":
 			single(fmt.Sprintf("Replace with %q", data.Replacement), []TextEdit{{Range: dg.Range, NewText: data.Replacement}}, true)
 		case "sliceSignal":
-			if e, ok := sliceSignalEdit(text, dg.Range); ok {
-				single("Use runtime.SliceSignal", []TextEdit{e}, true)
+			if !strings.Contains(dg.Message, " on map type ") &&
+				(!strings.Contains(dg.Message, " on slice type ") || strings.Contains(dg.Message, " on slice type []")) {
+				if e, ok := sliceSignalEdit(text, dg.Range); ok {
+					single("Use runtime.SliceSignal", []TextEdit{e}, true)
+				}
 			}
 		case "scheduleAsync":
 			if e, ok := scheduleAsyncEdit(text, dg.Range); ok {
@@ -74,7 +78,219 @@ func (s *server) codeAction(_ context.Context, p CodeActionParams) (any, error) 
 	return out, nil
 }
 
-// sliceSignalEdit rewrites `runtime.Signal[...](c, init)` to `runtime.SliceSignal(c, init)`.
+// buildASTSpine returns the root-to-leaf chain of AST nodes whose [Pos, End] contains off.
+func buildASTSpine(af *ast.File, fset *token.FileSet, off int) []ast.Node {
+	var stack, spine []ast.Node
+	ast.Inspect(af, func(n ast.Node) bool {
+		if n == nil {
+			stack = stack[:len(stack)-1]
+			return false
+		}
+		s := fset.Position(n.Pos()).Offset
+		e := fset.Position(n.End()).Offset
+		if off < s || off > e {
+			return false
+		}
+		stack = append(stack, n)
+		if len(stack) > len(spine) {
+			spine = append(spine[:0], stack...)
+		}
+		return true
+	})
+	return spine
+}
+
+func goImportAliases(af *ast.File, targetPath, defaultAlias string) map[string]bool {
+	aliases := map[string]bool{defaultAlias: true}
+	for _, imp := range af.Imports {
+		p, err := strconv.Unquote(imp.Path.Value)
+		if err != nil || p != targetPath {
+			continue
+		}
+		if imp.Name != nil && imp.Name.Name != "_" && imp.Name.Name != "." {
+			aliases[imp.Name.Name] = true
+		}
+	}
+	return aliases
+}
+
+func sliceTypeElemSrc(fset *token.FileSet, text []byte, typ ast.Expr) (string, bool) {
+	if typ == nil {
+		return "", false
+	}
+	at, ok := ast.Unparen(typ).(*ast.ArrayType)
+	if !ok || at.Len != nil {
+		return "", false
+	}
+	s := fset.Position(at.Elt.Pos()).Offset
+	e := fset.Position(at.Elt.End()).Offset
+	if s < 0 || e > len(text) || s >= e {
+		return "", false
+	}
+	return strings.TrimSpace(string(text[s:e])), true
+}
+
+func argCarriesSliceElemType(fset *token.FileSet, text []byte, arg ast.Expr, wantElem string) bool {
+	switch a := ast.Unparen(arg).(type) {
+	case *ast.CompositeLit:
+		elem, ok := sliceTypeElemSrc(fset, text, a.Type)
+		return ok && elem == wantElem
+	case *ast.CallExpr:
+		if id, ok := ast.Unparen(a.Fun).(*ast.Ident); ok && id.Name == "make" && len(a.Args) >= 1 {
+			elem, ok := sliceTypeElemSrc(fset, text, a.Args[0])
+			return ok && elem == wantElem
+		}
+		if elem, ok := sliceTypeElemSrc(fset, text, a.Fun); ok && len(a.Args) == 1 {
+			return elem == wantElem
+		}
+	}
+	return false
+}
+
+func isKnownNonUnnamedSliceExpr(af *ast.File, fset *token.FileSet, off int, expr ast.Expr) bool {
+	switch e := ast.Unparen(expr).(type) {
+	case *ast.CompositeLit:
+		at, ok := ast.Unparen(e.Type).(*ast.ArrayType)
+		return !ok || at.Len != nil
+	case *ast.CallExpr:
+		if id, ok := ast.Unparen(e.Fun).(*ast.Ident); ok && id.Name == "make" && len(e.Args) >= 1 {
+			at, ok := ast.Unparen(e.Args[0]).(*ast.ArrayType)
+			return !ok || at.Len != nil
+		}
+	case *ast.Ident:
+		if e.Name == "nil" {
+			return true
+		}
+		return isIdentBoundToNonUnnamedSlice(af, fset, off, e.Name)
+	}
+	return false
+}
+
+func isNonUnnamedSliceTypeAST(typ ast.Expr) bool {
+	if typ == nil {
+		return false
+	}
+	at, ok := ast.Unparen(typ).(*ast.ArrayType)
+	return !ok || at.Len != nil
+}
+
+func isIdentBoundToNonUnnamedSlice(af *ast.File, fset *token.FileSet, off int, target string) bool {
+	spine := buildASTSpine(af, fset, off)
+	known := false
+	nonSlice := false
+	checkVarGenDecl := func(gd *ast.GenDecl) {
+		if gd.Tok != token.VAR {
+			return
+		}
+		for _, spec := range gd.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for i, id := range vs.Names {
+				if id.Name != target {
+					continue
+				}
+				known = true
+				if vs.Type != nil {
+					nonSlice = isNonUnnamedSliceTypeAST(vs.Type)
+				} else if i < len(vs.Values) {
+					nonSlice = isKnownNonUnnamedSliceExpr(af, fset, fset.Position(vs.Pos()).Offset, vs.Values[i])
+				} else {
+					nonSlice = false
+				}
+			}
+		}
+	}
+	checkStmt := func(st ast.Stmt) {
+		switch s := st.(type) {
+		case *ast.AssignStmt:
+			if s.Tok == token.DEFINE && len(s.Lhs) == len(s.Rhs) {
+				for i, lhs := range s.Lhs {
+					if id, ok := lhs.(*ast.Ident); ok && id.Name == target {
+						known = true
+						nonSlice = isKnownNonUnnamedSliceExpr(af, fset, fset.Position(s.Pos()).Offset, s.Rhs[i])
+					}
+				}
+			}
+		case *ast.DeclStmt:
+			if gd, ok := s.Decl.(*ast.GenDecl); ok {
+				checkVarGenDecl(gd)
+			}
+		}
+	}
+	bindFields := func(fl *ast.FieldList) {
+		if fl == nil {
+			return
+		}
+		for _, fld := range fl.List {
+			for _, id := range fld.Names {
+				if id.Name == target {
+					known = true
+					nonSlice = isNonUnnamedSliceTypeAST(fld.Type)
+				}
+			}
+		}
+	}
+	for _, anc := range spine {
+		switch n := anc.(type) {
+		case *ast.File:
+			for _, decl := range n.Decls {
+				if gd, ok := decl.(*ast.GenDecl); ok {
+					checkVarGenDecl(gd)
+				}
+			}
+		case *ast.FuncDecl:
+			bindFields(n.Recv)
+			bindFields(n.Type.Params)
+			bindFields(n.Type.Results)
+		case *ast.FuncLit:
+			bindFields(n.Type.Params)
+			bindFields(n.Type.Results)
+		case *ast.IfStmt:
+			if n.Init != nil && fset.Position(n.Init.End()).Offset <= off {
+				checkStmt(n.Init)
+			}
+		case *ast.ForStmt:
+			if n.Init != nil && fset.Position(n.Init.End()).Offset <= off {
+				checkStmt(n.Init)
+			}
+		case *ast.SwitchStmt:
+			if n.Init != nil && fset.Position(n.Init.End()).Offset <= off {
+				checkStmt(n.Init)
+			}
+		case *ast.BlockStmt:
+			for _, st := range n.List {
+				if fset.Position(st.Pos()).Offset >= off || fset.Position(st.End()).Offset > off {
+					break
+				}
+				checkStmt(st)
+			}
+		case *ast.CaseClause:
+			for _, st := range n.Body {
+				if fset.Position(st.Pos()).Offset >= off || fset.Position(st.End()).Offset > off {
+					break
+				}
+				checkStmt(st)
+			}
+		case *ast.CommClause:
+			if n.Comm != nil && fset.Position(n.Comm.End()).Offset <= off {
+				checkStmt(n.Comm)
+			}
+			for _, st := range n.Body {
+				if fset.Position(st.Pos()).Offset >= off || fset.Position(st.End()).Offset > off {
+					break
+				}
+				checkStmt(st)
+			}
+		}
+	}
+	return known && nonSlice
+}
+
+// sliceSignalEdit rewrites `runtime.Signal[[]T](c, init)` / `runtime.Signal(c, sliceInit)`
+// to `runtime.SliceSignal[T](c, init)` / `runtime.SliceSignal(c, sliceInit)`, rejecting maps
+// and named container types.
 func sliceSignalEdit(text []byte, r Range) (TextEdit, bool) {
 	start := offsetAt(text, r.Start)
 	fset := token.NewFileSet()
@@ -82,6 +298,7 @@ func sliceSignalEdit(text []byte, r Range) (TextEdit, bool) {
 	if af == nil {
 		return TextEdit{}, false
 	}
+	rtAliases := goImportAliases(af, "github.com/gradii/gx/runtime", "runtime")
 	var edit TextEdit
 	var found bool
 	ast.Inspect(af, func(n ast.Node) bool {
@@ -96,22 +313,37 @@ func sliceSignalEdit(text []byte, r Range) (TextEdit, bool) {
 			return false // custom SignalOptions present: leave to the author.
 		}
 		fun := call.Fun
+		typeArgSuffix := ""
 		switch ix := fun.(type) {
 		case *ast.IndexExpr:
+			elemSrc, ok := sliceTypeElemSrc(fset, text, ix.Index)
+			if !ok || elemSrc == "" {
+				return false // map or named non-`[]T` type argument: cannot convert to SliceSignal.
+			}
+			if !argCarriesSliceElemType(fset, text, call.Args[1], elemSrc) {
+				typeArgSuffix = "[" + elemSrc + "]"
+			}
 			fun = ix.X
 		case *ast.IndexListExpr:
-			fun = ix.X
+			return false
+		default:
+			if isKnownNonUnnamedSliceExpr(af, fset, start, call.Args[1]) {
+				return false
+			}
 		}
 		sel, ok := fun.(*ast.SelectorExpr)
 		if !ok || sel.Sel.Name != "Signal" {
 			return false
 		}
 		pkgID, ok := sel.X.(*ast.Ident)
-		if !ok {
+		if !ok || !rtAliases[pkgID.Name] {
 			return false
 		}
 		lparen := fset.Position(call.Lparen).Offset
-		edit = TextEdit{Range: rangeAt(text, start, lparen+1), NewText: pkgID.Name + ".SliceSignal("}
+		edit = TextEdit{
+			Range:   rangeAt(text, start, lparen+1),
+			NewText: pkgID.Name + ".SliceSignal" + typeArgSuffix + "(",
+		}
 		found = true
 		return false
 	})
@@ -138,85 +370,301 @@ func scheduleAsyncEdit(text []byte, r Range) (TextEdit, bool) {
 	return TextEdit{Range: rangeAt(text, indent, le), NewText: recv + ".ScheduleAsync(func() { " + stmt + " })"}, true
 }
 
+type rtVarKind uint8
+
+const (
+	rtVarNone      rtVarKind = iota // unrelated variable (shadows outer name)
+	rtVarDirect                     // *signals.Runtime -> `<name>.ScheduleAsync(...)`
+	rtVarCtxOrTree                  // *runtime.Ctx / *runtime.Tree -> `<name>.Runtime().ScheduleAsync(...)`
+	rtVarAssembler                  // *runtime.Assembler -> unsafe off-thread, valid only on main thread to derive *signals.Runtime
+)
+
+type rtBinding struct {
+	name  string
+	kind  rtVarKind
+	depth int
+	order int
+}
+
+// findScheduleAsyncReceiver resolves the best lexically in-scope Runtime handle at off
+// by walking only the enclosing AST ancestor spine (ignoring closed sibling blocks and
+// honoring variable shadowing).
 func findScheduleAsyncReceiver(text []byte, off int) string {
 	fset := token.NewFileSet()
 	af, _ := goparser.ParseFile(fset, "", text, 0)
 	if af == nil {
 		return ""
 	}
-	var enclosing *ast.FuncDecl
-	for _, decl := range af.Decls {
-		fd, ok := decl.(*ast.FuncDecl)
-		if !ok || fd.Body == nil {
-			continue
-		}
-		if fset.Position(fd.Pos()).Offset <= off && off <= fset.Position(fd.End()).Offset {
-			enclosing = fd
-			break
-		}
-	}
-	if enclosing == nil {
+	spine := buildASTSpine(af, fset, off)
+	if len(spine) == 0 {
 		return ""
 	}
-	ctxParam := ""
-	if enclosing.Type.Params != nil {
-		for _, fld := range enclosing.Type.Params.List {
-			for _, name := range fld.Names {
-				if name.Name == "srt" {
-					return "srt"
+	rtAliases := goImportAliases(af, "github.com/gradii/gx/runtime", "runtime")
+	sigAliases := goImportAliases(af, "github.com/gradii/signals", "signals")
+	inRuntimePkg := af.Name != nil && af.Name.Name == "runtime"
+
+	classifyType := func(typ ast.Expr) rtVarKind {
+		if typ == nil {
+			return rtVarNone
+		}
+		star, ok := ast.Unparen(typ).(*ast.StarExpr)
+		if !ok {
+			return rtVarNone
+		}
+		switch x := ast.Unparen(star.X).(type) {
+		case *ast.SelectorExpr:
+			pkgID, ok := x.X.(*ast.Ident)
+			if !ok {
+				return rtVarNone
+			}
+			if sigAliases[pkgID.Name] && x.Sel.Name == "Runtime" {
+				return rtVarDirect
+			}
+			if rtAliases[pkgID.Name] {
+				switch x.Sel.Name {
+				case "Ctx", "Tree":
+					return rtVarCtxOrTree
+				case "Assembler":
+					return rtVarAssembler
 				}
 			}
-			if star, ok := fld.Type.(*ast.StarExpr); ok {
-				if sel, ok := star.X.(*ast.SelectorExpr); ok && sel.Sel.Name == "Ctx" && len(fld.Names) > 0 {
-					ctxParam = fld.Names[0].Name
+		case *ast.Ident:
+			if inRuntimePkg {
+				switch x.Name {
+				case "Ctx", "Tree":
+					return rtVarCtxOrTree
+				case "Assembler":
+					return rtVarAssembler
 				}
 			}
 		}
+		return rtVarNone
 	}
-	hasSrt := false
-	runtimeCallRecv := ""
-	ast.Inspect(enclosing.Body, func(n ast.Node) bool {
-		if n == nil || hasSrt {
-			return false
+
+	scope := make(map[string]rtBinding)
+	depth := 0
+	seq := 0
+	inGoroutine := false
+
+	bind := func(name string, kind rtVarKind, preserveSameDepth bool) {
+		if name == "" || name == "_" {
+			return
 		}
-		if fset.Position(n.Pos()).Offset >= off {
-			return false
+		if preserveSameDepth {
+			if prev, ok := scope[name]; ok && prev.depth == depth {
+				return
+			}
 		}
-		switch t := n.(type) {
-		case *ast.AssignStmt:
-			if fset.Position(t.End()).Offset <= off && t.Tok == token.DEFINE {
-				for _, lhs := range t.Lhs {
-					if id, ok := lhs.(*ast.Ident); ok && id.Name == "srt" {
-						hasSrt = true
-						return false
-					}
-				}
-			}
-		case *ast.ValueSpec:
-			if fset.Position(t.End()).Offset <= off {
-				for _, id := range t.Names {
-					if id.Name == "srt" {
-						hasSrt = true
-						return false
-					}
-				}
-			}
+		seq++
+		scope[name] = rtBinding{name: name, kind: kind, depth: depth, order: seq}
+	}
+
+	var classifyExpr func(e ast.Expr) rtVarKind
+	classifyExpr = func(e ast.Expr) rtVarKind {
+		if e == nil {
+			return rtVarNone
+		}
+		switch t := ast.Unparen(e).(type) {
+		case *ast.Ident:
+			return scope[t.Name].kind
 		case *ast.CallExpr:
-			if sel, ok := t.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Runtime" && len(t.Args) == 0 {
-				if id, ok := sel.X.(*ast.Ident); ok {
-					runtimeCallRecv = id.Name + ".Runtime()"
+			sel, ok := ast.Unparen(t.Fun).(*ast.SelectorExpr)
+			if !ok || len(t.Args) != 0 {
+				return rtVarNone
+			}
+			if !inGoroutine && sel.Sel.Name == "Runtime" {
+				if id, ok := ast.Unparen(sel.X).(*ast.Ident); ok {
+					if b, declared := scope[id.Name]; declared {
+						if b.kind == rtVarCtxOrTree || b.kind == rtVarAssembler {
+							return rtVarDirect
+						}
+						return rtVarNone
+					}
+				}
+				return rtVarDirect
+			}
+			if !inGoroutine && sel.Sel.Name == "NewRuntime" {
+				if pkgID, ok := ast.Unparen(sel.X).(*ast.Ident); ok && sigAliases[pkgID.Name] {
+					return rtVarDirect
 				}
 			}
 		}
-		return true
-	})
-	if hasSrt {
-		return "srt"
+		return rtVarNone
 	}
-	if ctxParam != "" {
-		return ctxParam + ".Runtime()"
+
+	applyVarGenDecl := func(gd *ast.GenDecl) {
+		if gd.Tok != token.VAR {
+			return
+		}
+		for _, spec := range gd.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			typeKind := classifyType(vs.Type)
+			for i, id := range vs.Names {
+				k := typeKind
+				if vs.Type == nil && i < len(vs.Values) {
+					k = classifyExpr(vs.Values[i])
+				}
+				bind(id.Name, k, false)
+			}
+		}
 	}
-	return runtimeCallRecv
+
+	applyStmt := func(st ast.Stmt) {
+		switch s := st.(type) {
+		case *ast.AssignStmt:
+			if s.Tok != token.DEFINE {
+				return
+			}
+			if len(s.Lhs) == len(s.Rhs) {
+				for i, lhs := range s.Lhs {
+					if id, ok := lhs.(*ast.Ident); ok {
+						bind(id.Name, classifyExpr(s.Rhs[i]), false)
+					}
+				}
+			} else {
+				for _, lhs := range s.Lhs {
+					if id, ok := lhs.(*ast.Ident); ok {
+						bind(id.Name, rtVarNone, true)
+					}
+				}
+			}
+		case *ast.DeclStmt:
+			if gd, ok := s.Decl.(*ast.GenDecl); ok {
+				applyVarGenDecl(gd)
+			}
+		}
+	}
+
+	bindFields := func(fl *ast.FieldList) {
+		if fl == nil {
+			return
+		}
+		for _, fld := range fl.List {
+			k := classifyType(fld.Type)
+			for _, id := range fld.Names {
+				bind(id.Name, k, false)
+			}
+		}
+	}
+
+	var typeSwitchIdent string
+	for _, anc := range spine {
+		switch n := anc.(type) {
+		case *ast.File:
+			for _, decl := range n.Decls {
+				if gd, ok := decl.(*ast.GenDecl); ok {
+					applyVarGenDecl(gd)
+				}
+			}
+		case *ast.GoStmt:
+			inGoroutine = true
+		case *ast.FuncDecl:
+			depth++
+			bindFields(n.Recv)
+			bindFields(n.Type.Params)
+			bindFields(n.Type.Results)
+		case *ast.FuncLit:
+			depth++
+			bindFields(n.Type.Params)
+			bindFields(n.Type.Results)
+		case *ast.IfStmt:
+			depth++
+			if n.Init != nil && fset.Position(n.Init.End()).Offset <= off {
+				applyStmt(n.Init)
+			}
+		case *ast.ForStmt:
+			depth++
+			if n.Init != nil && fset.Position(n.Init.End()).Offset <= off {
+				applyStmt(n.Init)
+			}
+		case *ast.RangeStmt:
+			depth++
+			if n.Tok == token.DEFINE && n.Body != nil && fset.Position(n.Body.Pos()).Offset <= off {
+				if id, ok := n.Key.(*ast.Ident); ok {
+					bind(id.Name, rtVarNone, false)
+				}
+				if id, ok := n.Value.(*ast.Ident); ok {
+					bind(id.Name, rtVarNone, false)
+				}
+			}
+		case *ast.SwitchStmt:
+			depth++
+			if n.Init != nil && fset.Position(n.Init.End()).Offset <= off {
+				applyStmt(n.Init)
+			}
+		case *ast.TypeSwitchStmt:
+			depth++
+			if n.Init != nil && fset.Position(n.Init.End()).Offset <= off {
+				applyStmt(n.Init)
+			}
+			if as, ok := n.Assign.(*ast.AssignStmt); ok && as.Tok == token.DEFINE &&
+				len(as.Lhs) == 1 && n.Body != nil && fset.Position(n.Body.Pos()).Offset <= off {
+				if id, ok := as.Lhs[0].(*ast.Ident); ok {
+					typeSwitchIdent = id.Name
+					bind(id.Name, rtVarNone, false)
+				}
+			}
+		case *ast.BlockStmt:
+			depth++
+			for _, st := range n.List {
+				if fset.Position(st.Pos()).Offset >= off || fset.Position(st.End()).Offset > off {
+					break
+				}
+				applyStmt(st)
+			}
+		case *ast.CaseClause:
+			depth++
+			if typeSwitchIdent != "" {
+				k := rtVarNone
+				if len(n.List) == 1 {
+					k = classifyType(n.List[0])
+				}
+				bind(typeSwitchIdent, k, false)
+				typeSwitchIdent = ""
+			}
+			for _, st := range n.Body {
+				if fset.Position(st.Pos()).Offset >= off || fset.Position(st.End()).Offset > off {
+					break
+				}
+				applyStmt(st)
+			}
+		case *ast.CommClause:
+			depth++
+			if n.Comm != nil && fset.Position(n.Comm.End()).Offset <= off {
+				applyStmt(n.Comm)
+			}
+			for _, st := range n.Body {
+				if fset.Position(st.Pos()).Offset >= off || fset.Position(st.End()).Offset > off {
+					break
+				}
+				applyStmt(st)
+			}
+		}
+	}
+
+	var bestDirect, bestViaMethod rtBinding
+	for _, b := range scope {
+		switch b.kind {
+		case rtVarDirect:
+			if b.order > bestDirect.order {
+				bestDirect = b
+			}
+		case rtVarCtxOrTree:
+			if b.order > bestViaMethod.order {
+				bestViaMethod = b
+			}
+		}
+	}
+	if bestDirect.order > 0 {
+		return bestDirect.name
+	}
+	if bestViaMethod.order > 0 {
+		return bestViaMethod.name + ".Runtime()"
+	}
+	return ""
 }
 
 func mouseFilterPassEdit(text []byte, r Range) (TextEdit, bool) {

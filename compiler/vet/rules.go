@@ -560,9 +560,15 @@ func (a *analyzer) checkGX1007SliceOrMapSignal(call *ast.CallExpr) {
 		}
 	}
 
+	if containerKind == "map" {
+		a.report(call.Pos(), CodeSliceNoEqual,
+			"%s on map type %s without custom Equal comparator; pass signals.SignalOptions{Equal: ...}",
+			callLabel, types.TypeString(valType, types.RelativeTo(a.pkg)))
+		return
+	}
 	a.report(call.Pos(), CodeSliceNoEqual,
-		"%s on %s type %s without custom Equal comparator; use runtime.SliceSignal or pass signals.SignalOptions{Equal: ...}",
-		callLabel, containerKind, types.TypeString(valType, types.RelativeTo(a.pkg)))
+		"%s on slice type %s without custom Equal comparator; use runtime.SliceSignal or pass signals.SignalOptions{Equal: ...}",
+		callLabel, types.TypeString(valType, types.RelativeTo(a.pkg)))
 }
 
 func (a *analyzer) signalElemType(call *ast.CallExpr) types.Type {
