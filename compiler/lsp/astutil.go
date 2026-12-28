@@ -1,7 +1,7 @@
 package lsp
 
-// AST traversal and source-span helpers shared by gx lsp features.
-// New code (gx tooling) over compiler.FileAST.
+// AST traversal and exact Span helpers shared by gx lsp features.
+// Built directly over compiler.FileAST Spans (zero backwards string heuristics).
 
 import (
 	"sort"
@@ -54,75 +54,115 @@ func walkElements(ast *compiler.FileAST, visit func(c *compiler.ComponentDecl, e
 	}
 }
 
-// tagSpan returns the byte span of el's tag name (after '<').
-func tagSpan(text []byte, el *compiler.ElementNode) (int, int) {
-	s := compilerPosOffset(text, el.Pos)
-	if s < len(text) && text[s] == '<' {
-		s++
-	}
-	if s+len(el.Tag) <= len(text) && string(text[s:s+len(el.Tag)]) == el.Tag {
-		return s, s + len(el.Tag)
-	}
-	ws, we := wordAt(text, s, ".:")
-	return ws, we
+// tagSpan returns the exact byte span of el's tag name (after '<').
+func tagSpan(_ []byte, el *compiler.ElementNode) (int, int) {
+	return el.TagSpan.Start, el.TagSpan.End
 }
 
-// rawAttrName reconstructs the attribute as written (`@Click`, `model:Text`, ...).
-func rawAttrName(a compiler.AttrDecl) string {
-	switch a.Kind {
-	case compiler.AttrEvent:
-		return "@" + a.Name
-	case compiler.AttrModel:
-		return "model:" + a.Name
-	case compiler.AttrClassCond:
-		return "class:" + a.Name
-	case compiler.AttrRawProp:
-		return "raw:" + a.Name
-	case compiler.AttrTween:
-		return "@tween:" + a.Name
-	case compiler.AttrTransition:
-		if a.Name == "" {
-			return "@transition"
-		}
-		return "@transition:" + a.Name
-	case compiler.AttrRef:
-		return "ref"
-	}
-	return a.Name
+// attrSpan returns the exact byte span of a raw attribute name (`@Click`, `model:Text`, `class:active`).
+func attrSpan(_ []byte, a compiler.AttrDecl) (int, int) {
+	return a.NameSpan.Start, a.NameSpan.End
 }
 
-// attrSpan returns the byte span of a raw attribute name (`@Click`, `model:Text`, `class:active`).
-// Expression attributes carry the `{` position, so the name is located just before `=`.
-func attrSpan(text []byte, a compiler.AttrDecl) (int, int) {
-	s := compilerPosOffset(text, a.Pos)
-	raw := rawAttrName(a)
-	if raw != "" && !(s+len(raw) <= len(text) && string(text[s:s+len(raw)]) == raw) {
-		lo := max(0, s-len(raw)-64)
-		seg := string(text[lo:s])
-		if i := strings.LastIndex(seg, raw); i >= 0 && strings.TrimSpace(seg[i+len(raw):]) == "=" {
-			return lo + i, lo + i + len(raw)
-		}
+// attrNameOnlySpan returns the exact span of a.Name inside the raw attribute (skipping prefixes).
+func attrNameOnlySpan(_ []byte, a compiler.AttrDecl) (int, int) {
+	if !a.KeySpan.IsEmpty() {
+		return a.KeySpan.Start, a.KeySpan.End
 	}
-	e := s
-	for e < len(text) && (isIdentByte(text[e]) || text[e] == '@' || text[e] == ':' || text[e] == '-') {
-		e++
-	}
-	if e == s {
-		e = min(s+len(a.Name), len(text))
-	}
-	return s, e
+	return a.NameSpan.Start, a.NameSpan.End
 }
 
-// attrNameOnlySpan returns the span of a.Name inside the raw attribute (skipping prefixes).
-func attrNameOnlySpan(text []byte, a compiler.AttrDecl) (int, int) {
-	s, e := attrSpan(text, a)
-	raw := string(text[s:e])
-	if a.Name != "" {
-		if i := strings.LastIndex(raw, a.Name); i >= 0 {
-			return s + i, s + i + len(a.Name)
+// slotSpan returns the exact span of a `<:Name` slot fill's name.
+func slotSpan(_ []byte, ns compiler.NamedSlotFill) (int, int) {
+	return ns.NameSpan.Start, ns.NameSpan.End
+}
+
+// classValueSpan locates class token cn inside a `class="..."` static attribute's InnerValueSpan.
+func classValueSpan(text []byte, a compiler.AttrDecl, cn string) (int, int, bool) {
+	if a.InnerValueSpan.IsEmpty() || a.InnerValueSpan.End > len(text) {
+		return 0, 0, false
+	}
+	val := string(a.InnerValueSpan.Slice(text))
+	start := -1
+	for i := 0; i <= len(val); i++ {
+		if i == len(val) || val[i] == ' ' || val[i] == '\t' {
+			if start >= 0 {
+				if val[start:i] == cn {
+					return a.InnerValueSpan.Start + start, a.InnerValueSpan.Start + i, true
+				}
+				start = -1
+			}
+			continue
+		}
+		if start < 0 {
+			start = i
 		}
 	}
-	return s, e
+	return 0, 0, false
+}
+
+// scanImplicitGoVars scans a Go expression span for `$event`, `$index`, `$count`,
+// `$first`, `$last`, `$even`, `$odd`, skipping Go string/rune/raw literals and comments.
+func scanImplicitGoVars(src []byte, sp compiler.Span, visit func(name string, start, end int)) {
+	limit := min(sp.End, len(src))
+	i := max(0, sp.Start)
+	for i < limit {
+		ch := src[i]
+		if ch == '"' || ch == '\'' || ch == '`' {
+			q := ch
+			i++
+			if q == '`' {
+				for i < limit && src[i] != '`' {
+					i++
+				}
+				i++
+				continue
+			}
+			for i < limit {
+				if src[i] == '\\' {
+					i += 2
+					continue
+				}
+				if src[i] == q || src[i] == '\n' {
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
+		if ch == '/' && i+1 < limit {
+			if src[i+1] == '/' {
+				i += 2
+				for i < limit && src[i] != '\n' {
+					i++
+				}
+				continue
+			}
+			if src[i+1] == '*' {
+				i += 2
+				for i+1 < limit && !(src[i] == '*' && src[i+1] == '/') {
+					i++
+				}
+				i += 2
+				continue
+			}
+		}
+		if ch == '$' && i+1 < limit && isIdentByte(src[i+1]) {
+			j := i + 1
+			for j < limit && isIdentByte(src[j]) {
+				j++
+			}
+			name := string(src[i:j])
+			switch name {
+			case "$event", "$index", "$count", "$first", "$last", "$even", "$odd":
+				visit(name, i, j)
+			}
+			i = j
+			continue
+		}
+		i++
+	}
 }
 
 // componentAtLine returns the component declared at or before the 1-based line.
@@ -204,46 +244,15 @@ func findComponentDecl(ast *compiler.FileAST, name string) *compiler.ComponentDe
 	return nil
 }
 
-// enclosingElementAt returns the innermost element whose open tag starts before off
-// on or before the given line, preferring the deepest match.
-func elementAtOffset(text []byte, ast *compiler.FileAST, off int) (*compiler.ComponentDecl, *compiler.ElementNode) {
+// elementAtOffset returns the innermost element whose opening tag `<Tag ...>` contains off.
+func elementAtOffset(_ []byte, ast *compiler.FileAST, off int) (*compiler.ComponentDecl, *compiler.ElementNode) {
 	var bc *compiler.ComponentDecl
 	var best *compiler.ElementNode
 	bestStart := -1
 	walkElements(ast, func(c *compiler.ComponentDecl, el *compiler.ElementNode) {
-		s := compilerPosOffset(text, el.Pos)
-		if s <= off && s > bestStart {
-			// The open tag must still contain off: stop at the first unquoted '>'.
-			if openTagEnd(text, s) >= off {
-				best, bc, bestStart = el, c, s
-			}
+		if !el.OpenSpan.IsEmpty() && off >= el.OpenSpan.Start && off < el.OpenSpan.End && el.OpenSpan.Start > bestStart {
+			best, bc, bestStart = el, c, el.OpenSpan.Start
 		}
 	})
 	return bc, best
-}
-
-// openTagEnd returns the offset of the '>' terminating the open tag starting at s.
-func openTagEnd(text []byte, s int) int {
-	depth := 0
-	var quote byte
-	for i := s + 1; i < len(text); i++ {
-		ch := text[i]
-		switch {
-		case quote != 0:
-			if ch == quote {
-				quote = 0
-			}
-		case ch == '"' || ch == '`':
-			quote = ch
-		case ch == '{':
-			depth++
-		case ch == '}':
-			depth--
-		case ch == '>' && depth <= 0:
-			return i
-		case ch == '<' && depth <= 0:
-			return i - 1
-		}
-	}
-	return len(text)
 }

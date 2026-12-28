@@ -1,8 +1,8 @@
 package lsp
 
 // Layer 1 (syntax / <style>) diagnostics and compiler error mapping.
-// New code (gx tooling): maps compiler.ParseRecover and CompileFileWithOptions
-// `file.gx:LINE: msg` errors onto exact UTF-16 ranges.
+// Maps compiler.ParseRecover diagnostics, exact <style> AST/StyleToken Spans,
+// and fail-fast CompileFileWithOptions errors onto exact UTF-16 ranges.
 
 import (
 	"encoding/json"
@@ -50,7 +50,6 @@ func splitCompilerError(msg string) (line, col int, rest string) {
 	if i := strings.Index(msg, "\n"); i >= 0 {
 		msg = msg[:i]
 	}
-	// QualifyFileError may prefix an absolute path; search for the last `.gx:` anchor.
 	if idx := strings.LastIndex(msg, ".gx:"); idx >= 0 {
 		start := strings.LastIndexAny(msg[:idx], " \t") + 1
 		if m := reFileLineCol.FindStringSubmatch(msg[start:]); m != nil {
@@ -71,7 +70,7 @@ func splitCompilerError(msg string) (line, col int, rest string) {
 	return 1, 0, msg
 }
 
-// narrowRange picks the most specific span on a line that the message refers to.
+// narrowRange picks the most specific span on a line that a codegen error message refers to.
 func narrowRange(text []byte, line, col int, msg string) Range {
 	if col > 0 {
 		s, e := lineBounds(text, line)
@@ -92,8 +91,7 @@ func narrowRange(text []byte, line, col int, msg string) Range {
 	return lineRange(text, line)
 }
 
-// syntaxDiagnostics returns ParseRecover diagnostics (or, when parsing is clean,
-// the fail-fast compiler error) plus <style> key/pseudo/$token checks.
+// syntaxDiagnostics returns ParseRecover diagnostics plus <style> key/pseudo/$token checks.
 func (s *server) syntaxDiagnostics(d *document) []Diagnostic {
 	ast, pdiags := d.parse()
 	styleDiags := s.styleDiagnostics(d, ast)
@@ -129,8 +127,6 @@ func (s *server) syntaxDiagnostics(d *document) []Diagnostic {
 // compileDiagnostic converts a fail-fast CompileFileWithOptions error.
 func compileDiagnostic(d *document, err error) Diagnostic {
 	line, col, msg := splitCompilerError(err.Error())
-	// Go syntax errors in generated code are reported at the *next* token, which
-	// often sits on the following .gx line: point at an unfinished `x.}` instead.
 	if strings.HasPrefix(msg, "expected ") && line > 1 {
 		for _, l := range []int{line, line - 1} {
 			s, e := lineBounds(d.text, l)
@@ -144,11 +140,13 @@ func compileDiagnostic(d *document, err error) Diagnostic {
 
 var reDanglingSel = regexp.MustCompile(`[\w)\]]\.\s*[})]`)
 
-// styleDiagnostics validates <style> property keys, pseudo-states, and $tokens.
+// styleDiagnostics validates <style> property keys, pseudo-states, and $tokens
+// directly from StyleRuleDecl / StylePropDecl exact Spans and ValueTokens.
 func (s *server) styleDiagnostics(d *document, ast *compiler.FileAST) []Diagnostic {
 	cat := s.opts.Catalog
 	var out []Diagnostic
 	tokens := tokenNames(cat)
+
 	checkProp := func(p compiler.StylePropDecl, pseudoState string) {
 		var (
 			fn         compiler.StylePropCompiler
@@ -166,10 +164,7 @@ func (s *server) styleDiagnostics(d *document, ast *compiler.FileAST) []Diagnost
 			label = "unknown <style> property \"" + p.Key + "\""
 		}
 		if !ok {
-			r := lineRange(d.text, p.Line)
-			if ks, ke, _, _, found := findStylePropInLine(d.text, p.Line, p.Key); found {
-				r = rangeAt(d.text, ks, ke)
-			}
+			r := rangeAt(d.text, p.KeySpan.Start, p.KeySpan.End)
 			diag := Diagnostic{Range: r, Severity: SeverityError, Source: srcSyntax, Message: label}
 			if sug := closestName(p.Key, candidates); sug != "" {
 				diag.Message += "; did you mean \"" + sug + "\"?"
@@ -177,44 +172,37 @@ func (s *server) styleDiagnostics(d *document, ast *compiler.FileAST) []Diagnost
 			}
 			out = append(out, diag)
 		}
+
 		badToken := false
-		maskedVal := string(maskStyleStrings([]byte(p.Value)))
-		for _, tok := range reTokenRef.FindAllString(maskedVal, -1) {
-			tok = strings.TrimRight(tok, ".-")
+		for _, vt := range p.ValueTokens {
+			if vt.Kind != compiler.StyleTokDesignToken {
+				continue
+			}
+			tok := strings.TrimRight(string(vt.Span.Slice(d.text)), ".-")
 			if _, ok := cat.LookupColorToken(tok); ok {
 				continue
 			}
 			badToken = true
-			r := lineRange(d.text, p.Line)
-			if _, _, vs, ve, found := findStylePropInLine(d.text, p.Line, p.Key); found {
-				if rel := strings.Index(string(maskStyleStrings(d.text[vs:ve])), tok); rel >= 0 {
-					r = rangeAt(d.text, vs+rel, vs+rel+len(tok))
-				}
-			} else if ts, te, found := findInLine(d.text, p.Line, tok); found {
-				r = rangeAt(d.text, ts, te)
-			}
-			diag := Diagnostic{Range: r, Severity: SeverityError, Source: srcSyntax,
-				Message: "unknown design token " + tok}
+			r := rangeAt(d.text, vt.Span.Start, vt.Span.Start+len(tok))
+			diag := Diagnostic{Range: r, Severity: SeverityError, Source: srcSyntax, Message: "unknown design token " + tok}
 			if sug := closestName(tok, tokens); sug != "" {
 				diag.Message += "; did you mean " + sug + "?"
 				diag = withData(diag, diagData{Fix: "replace", Replacement: sug})
 			}
 			out = append(out, diag)
 		}
+
 		if ok && fn != nil && !badToken {
 			if _, err := fn(p.Value, cat); err != nil {
-				r := lineRange(d.text, p.Line)
-				if ks, _, vs, ve, found := findStylePropInLine(d.text, p.Line, p.Key); found {
-					if ve > vs {
-						r = rangeAt(d.text, vs, ve)
-					} else {
-						r = rangeAt(d.text, ks, ve)
-					}
+				r := rangeAt(d.text, p.ValueSpan.Start, p.ValueSpan.End)
+				if p.ValueSpan.IsEmpty() {
+					r = rangeAt(d.text, p.KeySpan.Start, p.KeySpan.End)
 				}
 				out = append(out, Diagnostic{Range: r, Severity: SeverityError, Source: srcSyntax, Message: err.Error()})
 			}
 		}
 	}
+
 	pseudos := cat.PseudoStateNames()
 	for _, c := range ast.Components {
 		for _, rule := range c.Styles {
@@ -223,16 +211,13 @@ func (s *server) styleDiagnostics(d *document, ast *compiler.FileAST) []Diagnost
 			}
 			for _, ps := range rule.Pseudos {
 				if _, ok := cat.LookupPseudoState(ps.State); !ok {
-					line := rule.Line
-					if len(ps.Props) > 0 {
-						line = ps.Props[0].Line
+					r := rangeAt(d.text, ps.StateSpan.Start, ps.StateSpan.End)
+					diag := Diagnostic{
+						Range:    r,
+						Severity: SeverityError,
+						Source:   srcSyntax,
+						Message:  "unknown <style> pseudo-state &:" + ps.State,
 					}
-					r := lineRange(d.text, line)
-					if s0, e0, found := findInLine(d.text, line, ":"+ps.State); found {
-						r = rangeAt(d.text, s0+1, e0)
-					}
-					diag := Diagnostic{Range: r, Severity: SeverityError, Source: srcSyntax,
-						Message: "unknown <style> pseudo-state &:" + ps.State}
 					if sug := closestName(ps.State, pseudos); sug != "" {
 						diag.Message += "; did you mean &:" + sug + "?"
 						diag = withData(diag, diagData{Fix: "replace", Replacement: sug})
@@ -243,85 +228,6 @@ func (s *server) styleDiagnostics(d *document, ast *compiler.FileAST) []Diagnost
 					checkProp(p, ps.State)
 				}
 			}
-		}
-	}
-	return out
-}
-
-// findStylePropInLine locates `<key>\s*:\s*<val>` on 1-based line with exact
-// hyphen/identifier boundaries (so "tint" never matches inside "nine-slice-tint")
-// and quote-aware `;` / `}` value termination.
-func findStylePropInLine(text []byte, line int, key string) (ks, ke, vs, ve int, ok bool) {
-	ls, le := lineBounds(text, line)
-	masked := maskStyleStrings(text[ls:le])
-	isKeyByte := func(b byte) bool { return isIdentByte(b) || b == '-' }
-	for off := 0; off+len(key) <= len(masked); off++ {
-		if string(masked[off:off+len(key)]) != key {
-			continue
-		}
-		if off > 0 && (isKeyByte(masked[off-1]) || masked[off-1] == ':' || masked[off-1] == '&' || masked[off-1] == '.') {
-			continue
-		}
-		c := off + len(key)
-		if c < len(masked) && isKeyByte(masked[c]) {
-			continue
-		}
-		for c < len(masked) && (masked[c] == ' ' || masked[c] == '\t') {
-			c++
-		}
-		if c >= len(masked) || masked[c] != ':' {
-			continue
-		}
-		c++ // skip ':'
-		for c < len(masked) && (masked[c] == ' ' || masked[c] == '\t') {
-			c++
-		}
-		end := c
-		for end < len(masked) && masked[end] != ';' && masked[end] != '}' {
-			end++
-		}
-		for end > c && (text[ls+end-1] == ' ' || text[ls+end-1] == '\t') {
-			end--
-		}
-		return ls + off, ls + off + len(key), ls + c, ls + end, true
-	}
-	return 0, 0, 0, 0, false
-}
-
-// maskStyleStrings replaces quoted string literal contents ("..." and `...`)
-// with spaces while preserving byte offsets and newlines.
-func maskStyleStrings(src []byte) []byte {
-	out := make([]byte, len(src))
-	copy(out, src)
-	for i := 0; i < len(out); i++ {
-		q := out[i]
-		if q != '"' && q != '`' {
-			continue
-		}
-		out[i] = ' '
-		i++
-		for i < len(out) {
-			ch := out[i]
-			if q == '"' && ch == '\\' && i+1 < len(out) {
-				out[i] = ' '
-				i++
-				if out[i] != '\n' {
-					out[i] = ' '
-				}
-				i++
-				continue
-			}
-			if ch == q {
-				out[i] = ' '
-				break
-			}
-			if q == '"' && ch == '\n' {
-				break
-			}
-			if ch != '\n' {
-				out[i] = ' '
-			}
-			i++
 		}
 	}
 	return out

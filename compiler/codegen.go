@@ -57,7 +57,7 @@ func CompileFileWithOptions(filename string, src []byte, opts CompileOptions) (*
 		return nil, err
 	}
 	stem := strings.TrimSuffix(filename, filepath.Ext(filename))
-	res.SourceMap = BuildSourceMap(filename, stem+"_gx.go", src, res.GoCode)
+	res.SourceMap = buildSourceMapWithAST(ast, filename, stem+"_gx.go", src, res.GoCode)
 	return res, nil
 }
 

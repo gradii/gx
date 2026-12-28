@@ -193,20 +193,10 @@ func (s *server) declLocationForGo(goPath string, goText []byte, line0 int) Loca
 	return Location{URI: pathToURI(gxPath), Range: Range{}}
 }
 
-// componentNameRange returns the range of the component's Name in its `component (...) Name(` header.
+// componentNameRange returns the exact range of the component's Name in its header.
 func componentNameRange(text []byte, c *compiler.ComponentDecl) Range {
-	for l := c.Line; l <= c.Line+3; l++ {
-		s, e := lineBounds(text, l)
-		line := string(text[s:e])
-		if !strings.Contains(line, "component") && l == c.Line {
-			continue
-		}
-		if i := strings.Index(line, ") "+c.Name); i >= 0 {
-			return rangeAt(text, s+i+2, s+i+2+len(c.Name))
-		}
-		if i := strings.Index(line, "component "+c.Name); i >= 0 {
-			return rangeAt(text, s+i+10, s+i+10+len(c.Name))
-		}
+	if !c.NameSpan.IsEmpty() {
+		return rangeAt(text, c.NameSpan.Start, c.NameSpan.End)
 	}
 	return lineRange(text, c.Line)
 }

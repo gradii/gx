@@ -1,5 +1,6 @@
-// New code (no direct C# counterpart): lexical cursor-zone classifier for gx lsp
-// completion / hover, robust against incomplete buffers.
+// Token-stream-driven cursor-zone classifier for gx lsp completion & hover,
+// built atop the decoupled TemplateTokenizer and StyleTokenizer (zero duplicate
+// string/comment/delimiter byte scanners).
 
 package compiler
 
@@ -62,7 +63,17 @@ type CursorContext struct {
 	LocalVars     []LocalBinding // innermost first; `$event` first inside @Event handlers
 }
 
-// ClassifyCursor classifies byteOffset in src (a possibly incomplete .gx buffer).
+type lexCompRegion struct {
+	kwIdx     int // index of TokKwComponent in toks
+	bodyIdx   int // index of body opening TokLBrace (-1 if header incomplete)
+	endIdx    int // exclusive token index bound
+	kwStart   int // byte offset of `component`
+	regionEnd int // exclusive byte offset (inclusive when last unclosed component at EOF)
+	closed    bool
+}
+
+// ClassifyCursor classifies byteOffset in src (a possibly incomplete .gx buffer)
+// by consuming TokenizeTemplate and TokenizeStyle directly.
 // ast (optional, e.g. from ParseRecover) supplies CursorContext.Component.
 func ClassifyCursor(src []byte, ast *FileAST, byteOffset int) CursorContext {
 	if byteOffset < 0 {
@@ -72,31 +83,156 @@ func ClassifyCursor(src []byte, ast *FileAST, byteOffset int) CursorContext {
 		byteOffset = len(src)
 	}
 	var ctx CursorContext
-	spans := findComponentSpans(string(src))
-	var sp *compSpan
-	for k := range spans {
-		last := k == len(spans)-1
-		if byteOffset >= spans[k].kwStart && (byteOffset < spans[k].end || (last && byteOffset <= spans[k].end)) {
-			sp = &spans[k]
+	li := NewLineIndex(src)
+	toks := TokenizeTemplate(src)
+	regions := locateComponentRegions(toks, len(src))
+
+	var reg *lexCompRegion
+	for i := range regions {
+		r := &regions[i]
+		if byteOffset < r.kwStart {
 			break
 		}
+		if r.closed {
+			if byteOffset < r.regionEnd {
+				reg = r
+				break
+			}
+		} else {
+			isLast := i == len(regions)-1
+			if byteOffset < r.regionEnd || (isLast && byteOffset <= r.regionEnd) {
+				reg = r
+				break
+			}
+		}
 	}
-	if sp == nil {
+
+	if reg == nil {
 		ctx.Zone = ZoneTopLevel
-		ctx.Prefix = wordBefore(src, byteOffset, 0)
+		if !cursorInsideComment(src, toks, 0, len(toks), byteOffset) {
+			ctx.Prefix = wordBeforeBytes(src, byteOffset, 0)
+		}
 		return ctx
 	}
+
+	kwLine, _ := li.LineCol(reg.kwStart)
 	if ast != nil {
 		for k := range ast.Components {
-			if ast.Components[k].Line == sp.line {
+			if ast.Components[k].KeywordSpan.Start == reg.kwStart || ast.Components[k].Line == kwLine {
 				ctx.Component = &ast.Components[k]
 				break
 			}
 		}
 	}
-	s := &cursorScanner{src: src, cur: byteOffset, end: sp.end, ctx: &ctx}
-	s.scanComponent(sp.kwStart)
+
+	// Cursor lies in the component signature header (before body `{`).
+	if reg.bodyIdx < 0 || byteOffset <= toks[reg.bodyIdx].Span.Start {
+		if cursorInsideComment(src, toks, reg.kwIdx, effectiveHeaderEndIdx(reg), byteOffset) {
+			ctx.Zone = ZoneTopLevel
+			return ctx
+		}
+		ctx.Zone = ZoneComponentParams
+		ctx.Prefix = wordBeforeBytes(src, byteOffset, reg.kwStart)
+		return ctx
+	}
+
+	cs := &tokenCursorClassifier{
+		src:    src,
+		li:     li,
+		toks:   toks,
+		pos:    reg.bodyIdx + 1,
+		endIdx: reg.endIdx,
+		cur:    byteOffset,
+		frames: []cursorFrame{{}},
+		ctx:    &ctx,
+	}
+	cs.classifyBody()
 	return ctx
+}
+
+func effectiveHeaderEndIdx(r *lexCompRegion) int {
+	if r.bodyIdx >= 0 {
+		return r.bodyIdx
+	}
+	return r.endIdx
+}
+
+// locateComponentRegions partitions toks into top-level component regions.
+func locateComponentRegions(toks []TemplateToken, srcLen int) []lexCompRegion {
+	var out []lexCompRegion
+	i := 0
+	n := len(toks)
+	for i < n {
+		if toks[i].Kind != TokKwComponent {
+			i++
+			continue
+		}
+		reg := lexCompRegion{
+			kwIdx:   i,
+			bodyIdx: -1,
+			kwStart: toks[i].Span.Start,
+		}
+		j := i + 1
+		// Advance through header until body `{`, next `component`, or EOF.
+		for j < n && toks[j].Kind != TokEOF && toks[j].Kind != TokKwComponent && toks[j].Kind != TokLBrace {
+			j++
+		}
+		if j < n && toks[j].Kind == TokLBrace {
+			reg.bodyIdx = j
+			depth := 1
+			j++
+			for j < n && toks[j].Kind != TokEOF && toks[j].Kind != TokKwComponent {
+				if toks[j].Kind == TokLBrace {
+					depth++
+				} else if toks[j].Kind == TokRBrace {
+					depth--
+					if depth == 0 {
+						reg.closed = true
+						reg.regionEnd = toks[j].Span.End
+						j++
+						break
+					}
+				}
+				j++
+			}
+		}
+		reg.endIdx = j
+		if !reg.closed {
+			if j < n && toks[j].Kind == TokKwComponent {
+				reg.regionEnd = toks[j].Span.Start
+			} else {
+				reg.regionEnd = srcLen
+			}
+		}
+		out = append(out, reg)
+		i = j
+	}
+	return out
+}
+
+func cursorInsideComment(src []byte, toks []TemplateToken, fromIdx, toIdx, cur int) bool {
+	for i := fromIdx; i < toIdx && i < len(toks); i++ {
+		t := toks[i]
+		if t.Kind != TokComment {
+			continue
+		}
+		if isCursorInCommentSpan(src, t.Span, t.Flags, cur) {
+			return true
+		}
+	}
+	return false
+}
+
+func isCursorInCommentSpan(src []byte, sp Span, flags TokenFlags, cur int) bool {
+	if cur <= sp.Start {
+		return false
+	}
+	raw := sp.Slice(src)
+	isLine := len(raw) >= 2 && raw[0] == '/' && raw[1] == '/'
+	if isLine || flags&TokenFlagUnterminated != 0 {
+		return cur <= sp.End
+	}
+	return cur < sp.End
 }
 
 type cursorFrame struct {
@@ -105,185 +241,65 @@ type cursorFrame struct {
 	bindings []LocalBinding
 }
 
-type cursorScanner struct {
+type tokenCursorClassifier struct {
 	src    []byte
+	li     *LineIndex
+	toks   []TemplateToken
+	pos    int
+	endIdx int
 	cur    int
-	end    int
 	frames []cursorFrame
 	ctx    *CursorContext
 }
 
-func (s *cursorScanner) lineOf(off int) int { return lineAtOffset(s.src, off) }
-
-func (s *cursorScanner) hasPrefixAt(i int, p string) bool {
-	return i+len(p) <= len(s.src) && string(s.src[i:i+len(p)]) == p
-}
-
-func (s *cursorScanner) scanComponent(kwStart int) {
-	i := kwStart + len("component")
-	depth := 0
-	for i < s.cur {
-		ch := s.src[i]
-		if ch == '"' || ch == '\'' || ch == '`' {
-			j := skipLiteralBytes(s.src, i)
-			if s.cur < j {
-				break
-			}
-			i = j
-			continue
-		}
-		if s.hasPrefixAt(i, "//") {
-			j := lineEndAt(s.src, i)
-			if s.cur <= j {
-				s.ctx.Zone = ZoneTopLevel
-				return
-			}
-			i = j
-			continue
-		}
-		switch ch {
-		case '(', '[':
-			depth++
-		case ')', ']':
-			if depth > 0 {
-				depth--
-			}
-		case '{':
-			if depth == 0 {
-				s.frames = []cursorFrame{{}}
-				s.scanTemplate(i + 1)
-				return
-			}
-		}
-		i++
+func (c *tokenCursorClassifier) peekRaw() TemplateToken {
+	if c.pos >= c.endIdx || c.pos >= len(c.toks) {
+		return c.toks[len(c.toks)-1]
 	}
-	s.ctx.Zone = ZoneComponentParams
-	s.ctx.Prefix = wordBefore(s.src, s.cur, kwStart)
+	return c.toks[c.pos]
 }
 
-func (s *cursorScanner) scanTemplate(i int) {
-	for {
-		if i >= s.cur {
-			s.bodyZone()
-			return
+// advanceNonComment skips comments prior to the next token; if cur falls inside a
+// skipped comment, it fills the comment zone and returns (_, true).
+func (c *tokenCursorClassifier) peek() (TemplateToken, bool) {
+	for c.pos < c.endIdx && c.toks[c.pos].Kind == TokComment {
+		ct := c.toks[c.pos]
+		if c.cur <= ct.Span.Start {
+			c.bodyZone()
+			return TemplateToken{}, true
 		}
-		ch := s.src[i]
-		switch {
-		case ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n':
-			i++
-		case s.hasPrefixAt(i, "//"):
-			j := lineEndAt(s.src, i)
-			if s.cur <= j {
-				s.commentZone()
-				return
-			}
-			i = j
-		case s.hasPrefixAt(i, "/*"):
-			j := indexFrom(s.src, i+2, "*/")
-			if j < 0 {
-				j = len(s.src)
-			} else {
-				j += 2
-			}
-			if s.cur < j {
-				s.commentZone()
-				return
-			}
-			i = j
-		case s.hasPrefixAt(i, "<!--"):
-			j := indexFrom(s.src, i+4, "-->")
-			if j < 0 {
-				j = len(s.src)
-			} else {
-				j += 3
-			}
-			if s.cur < j {
-				s.commentZone()
-				return
-			}
-			i = j
-		case s.hasPrefixAt(i, "<style>"):
-			bodyStart := i + len("<style>")
-			if s.cur < bodyStart {
-				s.tagNameZone(ZoneTagOpen, string(s.src[i+1:s.cur]))
-				return
-			}
-			end := indexFrom(s.src, bodyStart, "</style>")
-			if end < 0 || s.cur <= end {
-				s.styleZone(bodyStart)
-				return
-			}
-			i = end + len("</style>")
-		case s.hasPrefixAt(i, "</"):
-			next, done := s.closingTag(i)
-			if done {
-				return
-			}
-			i = next
-		case ch == '<':
-			next, done := s.openTag(i)
-			if done {
-				return
-			}
-			i = next
-		case ch == '@':
-			next, done := s.directive(i)
-			if done {
-				return
-			}
-			i = next
-		case ch == '}':
-			if s.popBlock() {
-				// component body closed before the cursor
-				s.ctx.Zone = ZoneTopLevel
-				s.ctx.Component = nil
-				s.ctx.LocalVars = nil
-				s.ctx.Prefix = wordBefore(s.src, s.cur, i+1)
-				return
-			}
-			i++
-		default:
-			i++
+		if isCursorInCommentSpan(c.src, ct.Span, ct.Flags, c.cur) {
+			c.commentZone()
+			return TemplateToken{}, true
 		}
+		c.pos++
 	}
+	return c.peekRaw(), false
 }
 
-// popBlock pops tag frames down to and including the innermost block frame;
-// it reports whether the component frame itself was closed.
-func (s *cursorScanner) popBlock() bool {
-	for len(s.frames) > 0 {
-		f := s.frames[len(s.frames)-1]
-		s.frames = s.frames[:len(s.frames)-1]
-		if !f.isTag {
-			return len(s.frames) == 0
-		}
-	}
-	return true
-}
-
-func (s *cursorScanner) innermostTag() string {
-	for k := len(s.frames) - 1; k >= 0; k-- {
-		if s.frames[k].isTag {
-			return s.frames[k].tag
+func (c *tokenCursorClassifier) innermostTag() string {
+	for k := len(c.frames) - 1; k >= 0; k-- {
+		if c.frames[k].isTag {
+			return c.frames[k].tag
 		}
 	}
 	return ""
 }
 
-func (s *cursorScanner) parentComp() string {
-	for k := len(s.frames) - 1; k >= 0; k-- {
-		if s.frames[k].isTag && !strings.HasPrefix(s.frames[k].tag, ":") {
-			return s.frames[k].tag
+func (c *tokenCursorClassifier) parentComp() string {
+	for k := len(c.frames) - 1; k >= 0; k-- {
+		if c.frames[k].isTag && !strings.HasPrefix(c.frames[k].tag, ":") {
+			return c.frames[k].tag
 		}
 	}
 	return ""
 }
 
-func (s *cursorScanner) locals() []LocalBinding {
+func (c *tokenCursorClassifier) locals() []LocalBinding {
 	var out []LocalBinding
 	seen := make(map[string]bool)
-	for k := len(s.frames) - 1; k >= 0; k-- {
-		b := s.frames[k].bindings
+	for k := len(c.frames) - 1; k >= 0; k-- {
+		b := c.frames[k].bindings
 		for j := len(b) - 1; j >= 0; j-- {
 			if !seen[b[j].Name] {
 				seen[b[j].Name] = true
@@ -294,577 +310,909 @@ func (s *cursorScanner) locals() []LocalBinding {
 	return out
 }
 
-func (s *cursorScanner) fill(zone CursorZone, enclosing, attr, prefix string) {
-	s.ctx.Zone = zone
-	s.ctx.EnclosingTag = enclosing
-	s.ctx.ParentCompTag = s.parentComp()
-	s.ctx.AttrName = attr
-	s.ctx.Prefix = prefix
-	s.ctx.LocalVars = s.locals()
+func (c *tokenCursorClassifier) popBlock() bool {
+	for len(c.frames) > 0 {
+		f := c.frames[len(c.frames)-1]
+		c.frames = c.frames[:len(c.frames)-1]
+		if !f.isTag {
+			return len(c.frames) == 0
+		}
+	}
+	return true
 }
 
-func (s *cursorScanner) bodyZone() {
-	s.fill(ZoneTopLevel, s.innermostTag(), "", wordBefore(s.src, s.cur, 0))
+func (c *tokenCursorClassifier) fill(zone CursorZone, enclosing, attr, prefix string) {
+	c.ctx.Zone = zone
+	c.ctx.EnclosingTag = enclosing
+	c.ctx.ParentCompTag = c.parentComp()
+	c.ctx.AttrName = attr
+	c.ctx.Prefix = prefix
+	c.ctx.LocalVars = c.locals()
 }
 
-func (s *cursorScanner) commentZone() {
-	s.fill(ZoneTopLevel, s.innermostTag(), "", "")
+func (c *tokenCursorClassifier) bodyZone() {
+	c.fill(ZoneTopLevel, c.innermostTag(), "", wordBeforeBytes(c.src, c.cur, 0))
 }
 
-func (s *cursorScanner) tagNameZone(zone CursorZone, prefix string) {
-	s.fill(zone, s.innermostTag(), "", prefix)
+func (c *tokenCursorClassifier) commentZone() {
+	c.fill(ZoneTopLevel, c.innermostTag(), "", "")
 }
 
-func (s *cursorScanner) goExprZone(enclosing, attr string, exprStart int, extra ...LocalBinding) {
-	s.fill(ZoneGoExpr, enclosing, attr, goPrefixBefore(s.src, exprStart, s.cur))
+func (c *tokenCursorClassifier) goExprZone(enclosing, attr string, exprStart int, extra ...LocalBinding) {
+	c.fill(ZoneGoExpr, enclosing, attr, goPrefixBeforeBytes(c.src, exprStart, c.cur))
 	if len(extra) > 0 {
-		s.ctx.LocalVars = append(append([]LocalBinding(nil), extra...), s.ctx.LocalVars...)
+		c.ctx.LocalVars = append(append([]LocalBinding(nil), extra...), c.ctx.LocalVars...)
 	}
 }
 
-func (s *cursorScanner) closingTag(i int) (int, bool) {
-	if s.cur < i+2 { // cursor between '<' and '/'
-		s.tagNameZone(ZoneTagOpen, "")
-		return 0, true
+func (c *tokenCursorClassifier) lineEndFrom(off int) int {
+	for off < len(c.src) && c.src[off] != '\n' {
+		off++
 	}
-	j := i + 2
-	for j < len(s.src) && isTagNameChar(s.src[j]) {
-		j++
-	}
-	name := string(s.src[i+2 : j])
-	if s.cur <= j {
-		s.fill(ZoneClosingTag, s.innermostTag(), "", string(s.src[i+2:s.cur]))
-		return 0, true
-	}
-	k := j
-	for k < len(s.src) && s.src[k] != '>' && s.src[k] != '\n' && s.src[k] != '<' {
-		k++
-	}
-	if s.cur <= k {
-		s.fill(ZoneClosingTag, s.innermostTag(), "", name)
-		return 0, true
-	}
-	for f := len(s.frames) - 1; f >= 0 && s.frames[f].isTag; f-- {
-		if s.frames[f].tag == name {
-			s.frames = s.frames[:f]
-			break
-		}
-	}
-	if k < len(s.src) && s.src[k] == '>' {
-		k++
-	}
-	return k, false
+	return off
 }
 
-func (s *cursorScanner) openTag(i int) (int, bool) {
-	nameStart := i + 1
-	j := nameStart
-	for j < len(s.src) && isTagNameChar(s.src[j]) {
-		j++
-	}
-	name := string(s.src[nameStart:j])
-	if s.cur <= j {
-		typed := string(s.src[nameStart:s.cur])
-		if strings.HasPrefix(typed, ":") {
-			s.tagNameZone(ZoneNamedSlotTag, typed[1:])
-		} else {
-			s.tagNameZone(ZoneTagOpen, typed)
-		}
-		return 0, true
-	}
-	if j < len(s.src) && s.src[j] == '[' {
-		close, _ := matchDelimBytes(s.src, j, '[', ']')
-		if s.cur <= close {
-			s.goExprZone(name, "", j+1)
-			return 0, true
-		}
-		j = close + 1
-	}
-	frame := cursorFrame{isTag: true, tag: name}
-	line := s.lineOf(i)
+func (c *tokenCursorClassifier) classifyBody() {
 	for {
-		for j < len(s.src) && isSpaceByte(s.src[j]) {
-			j++
+		tok, done := c.peek()
+		if done {
+			return
 		}
-		if s.cur <= j {
-			s.fill(ZoneAttrName, name, "", "")
-			return 0, true
+		if tok.Kind == TokEOF || c.cur < tok.Span.Start {
+			c.bodyZone()
+			return
 		}
-		if j >= len(s.src) {
-			return j, false
-		}
-		c := s.src[j]
-		switch {
-		case s.hasPrefixAt(j, "/>"):
-			return j + 2, false
-		case c == '>':
-			s.frames = append(s.frames, frame)
-			return j + 1, false
-		case c == '<' || c == '}':
-			return j, false // unterminated start tag: abandon it
-		case c == '@' && isDirectiveKeywordAt(s.src, j):
-			return j, false
-		case s.hasPrefixAt(j, "//"):
-			e := lineEndAt(s.src, j)
-			if s.cur <= e {
-				s.commentZone()
-				return 0, true
+
+		switch tok.Kind {
+		case TokStyleOpen:
+			if c.cur == tok.Span.Start {
+				c.bodyZone()
+				return
 			}
-			j = e
-			continue
+			if c.cur < tok.Span.End {
+				c.fill(ZoneTagOpen, c.innermostTag(), "", string(c.src[tok.Span.Start+1:c.cur]))
+				return
+			}
+			c.pos++
+			if c.peekRaw().Kind == TokStyleBody {
+				bodyTok := c.peekRaw()
+				c.pos++
+				hasClose := c.peekRaw().Kind == TokStyleClose
+				if c.cur <= bodyTok.Span.End {
+					c.classifyStyle(bodyTok.Span.Start)
+					return
+				}
+				if hasClose {
+					closeTok := c.peekRaw()
+					if c.cur < closeTok.Span.End {
+						if c.cur < closeTok.Span.Start+2 {
+							c.fill(ZoneTagOpen, c.innermostTag(), "", "")
+						} else {
+							end := min(c.cur, closeTok.Span.End-1)
+							c.fill(ZoneClosingTag, c.innermostTag(), "", string(c.src[closeTok.Span.Start+2:end]))
+						}
+						return
+					}
+					c.pos++
+				}
+			}
+
+		case TokTagCloseOpen:
+			if c.handleClosingTag() {
+				return
+			}
+
+		case TokTagOpen:
+			if c.handleOpeningTag() {
+				return
+			}
+
+		case TokDirIf, TokDirShow, TokDirElseIf, TokDirSwitch, TokDirKey, TokDirCase:
+			if c.handleCondDirective() {
+				return
+			}
+
+		case TokDirElse, TokDirEmpty, TokDirDefault:
+			if c.handleBareDirective() {
+				return
+			}
+
+		case TokDirFor:
+			if c.handleForDirective() {
+				return
+			}
+
+		case TokDirLet:
+			if c.handleLetDirective() {
+				return
+			}
+
+		case TokDirUnknown:
+			if c.cur == tok.Span.Start {
+				c.bodyZone()
+				return
+			}
+			if c.cur <= tok.Span.End {
+				c.fill(ZoneDirectiveHeader, c.innermostTag(), "", string(c.src[tok.Span.Start:c.cur]))
+				return
+			}
+			c.pos++
+
+		case TokLBrace:
+			if c.cur <= tok.Span.Start {
+				c.bodyZone()
+				return
+			}
+			c.pos++
+			c.frames = append(c.frames, cursorFrame{})
+
+		case TokRBrace:
+			if c.cur <= tok.Span.Start {
+				c.bodyZone()
+				return
+			}
+			c.pos++
+			if c.popBlock() {
+				c.ctx.Zone = ZoneTopLevel
+				c.ctx.Component = nil
+				c.ctx.LocalVars = nil
+				c.ctx.Prefix = wordBeforeBytes(c.src, c.cur, tok.Span.End)
+				return
+			}
+
+		default:
+			c.pos++
 		}
-		ns := j
-		for j < len(s.src) && isAttrNameByte(s.src[j]) {
-			j++
+	}
+}
+
+func (c *tokenCursorClassifier) handleClosingTag() bool {
+	openTok := c.peekRaw()
+	if c.cur == openTok.Span.Start {
+		c.bodyZone()
+		return true
+	}
+	if c.cur < openTok.Span.End { // between `<` and `/`
+		c.fill(ZoneTagOpen, c.innermostTag(), "", "")
+		return true
+	}
+	c.pos++
+
+	name := ""
+	nameEnd := openTok.Span.End
+	if c.peekRaw().Kind == TokTagName {
+		nt := c.peekRaw()
+		c.pos++
+		name = string(nt.Span.Slice(c.src))
+		nameEnd = nt.Span.End
+	}
+	if c.cur <= nameEnd {
+		c.fill(ZoneClosingTag, c.innermostTag(), "", string(c.src[openTok.Span.End:c.cur]))
+		return true
+	}
+
+	if c.peekRaw().Kind == TokTagEnd {
+		gt := c.peekRaw()
+		if c.cur <= gt.Span.Start {
+			c.fill(ZoneClosingTag, c.innermostTag(), "", name)
+			return true
 		}
-		if j == ns {
-			j++
-			continue
-		}
-		aname := string(s.src[ns:j])
-		if s.cur <= j {
-			s.fill(ZoneAttrName, name, "", string(s.src[ns:s.cur]))
-			return 0, true
-		}
-		k := j
-		for k < len(s.src) && isSpaceByte(s.src[k]) {
+		c.pos++
+	} else {
+		// Unclosed `</HB`: cursor stays in ZoneClosingTag until newline / `<`.
+		k := nameEnd
+		for k < len(c.src) && c.src[k] != '>' && c.src[k] != '\n' && c.src[k] != '<' {
 			k++
 		}
-		if k < len(s.src) && s.src[k] == '=' {
-			j = k + 1
-			for j < len(s.src) && (s.src[j] == ' ' || s.src[j] == '\t') {
-				j++
-			}
-			if s.cur <= j {
-				s.fill(ZoneAttrValue, name, aname, "")
-				return 0, true
-			}
-			if j < len(s.src) {
-				switch v := s.src[j]; {
-				case v == '"' || v == '`':
-					e := j + 1
-					for e < len(s.src) && s.src[e] != v && (v == '`' || s.src[e] != '\n') {
-						if s.src[e] == '\\' && v == '"' {
-							e++
-						}
-						e++
-					}
-					if e > len(s.src) {
-						e = len(s.src)
-					}
-					if s.cur <= e {
-						s.fill(ZoneAttrValue, name, aname, string(s.src[j+1:s.cur]))
-						return 0, true
-					}
-					j = e + 1
-				case v == '{':
-					close, terminated := matchDelimBytes(s.src, j, '{', '}')
-					if s.cur <= close {
-						var extra []LocalBinding
-						if strings.HasPrefix(aname, "@") && !strings.HasPrefix(aname, "@transition") && !strings.HasPrefix(aname, "@tween:") {
-							extra = append(extra, LocalBinding{Name: "$event", Detail: "payload of " + aname, Line: s.lineOf(ns)})
-						}
-						s.goExprZone(name, aname, j+1, extra...)
-						return 0, true
-					}
-					if terminated {
-						j = close + 1
-					} else {
-						j = close
-					}
-				default:
-					e := j
-					for e < len(s.src) && !isSpaceByte(s.src[e]) && s.src[e] != '>' && !s.hasPrefixAt(e, "/>") {
-						e++
-					}
-					if s.cur <= e {
-						s.fill(ZoneAttrValue, name, aname, string(s.src[j:s.cur]))
-						return 0, true
-					}
-					j = e
-				}
-			}
-		}
-		if strings.HasPrefix(aname, "let:") && len(aname) > 4 {
-			frame.bindings = append(frame.bindings, LocalBinding{
-				Name: aname[4:], Detail: "scoped slot context of <" + name + ">", Line: line,
-			})
-		}
-	}
-}
-
-func (s *cursorScanner) directive(i int) (int, bool) {
-	j := i + 1
-	for j < len(s.src) && isIdentChar(s.src[j]) {
-		j++
-	}
-	kw := string(s.src[i+1 : j])
-	if s.cur <= j {
-		s.fill(ZoneDirectiveHeader, s.innermostTag(), "", string(s.src[i:s.cur]))
-		return 0, true
-	}
-	switch kw {
-	case "if", "show", "switch", "key":
-		return s.headerBlock(j, "@"+kw, "{", nil)
-	case "else":
-		k := skipSpaces(s.src, j)
-		if s.hasPrefixAt(k, "if") && (k+2 >= len(s.src) || !isIdentChar(s.src[k+2])) {
-			if s.cur <= k+2 {
-				s.fill(ZoneDirectiveHeader, s.innermostTag(), "", string(s.src[i:s.cur]))
-				return 0, true
-			}
-			return s.headerBlock(k+2, "@else if", "{", nil)
-		}
-		return s.headerBlock(j, "@else", "{", nil)
-	case "empty", "default":
-		return s.headerBlock(j, "@"+kw, "{:", nil)
-	case "case":
-		return s.headerBlock(j, "@case", "{:", nil)
-	case "for":
-		return s.forDirective(i, j)
-	case "let":
-		return s.letDirective(i, j)
-	}
-	return j, false
-}
-
-// headerBlock scans a directive header from j up to a stop byte at depth 0;
-// a '{' stop pushes a block frame carrying bindings.
-func (s *cursorScanner) headerBlock(j int, label, stops string, bindings []LocalBinding) (int, bool) {
-	stop, found := scanToStop(s.src, j, stops)
-	if s.cur <= stop {
-		if label == "@else" || label == "@empty" || label == "@default" {
-			s.bodyZone()
-		} else {
-			s.goExprZone(s.innermostTag(), label, j)
-		}
-		return 0, true
-	}
-	if !found {
-		return stop, false
-	}
-	if s.src[stop] == '{' {
-		s.frames = append(s.frames, cursorFrame{bindings: bindings})
-	}
-	return stop + 1, false
-}
-
-func (s *cursorScanner) forDirective(at, j int) (int, bool) {
-	k := skipSpaces(s.src, j)
-	if k >= len(s.src) || s.src[k] != '(' {
-		return s.headerBlock(j, "@for", "{", nil)
-	}
-	close, terminated := matchDelimBytes(s.src, k, '(', ')')
-	header := string(s.src[k+1 : min(close, len(s.src))])
-	line := s.lineOf(at)
-	var bindings []LocalBinding
-	itemVar, itemsExpr := "", ""
-	left := header
-	semi := indexTopLevelByte(header, ';')
-	if semi >= 0 {
-		left = header[:semi]
-	}
-	if v, e, ok := splitKeywordPair(strings.TrimSpace(left), "of"); ok {
-		itemVar, itemsExpr = v, e
-	}
-	if itemVar != "" {
-		bindings = append(bindings, LocalBinding{Name: itemVar, Detail: "item of " + itemsExpr, Line: line})
-	}
-	for _, iv := range [...][2]string{{"$index", "int"}, {"$count", "int"}, {"$first", "bool"}, {"$last", "bool"}, {"$even", "bool"}, {"$odd", "bool"}} {
-		bindings = append(bindings, LocalBinding{Name: iv[0], Detail: iv[1], Line: line})
-	}
-	if s.cur <= close {
-		var extra []LocalBinding
-		if semi >= 0 && s.cur > k+1+semi {
-			extra = bindings // the track clause sees the row variables
-		}
-		s.goExprZone(s.innermostTag(), "@for", k+1, extra...)
-		return 0, true
-	}
-	next := close
-	if terminated {
-		next = close + 1
-	}
-	return s.headerBlock(next, "@for", "{", bindings)
-}
-
-func (s *cursorScanner) letDirective(at, j int) (int, bool) {
-	k := skipSpaces(s.src, j)
-	ns := k
-	for k < len(s.src) && isIdentChar(s.src[k]) {
-		k++
-	}
-	name := string(s.src[ns:k])
-	eq := k
-	for eq < len(s.src) && s.src[eq] != '=' && s.src[eq] != '\n' {
-		eq++
-	}
-	if s.cur <= eq {
-		s.fill(ZoneDirectiveHeader, s.innermostTag(), "@let", string(s.src[ns:min(s.cur, k)]))
-		return 0, true
-	}
-	if eq >= len(s.src) || s.src[eq] != '=' {
-		return eq, false
-	}
-	typeExpr := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(s.src[k:eq])), ":"))
-	end, _ := scanToStop(s.src, eq+1, "\n;}")
-	if s.cur <= end {
-		s.goExprZone(s.innermostTag(), "@let", eq+1)
-		return 0, true
-	}
-	detail := typeExpr
-	if detail == "" {
-		detail = "= " + strings.TrimSpace(string(s.src[eq+1:end]))
-	}
-	if name != "" && len(s.frames) > 0 {
-		top := &s.frames[len(s.frames)-1]
-		top.bindings = append(top.bindings, LocalBinding{Name: name, Detail: detail, Line: s.lineOf(at)})
-	}
-	if end < len(s.src) && s.src[end] == ';' {
-		end++
-	}
-	return end, false
-}
-
-func (s *cursorScanner) styleZone(bodyStart int) {
-	depth := 0
-	stmtStart := bodyStart
-	inValue := false
-	key := ""
-	valStart := 0
-	for k := bodyStart; k < s.cur; k++ {
-		c := s.src[k]
-		if c == '"' || c == '`' {
-			e := skipLiteralBytes(s.src, k)
-			if s.cur < e {
-				break
-			}
-			k = e - 1
-			continue
-		}
-		if c == '/' && k+1 < len(s.src) && s.src[k+1] == '/' {
-			e := lineEndAt(s.src, k)
-			if s.cur <= e {
-				s.fill(ZoneTopLevel, "style", "", "")
-				return
-			}
-			k = e - 1
-			continue
-		}
-		if c == '/' && k+1 < len(s.src) && s.src[k+1] == '*' {
-			e := indexFrom(s.src, k+2, "*/")
-			if e < 0 || s.cur < e+2 {
-				s.fill(ZoneTopLevel, "style", "", "")
-				return
-			}
-			k = e + 1
-			continue
-		}
-		switch c {
-		case '{':
-			depth++
-			stmtStart, inValue = k+1, false
-		case '}':
-			if depth > 0 {
-				depth--
-			}
-			stmtStart, inValue = k+1, false
-		case ';', '\n':
-			stmtStart, inValue = k+1, false
-		case ':':
-			if depth >= 1 && !inValue {
-				seg := strings.TrimSpace(string(s.src[stmtStart:k]))
-				if !strings.HasPrefix(seg, "&") {
-					inValue, key, valStart = true, seg, k+1
-				}
-			}
-		}
-	}
-	seg := strings.TrimLeft(string(s.src[stmtStart:s.cur]), " \t\r\n")
-	switch {
-	case depth == 0:
-		f := lastField(seg)
-		s.fill(ZoneStyleSelector, "style", "", strings.TrimPrefix(f, "."))
-	case strings.HasPrefix(seg, "&"):
-		s.fill(ZoneStyleSelector, "style", "&", strings.TrimPrefix(strings.TrimPrefix(seg, "&"), ":"))
-	case inValue:
-		s.fill(ZoneStylePropValue, "style", key, lastField(string(s.src[valStart:s.cur])))
-	default:
-		attr := ""
-		if depth >= 2 {
-			attr = "pseudo"
-		}
-		s.fill(ZoneStylePropKey, "style", attr, strings.TrimSpace(seg))
-	}
-}
-
-func lastField(s string) string {
-	f := strings.Fields(s)
-	if len(f) == 0 || strings.HasSuffix(s, " ") || strings.HasSuffix(s, "\t") {
-		return ""
-	}
-	return f[len(f)-1]
-}
-
-// scanToStop returns the index of the first stop byte at paren/bracket/brace
-// depth 0 (Go literal aware) and true, or the index where an unterminated header
-// should end (a newline followed by a tag/directive/closing brace, or EOF) and false.
-func scanToStop(src []byte, j int, stops string) (int, bool) {
-	depth := 0
-	for i := j; i < len(src); {
-		c := src[i]
-		if c == '"' || c == '\'' || c == '`' {
-			i = skipLiteralBytes(src, i)
-			continue
-		}
-		if depth == 0 && strings.IndexByte(stops, c) >= 0 {
-			return i, true
-		}
-		switch c {
-		case '(', '[', '{':
-			depth++
-		case ')', ']', '}':
-			if depth > 0 {
-				depth--
-			} else {
-				return i, false
-			}
-		case '\n':
-			if startsMarkupLine(src, i+1) {
-				return i, false
-			}
-		}
-		i++
-	}
-	return len(src), false
-}
-
-// matchDelimBytes returns the index of the delimiter closing src[open] and true;
-// for an unterminated delimiter it returns the newline before the next markup
-// line (or EOF) and false.
-func matchDelimBytes(src []byte, open int, oc, cc byte) (int, bool) {
-	depth := 0
-	for i := open; i < len(src); {
-		c := src[i]
-		if c == '"' || c == '\'' || c == '`' {
-			i = skipLiteralBytes(src, i)
-			continue
-		}
-		if c == '/' && i+1 < len(src) && src[i+1] == '/' {
-			i = lineEndAt(src, i)
-			continue
-		}
-		switch c {
-		case oc:
-			depth++
-		case cc:
-			depth--
-			if depth == 0 {
-				return i, true
-			}
-		case '\n':
-			if startsMarkupLine(src, i+1) {
-				return i, false
-			}
-		}
-		i++
-	}
-	return len(src), false
-}
-
-// startsMarkupLine reports whether the line starting at i begins (after
-// indentation) with a tag `<X`, `</`, `<:`, or a control-flow directive.
-func startsMarkupLine(src []byte, i int) bool {
-	for i < len(src) && (src[i] == ' ' || src[i] == '\t' || src[i] == '\r') {
-		i++
-	}
-	if i >= len(src) {
-		return false
-	}
-	if src[i] == '<' && i+1 < len(src) {
-		n := src[i+1]
-		return n == '/' || n == ':' || (n >= 'A' && n <= 'Z') || (n >= 'a' && n <= 'z')
-	}
-	return src[i] == '@' && isDirectiveKeywordAt(src, i)
-}
-
-func isDirectiveKeywordAt(src []byte, i int) bool {
-	for _, kw := range [...]string{"@if", "@show", "@else", "@for", "@empty", "@switch", "@case", "@default", "@key", "@let"} {
-		if i+len(kw) <= len(src) && string(src[i:i+len(kw)]) == kw && (i+len(kw) == len(src) || !isIdentChar(src[i+len(kw)])) {
+		if c.cur <= k {
+			c.fill(ZoneClosingTag, c.innermostTag(), "", name)
 			return true
+		}
+	}
+
+	for f := len(c.frames) - 1; f >= 0 && c.frames[f].isTag; f-- {
+		if c.frames[f].tag == name {
+			c.frames = c.frames[:f]
+			break
 		}
 	}
 	return false
 }
 
-func skipLiteralBytes(src []byte, i int) int {
-	q := src[i]
-	i++
-	for i < len(src) {
-		c := src[i]
-		if q != '`' && c == '\\' {
-			i += 2
+func (c *tokenCursorClassifier) handleOpeningTag() bool {
+	openTok := c.peekRaw()
+	if c.cur == openTok.Span.Start {
+		c.bodyZone()
+		return true
+	}
+	c.pos++
+
+	if c.peekRaw().Kind != TokTagName {
+		if c.cur == openTok.Span.End {
+			c.fill(ZoneTagOpen, c.innermostTag(), "", "")
+			return true
+		}
+		return false
+	}
+
+	tagTok := c.peekRaw()
+	c.pos++
+	name := string(tagTok.Span.Slice(c.src))
+	if c.cur <= tagTok.Span.End {
+		typed := string(c.src[openTok.Span.End:c.cur])
+		if strings.HasPrefix(typed, ":") {
+			c.fill(ZoneNamedSlotTag, c.innermostTag(), "", typed[1:])
+		} else {
+			c.fill(ZoneTagOpen, c.innermostTag(), "", typed)
+		}
+		return true
+	}
+
+	// Optional `[TypeArgs]`
+	if c.peekRaw().Kind == TokLBracket {
+		lb := c.peekRaw()
+		c.pos++
+		closeEnd := lb.Span.End
+		unterminated := true
+		if c.peekRaw().Kind == TokGoType {
+			gt := c.peekRaw()
+			c.pos++
+			closeEnd = gt.Span.End
+			unterminated = gt.Flags&TokenFlagUnterminated != 0
+		}
+		if c.peekRaw().Kind == TokRBracket {
+			rb := c.peekRaw()
+			c.pos++
+			closeEnd = rb.Span.Start
+			unterminated = false
+		}
+		if c.cur <= closeEnd || (unterminated && c.cur <= c.lineEndFrom(closeEnd)) {
+			c.goExprZone(name, "", lb.Span.End)
+			return true
+		}
+	}
+
+	tagLine, _ := c.li.LineCol(openTok.Span.Start)
+	frame := cursorFrame{isTag: true, tag: name}
+	lastTagOff := tagTok.Span.End
+
+	for {
+		// Check comments inside open tag first
+		for c.pos < c.endIdx && c.toks[c.pos].Kind == TokComment {
+			ct := c.toks[c.pos]
+			if c.cur <= ct.Span.Start {
+				c.fill(ZoneAttrName, name, "", "")
+				return true
+			}
+			if isCursorInCommentSpan(c.src, ct.Span, ct.Flags, c.cur) {
+				c.commentZone()
+				return true
+			}
+			lastTagOff = ct.Span.End
+			c.pos++
+		}
+
+		nxt := c.peekRaw()
+		switch nxt.Kind {
+		case TokTagSelfClose:
+			if c.cur <= nxt.Span.Start {
+				c.fill(ZoneAttrName, name, "", "")
+				return true
+			}
+			c.pos++
+			return false
+
+		case TokTagEnd:
+			if c.cur <= nxt.Span.Start {
+				c.fill(ZoneAttrName, name, "", "")
+				return true
+			}
+			c.pos++
+			c.frames = append(c.frames, frame)
+			return false
+
+		case TokAttrName, TokIllegal:
+			if c.cur < nxt.Span.Start {
+				c.fill(ZoneAttrName, name, "", "")
+				return true
+			}
+			c.pos++
+			lastTagOff = nxt.Span.End
+			if nxt.Kind == TokIllegal {
+				if c.cur <= nxt.Span.End {
+					c.fill(ZoneAttrName, name, "", "")
+					return true
+				}
+				continue
+			}
+
+			aname := string(nxt.Span.Slice(c.src))
+			if c.cur <= nxt.Span.End {
+				c.fill(ZoneAttrName, name, "", string(c.src[nxt.Span.Start:c.cur]))
+				return true
+			}
+
+			// Skip any inline comments before `=`
+			for c.pos < c.endIdx && c.toks[c.pos].Kind == TokComment {
+				ct := c.toks[c.pos]
+				if isCursorInCommentSpan(c.src, ct.Span, ct.Flags, c.cur) {
+					c.commentZone()
+					return true
+				}
+				c.pos++
+			}
+
+			if c.peekRaw().Kind == TokAssign {
+				eq := c.peekRaw()
+				if c.cur < eq.Span.Start {
+					c.fill(ZoneAttrName, name, "", "")
+					return true
+				}
+				c.pos++
+				lastTagOff = eq.Span.End
+
+				valStartWS := eq.Span.End
+				for valStartWS < len(c.src) && (c.src[valStartWS] == ' ' || c.src[valStartWS] == '\t') {
+					valStartWS++
+				}
+
+				vt := c.peekRaw()
+				switch vt.Kind {
+				case TokString:
+					if c.cur <= vt.Span.Start {
+						c.fill(ZoneAttrValue, name, aname, "")
+						return true
+					}
+					c.pos++
+					lastTagOff = vt.Span.End
+					inEnd := vt.Span.End - 1
+					if vt.Flags&TokenFlagUnterminated != 0 {
+						inEnd = vt.Span.End
+					}
+					if c.cur <= inEnd {
+						c.fill(ZoneAttrValue, name, aname, string(c.src[vt.Span.Start+1:c.cur]))
+						return true
+					}
+
+				case TokGoExpr:
+					if c.cur <= vt.Span.Start {
+						c.fill(ZoneAttrValue, name, aname, "")
+						return true
+					}
+					c.pos++
+					lastTagOff = vt.Span.End
+					inEnd := vt.Span.End - 1
+					if vt.Flags&TokenFlagUnterminated != 0 {
+						inEnd = min(c.lineEndFrom(vt.Span.End), c.peekRaw().Span.Start)
+					}
+					if c.cur <= inEnd {
+						var extra []LocalBinding
+						if strings.HasPrefix(aname, "@") && !strings.HasPrefix(aname, "@transition") && !strings.HasPrefix(aname, "@tween:") {
+							attrLine, _ := c.li.LineCol(nxt.Span.Start)
+							extra = append(extra, LocalBinding{Name: "$event", Detail: "payload of " + aname, Line: attrLine})
+						}
+						c.goExprZone(name, aname, vt.Span.Start+1, extra...)
+						return true
+					}
+
+				case TokAttrBare:
+					if c.cur < vt.Span.Start {
+						c.fill(ZoneAttrValue, name, aname, "")
+						return true
+					}
+					c.pos++
+					lastTagOff = vt.Span.End
+					if c.cur <= vt.Span.End {
+						c.fill(ZoneAttrValue, name, aname, string(c.src[vt.Span.Start:c.cur]))
+						return true
+					}
+
+				default:
+					if c.cur <= valStartWS {
+						c.fill(ZoneAttrValue, name, aname, "")
+						return true
+					}
+				}
+			}
+
+			if strings.HasPrefix(aname, "let:") && len(aname) > 4 {
+				frame.bindings = append(frame.bindings, LocalBinding{
+					Name:   aname[4:],
+					Detail: "scoped slot context of <" + name + ">",
+					Line:   tagLine,
+				})
+			}
+
+		default:
+			// Unterminated start tag hit `<`, `</`, `}`, `@directive`, `component`, or EOF!
+			// If cursor still sits inside this open tag before that boundary token, it's ZoneAttrName.
+			if c.cur <= nxt.Span.Start && c.cur >= lastTagOff {
+				// Only stay in ZoneAttrName if no `<` or `}` lies between lastTagOff and c.cur.
+				c.fill(ZoneAttrName, name, "", "")
+				return true
+			}
+			return false
+		}
+	}
+}
+
+func directiveLabel(k TemplateTokenKind) string {
+	switch k {
+	case TokDirIf:
+		return "@if"
+	case TokDirShow:
+		return "@show"
+	case TokDirElseIf:
+		return "@else if"
+	case TokDirElse:
+		return "@else"
+	case TokDirFor:
+		return "@for"
+	case TokDirEmpty:
+		return "@empty"
+	case TokDirSwitch:
+		return "@switch"
+	case TokDirCase:
+		return "@case"
+	case TokDirDefault:
+		return "@default"
+	case TokDirKey:
+		return "@key"
+	case TokDirLet:
+		return "@let"
+	default:
+		return ""
+	}
+}
+
+func (c *tokenCursorClassifier) handleCondDirective() bool {
+	dirTok := c.peekRaw()
+	if c.cur == dirTok.Span.Start {
+		c.bodyZone()
+		return true
+	}
+	if c.cur <= dirTok.Span.End {
+		c.fill(ZoneDirectiveHeader, c.innermostTag(), "", string(c.src[dirTok.Span.Start:c.cur]))
+		return true
+	}
+	c.pos++
+	label := directiveLabel(dirTok.Kind)
+
+	exprEnd := dirTok.Span.End
+	unterminated := false
+	if c.peekRaw().Kind == TokGoExpr {
+		et := c.peekRaw()
+		c.pos++
+		exprEnd = et.Span.End
+		unterminated = et.Flags&TokenFlagUnterminated != 0
+	}
+
+	// Check comments between condition and `{` / `:`
+	for c.pos < c.endIdx && c.toks[c.pos].Kind == TokComment {
+		ct := c.toks[c.pos]
+		if isCursorInCommentSpan(c.src, ct.Span, ct.Flags, c.cur) {
+			c.commentZone()
+			return true
+		}
+		if c.cur < ct.Span.Start {
+			c.goExprZone(c.innermostTag(), label, dirTok.Span.End)
+			return true
+		}
+		c.pos++
+	}
+
+	nxt := c.peekRaw()
+	if nxt.Kind == TokLBrace || (dirTok.Kind == TokDirCase && nxt.Kind == TokColon) {
+		if c.cur <= nxt.Span.Start {
+			c.goExprZone(c.innermostTag(), label, dirTok.Span.End)
+			return true
+		}
+		c.pos++
+		if nxt.Kind == TokLBrace {
+			c.frames = append(c.frames, cursorFrame{})
+		}
+		return false
+	}
+
+	stop := c.lineEndFrom(exprEnd)
+	if nxt.Span.Start < stop {
+		stop = nxt.Span.Start
+	}
+	if unterminated && exprEnd > stop {
+		stop = exprEnd
+	}
+	if c.cur <= stop {
+		c.goExprZone(c.innermostTag(), label, dirTok.Span.End)
+		return true
+	}
+	return false
+}
+
+func (c *tokenCursorClassifier) handleBareDirective() bool {
+	dirTok := c.peekRaw()
+	if c.cur == dirTok.Span.Start {
+		c.bodyZone()
+		return true
+	}
+	if c.cur <= dirTok.Span.End {
+		c.fill(ZoneDirectiveHeader, c.innermostTag(), "", string(c.src[dirTok.Span.Start:c.cur]))
+		return true
+	}
+	c.pos++
+
+	for c.pos < c.endIdx && c.toks[c.pos].Kind == TokComment {
+		ct := c.toks[c.pos]
+		if isCursorInCommentSpan(c.src, ct.Span, ct.Flags, c.cur) {
+			c.commentZone()
+			return true
+		}
+		c.pos++
+	}
+
+	nxt := c.peekRaw()
+	if nxt.Kind == TokLBrace || (dirTok.Kind == TokDirDefault && nxt.Kind == TokColon) {
+		if c.cur <= nxt.Span.Start {
+			c.bodyZone()
+			return true
+		}
+		c.pos++
+		if nxt.Kind == TokLBrace {
+			c.frames = append(c.frames, cursorFrame{})
+		}
+	}
+	return false
+}
+
+func (c *tokenCursorClassifier) handleForDirective() bool {
+	dirTok := c.peekRaw()
+	if c.cur == dirTok.Span.Start {
+		c.bodyZone()
+		return true
+	}
+	if c.cur <= dirTok.Span.End {
+		c.fill(ZoneDirectiveHeader, c.innermostTag(), "", string(c.src[dirTok.Span.Start:c.cur]))
+		return true
+	}
+	c.pos++
+
+	for c.pos < c.endIdx && c.toks[c.pos].Kind == TokComment {
+		ct := c.toks[c.pos]
+		if isCursorInCommentSpan(c.src, ct.Span, ct.Flags, c.cur) {
+			c.commentZone()
+			return true
+		}
+		c.pos++
+	}
+
+	if c.peekRaw().Kind != TokLParen {
+		stop := c.lineEndFrom(dirTok.Span.End)
+		if c.peekRaw().Span.Start < stop {
+			stop = c.peekRaw().Span.Start
+		}
+		if c.cur <= stop {
+			c.goExprZone(c.innermostTag(), "@for", dirTok.Span.End)
+			return true
+		}
+		return false
+	}
+
+	lp := c.peekRaw()
+	if c.cur <= lp.Span.Start {
+		c.goExprZone(c.innermostTag(), "@for", dirTok.Span.End)
+		return true
+	}
+	c.pos++
+
+	var firstClause Span
+	hasFirst := false
+	semiOff := -1
+	lastOff := lp.Span.End
+
+	for c.peekRaw().Kind == TokBlockParam || c.peekRaw().Kind == TokSemi {
+		t := c.peekRaw()
+		c.pos++
+		lastOff = t.Span.End
+		if t.Kind == TokSemi {
+			if semiOff < 0 {
+				semiOff = t.Span.Start
+			}
 			continue
 		}
-		if c == q {
-			return i + 1
+		if !hasFirst {
+			firstClause = t.Span
+			hasFirst = true
 		}
-		if q != '`' && c == '\n' {
-			return i // unterminated interpreted literal ends at newline
+	}
+
+	line, _ := c.li.LineCol(dirTok.Span.Start)
+	var bindings []LocalBinding
+	if hasFirst {
+		if v, e, ok := splitKeywordPair(strings.TrimSpace(string(firstClause.Slice(c.src))), "of"); ok && v != "" {
+			bindings = append(bindings, LocalBinding{Name: v, Detail: "item of " + e, Line: line})
 		}
-		i++
 	}
-	return len(src)
+	for _, iv := range [...][2]string{
+		{"$index", "int"}, {"$count", "int"}, {"$first", "bool"},
+		{"$last", "bool"}, {"$even", "bool"}, {"$odd", "bool"},
+	} {
+		bindings = append(bindings, LocalBinding{Name: iv[0], Detail: iv[1], Line: line})
+	}
+
+	hasCloseParen := false
+	closeParenStart := c.lineEndFrom(lastOff)
+	if c.peekRaw().Kind == TokRParen {
+		rp := c.peekRaw()
+		c.pos++
+		hasCloseParen = true
+		closeParenStart = rp.Span.Start
+		lastOff = rp.Span.End
+	} else if c.peekRaw().Span.Start < closeParenStart {
+		closeParenStart = c.peekRaw().Span.Start
+	}
+
+	if c.cur <= closeParenStart {
+		var extra []LocalBinding
+		if semiOff >= 0 && c.cur > semiOff {
+			extra = bindings
+		}
+		c.goExprZone(c.innermostTag(), "@for", lp.Span.End, extra...)
+		return true
+	}
+	if !hasCloseParen {
+		return false
+	}
+
+	for c.pos < c.endIdx && c.toks[c.pos].Kind == TokComment {
+		ct := c.toks[c.pos]
+		if isCursorInCommentSpan(c.src, ct.Span, ct.Flags, c.cur) {
+			c.commentZone()
+			return true
+		}
+		c.pos++
+	}
+	if c.peekRaw().Kind == TokLBrace {
+		lb := c.peekRaw()
+		if c.cur <= lb.Span.Start {
+			c.goExprZone(c.innermostTag(), "@for", lastOff)
+			return true
+		}
+		c.pos++
+		c.frames = append(c.frames, cursorFrame{bindings: bindings})
+	}
+	return false
 }
 
-func lineEndAt(src []byte, i int) int {
-	for i < len(src) && src[i] != '\n' {
-		i++
+func (c *tokenCursorClassifier) handleLetDirective() bool {
+	dirTok := c.peekRaw()
+	if c.cur == dirTok.Span.Start {
+		c.bodyZone()
+		return true
 	}
-	return i
+	if c.cur <= dirTok.Span.End {
+		c.fill(ZoneDirectiveHeader, c.innermostTag(), "", string(c.src[dirTok.Span.Start:c.cur]))
+		return true
+	}
+	c.pos++
+
+	letLine, _ := c.li.LineCol(dirTok.Span.Start)
+	var name string
+	nameSpan := Span{Start: dirTok.Span.End, End: dirTok.Span.End}
+	if c.peekRaw().Kind == TokIdent && c.peekRaw().Flags&TokenFlagNewlineBefore == 0 {
+		nt := c.peekRaw()
+		c.pos++
+		name = string(nt.Span.Slice(c.src))
+		nameSpan = nt.Span
+	}
+
+	var typeStr string
+	if c.peekRaw().Kind == TokColon && c.peekRaw().Flags&TokenFlagNewlineBefore == 0 {
+		c.pos++
+	}
+	if c.peekRaw().Kind == TokGoType && c.peekRaw().Flags&TokenFlagNewlineBefore == 0 {
+		gt := c.peekRaw()
+		c.pos++
+		typeStr = strings.TrimSpace(string(gt.Span.Slice(c.src)))
+	}
+
+	var eqSpan Span
+	hasEq := false
+	if (c.peekRaw().Kind == TokAssign || c.peekRaw().Kind == TokColonAssign) && c.peekRaw().Flags&TokenFlagNewlineBefore == 0 {
+		eqSpan = c.peekRaw().Span
+		hasEq = true
+		c.pos++
+	}
+
+	if !hasEq {
+		lineEnd := c.lineEndFrom(max(dirTok.Span.End, nameSpan.End))
+		if c.cur <= lineEnd {
+			pref := ""
+			if name != "" && c.cur >= nameSpan.Start {
+				pref = string(c.src[nameSpan.Start:min(c.cur, nameSpan.End)])
+			}
+			c.fill(ZoneDirectiveHeader, c.innermostTag(), "@let", pref)
+			return true
+		}
+		return false
+	}
+
+	if c.cur < eqSpan.End {
+		pref := ""
+		if name != "" && c.cur >= nameSpan.Start {
+			pref = string(c.src[nameSpan.Start:min(c.cur, nameSpan.End)])
+		}
+		c.fill(ZoneDirectiveHeader, c.innermostTag(), "@let", pref)
+		return true
+	}
+
+	var exprSpan Span
+	exprStop := c.lineEndFrom(eqSpan.End)
+	if c.peekRaw().Kind == TokGoExpr {
+		et := c.peekRaw()
+		c.pos++
+		exprSpan = et.Span
+		if et.Span.End > exprStop {
+			exprStop = et.Span.End
+		}
+	}
+	if c.peekRaw().Kind == TokSemi {
+		st := c.peekRaw()
+		exprStop = st.Span.Start
+		c.pos++
+	} else if c.peekRaw().Span.Start < exprStop {
+		exprStop = c.peekRaw().Span.Start
+	}
+
+	if c.cur <= exprStop {
+		c.goExprZone(c.innermostTag(), "@let", eqSpan.End)
+		return true
+	}
+
+	detail := typeStr
+	if detail == "" {
+		detail = "= " + strings.TrimSpace(string(exprSpan.Slice(c.src)))
+	}
+	if name != "" && len(c.frames) > 0 {
+		top := &c.frames[len(c.frames)-1]
+		top.bindings = append(top.bindings, LocalBinding{Name: name, Detail: detail, Line: letLine})
+	}
+	return false
 }
 
-func indexFrom(src []byte, from int, sub string) int {
-	if from > len(src) {
-		return -1
+// classifyStyle classifies a cursor inside `<style>...</style>` using TokenizeStyle
+// over `[bodyStart, c.cur)`.
+func (c *tokenCursorClassifier) classifyStyle(bodyStart int) {
+	stoks := TokenizeStyle(c.src, Span{Start: bodyStart, End: c.cur})
+	if len(stoks) == 0 {
+		c.fill(ZoneStyleSelector, "style", "", "")
+		return
 	}
-	k := strings.Index(string(src[from:]), sub)
-	if k < 0 {
-		return -1
+	// Trailing EOF is always stoks[len(stoks)-1].
+	nonEOF := stoks[:len(stoks)-1]
+	if len(nonEOF) > 0 {
+		last := nonEOF[len(nonEOF)-1]
+		if last.Kind == StyleTokComment && isCursorInCommentSpan(c.src, last.Span, last.Flags, c.cur) {
+			c.fill(ZoneTopLevel, "style", "", "")
+			return
+		}
 	}
-	return from + k
+
+	depth := 0
+	stmtStart := 0
+	colonIdx := -1
+	for i, t := range nonEOF {
+		if t.Kind == StyleTokComment {
+			continue
+		}
+		switch t.Kind {
+		case StyleTokLBrace:
+			depth++
+			stmtStart = i + 1
+			colonIdx = -1
+		case StyleTokRBrace:
+			if depth > 0 {
+				depth--
+			}
+			stmtStart = i + 1
+			colonIdx = -1
+		case StyleTokSemi, StyleTokNewline:
+			stmtStart = i + 1
+			colonIdx = -1
+		case StyleTokColon:
+			if depth >= 1 && colonIdx < 0 {
+				// First non-comment token of statement must not be `&` (`&:hover`)
+				firstKind := StyleTokEOF
+				for k := stmtStart; k < i; k++ {
+					if nonEOF[k].Kind != StyleTokComment {
+						firstKind = nonEOF[k].Kind
+						break
+					}
+				}
+				if firstKind != StyleTokAmp {
+					colonIdx = i
+				}
+			}
+		}
+	}
+
+	// Collect non-comment tokens of the active statement up to c.cur.
+	var stmt []StyleToken
+	for k := stmtStart; k < len(nonEOF); k++ {
+		if nonEOF[k].Kind != StyleTokComment {
+			stmt = append(stmt, nonEOF[k])
+		}
+	}
+
+	var trailing StyleToken
+	hasTrailing := false
+	if len(stmt) > 0 && stmt[len(stmt)-1].Span.End == c.cur {
+		trailing = stmt[len(stmt)-1]
+		hasTrailing = true
+	}
+
+	switch {
+	case depth == 0:
+		pref := ""
+		if hasTrailing {
+			switch trailing.Kind {
+			case StyleTokClass:
+				pref = strings.TrimPrefix(string(trailing.Span.Slice(c.src)), ".")
+			case StyleTokDot:
+				pref = ""
+			default:
+				pref = string(trailing.Span.Slice(c.src))
+			}
+		}
+		c.fill(ZoneStyleSelector, "style", "", pref)
+
+	case len(stmt) > 0 && stmt[0].Kind == StyleTokAmp:
+		pref := ""
+		if hasTrailing && trailing.Kind == StyleTokIdent {
+			pref = string(trailing.Span.Slice(c.src))
+		}
+		c.fill(ZoneStyleSelector, "style", "&", pref)
+
+	case colonIdx >= 0:
+		key := ""
+		for k := stmtStart; k < colonIdx; k++ {
+			if nonEOF[k].Kind != StyleTokComment {
+				key += string(nonEOF[k].Span.Slice(c.src))
+			}
+		}
+		key = strings.TrimSpace(key)
+		pref := ""
+		if hasTrailing && trailing.Span.Start > nonEOF[colonIdx].Span.End-1 && trailing.Kind != StyleTokColon {
+			pref = string(trailing.Span.Slice(c.src))
+		}
+		c.fill(ZoneStylePropValue, "style", key, pref)
+
+	default:
+		attr := ""
+		if depth >= 2 {
+			attr = "pseudo"
+		}
+		pref := ""
+		if hasTrailing {
+			pref = string(trailing.Span.Slice(c.src))
+		}
+		c.fill(ZoneStylePropKey, "style", attr, pref)
+	}
 }
 
-func skipSpaces(src []byte, i int) int {
-	for i < len(src) && isSpaceByte(src[i]) {
-		i++
-	}
-	return i
-}
-
-func isSpaceByte(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
-
-func isTagNameChar(c byte) bool { return isIdentChar(c) || c == '.' || c == ':' }
-
-func isAttrNameByte(c byte) bool {
-	return isIdentChar(c) || c == ':' || c == '-' || c == '@' || c == '.' || c == '$'
-}
-
-// wordBefore returns the run of identifier-ish bytes ([A-Za-z0-9_.$@:-])
-// immediately before off (not crossing min).
-func wordBefore(src []byte, off, min int) string {
-	j := off
-	for j > min && (isIdentChar(src[j-1]) || strings.IndexByte(".$@:-", src[j-1]) >= 0) {
+func wordBeforeBytes(src []byte, cur, minOff int) string {
+	j := cur
+	for j > minOff && (isIdentChar(src[j-1]) || strings.IndexByte(".$@:-", src[j-1]) >= 0) {
 		j--
 	}
-	return string(src[j:off])
+	return string(src[j:cur])
 }
 
-// goPrefixBefore returns the Go selector chain ([A-Za-z0-9_.$]) before off.
-func goPrefixBefore(src []byte, min, off int) string {
-	j := off
-	for j > min && (isIdentChar(src[j-1]) || src[j-1] == '.' || src[j-1] == '$') {
+func goPrefixBeforeBytes(src []byte, minOff, cur int) string {
+	if minOff > cur {
+		minOff = cur
+	}
+	j := cur
+	for j > minOff && (isIdentChar(src[j-1]) || src[j-1] == '.' || src[j-1] == '$') {
 		j--
 	}
-	return string(src[j:off])
+	return string(src[j:cur])
 }

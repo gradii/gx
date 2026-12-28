@@ -68,7 +68,7 @@ func (s *server) hoverMarkdown(d *document, ast *compiler.FileAST, cc compiler.C
 			}
 			if a.Name == "class" && a.Kind == compiler.AttrStaticString {
 				for _, cn := range strings.Fields(a.Value) {
-					if cs, ce, ok := findClassInAttr(d.text, ae, cn); ok && off >= cs && off <= ce {
+					if cs, ce, ok := classValueSpan(d.text, a, cn); ok && off >= cs && off <= ce {
 						return styleRuleMarkdown(comp, cn), cs, ce
 					}
 				}

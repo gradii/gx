@@ -31,24 +31,6 @@ func (s *server) formatting(_ context.Context, p DocumentFormattingParams) (any,
 	return []TextEdit{{Range: rangeAt(d.text, 0, len(d.text)), NewText: string(out)}}, nil
 }
 
-var (
-	reHexColor  = regexp.MustCompile(`#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{3,4})\b`)
-	reStyleOpen = regexp.MustCompile(`<style\b[^>]*>`)
-)
-
-// styleBlocks returns the byte spans of every <style>...</style> body.
-func styleBlocks(text []byte) [][2]int {
-	var out [][2]int
-	for _, loc := range reStyleOpen.FindAllIndex(text, -1) {
-		end := strings.Index(string(text[loc[1]:]), "</style>")
-		if end < 0 {
-			end = len(text) - loc[1]
-		}
-		out = append(out, [2]int{loc[1], loc[1] + end})
-	}
-	return out
-}
-
 func rgbaColor(c style.RGBA) Color {
 	return Color{Red: float64(c.R) / 255, Green: float64(c.G) / 255, Blue: float64(c.B) / 255, Alpha: float64(c.A) / 255}
 }
@@ -92,17 +74,21 @@ func (s *server) documentColor(_ context.Context, p struct {
 	if d == nil || !d.isGX() {
 		return out, nil
 	}
-	for _, blk := range styleBlocks(d.text) {
-		body := maskStyleStrings(d.text[blk[0]:blk[1]])
-		for _, loc := range reHexColor.FindAllIndex(body, -1) {
-			if c, ok := parseHexColor(string(body[loc[0]:loc[1]])); ok {
-				out = append(out, ColorInformation{Range: rangeAt(d.text, blk[0]+loc[0], blk[0]+loc[1]), Color: rgbaColor(c)})
-			}
-		}
-		for _, loc := range reTokenRef.FindAllIndex(body, -1) {
-			name := strings.TrimRight(string(body[loc[0]:loc[1]]), ".-")
-			if t, ok := s.opts.Catalog.LookupColorToken(name); ok {
-				out = append(out, ColorInformation{Range: rangeAt(d.text, blk[0]+loc[0], blk[0]+loc[0]+len(name)), Color: rgbaColor(t.DarkRGBA)})
+	ast := mustAST(d)
+	for i := range ast.Components {
+		for _, sb := range ast.Components[i].StyleBlocks {
+			for _, vt := range compiler.TokenizeStyle(d.text, sb.BodySpan) {
+				switch vt.Kind {
+				case compiler.StyleTokHexColor:
+					if c, ok := parseHexColor(string(vt.Span.Slice(d.text))); ok {
+						out = append(out, ColorInformation{Range: rangeAt(d.text, vt.Span.Start, vt.Span.End), Color: rgbaColor(c)})
+					}
+				case compiler.StyleTokDesignToken:
+					name := strings.TrimRight(string(vt.Span.Slice(d.text)), ".-")
+					if t, ok := s.opts.Catalog.LookupColorToken(name); ok {
+						out = append(out, ColorInformation{Range: rangeAt(d.text, vt.Span.Start, vt.Span.Start+len(name)), Color: rgbaColor(t.DarkRGBA)})
+					}
+				}
 			}
 		}
 	}
@@ -271,8 +257,6 @@ func (s *server) signatureHelp(ctx context.Context, p TextDocumentPositionParams
 	return nil, nil
 }
 
-var reEventVar = regexp.MustCompile(`\$event\b`)
-
 // inlayHint emits native `$event: T` and scoped-slot `let:x: T` hints plus
 // gopls hints that map into .gx expressions.
 func (s *server) inlayHint(ctx context.Context, p InlayHintParams) (any, error) {
@@ -308,25 +292,24 @@ func (s *server) inlayHint(ctx context.Context, p InlayHintParams) (any, error) 
 			if payload == "" {
 				continue
 			}
-			_, ae := attrSpan(d.text, a)
-			end := openTagEnd(d.text, compilerPosOffset(d.text, el.Pos))
-			seg := d.text[ae:min(end, len(d.text))]
-			for _, loc := range reEventVar.FindAllIndex(seg, -1) {
-				pos := ae + loc[1]
-				if pos >= lo && pos <= hi {
-					out = append(out, InlayHint{Position: posAt(d.text, pos), Label: ": " + payload, Kind: 1})
+			emitted := false
+			scanImplicitGoVars(d.text, a.InnerValueSpan, func(name string, _, end int) {
+				if !emitted && name == "$event" {
+					emitted = true
+					if end >= lo && end <= hi {
+						out = append(out, InlayHint{Position: posAt(d.text, end), Label: ": " + payload, Kind: 1})
+					}
 				}
-				break
-			}
+			})
 		}
 		if sig, ok := comps[el.Tag]; ok {
 			for _, ns := range el.NamedSlots {
 				pd, ok := sig.Params[ns.Name]
-				if ns.LetVar == "" || !ok || pd.SlotArgType == "" {
+				if ns.LetVar == "" || !ok || pd.SlotArgType == "" || ns.LetAttrSpan.IsEmpty() {
 					continue
 				}
-				if s0, e0, found := findInLine(d.text, ns.Line, "let:"+ns.LetVar); found && s0 >= lo && e0 <= hi {
-					out = append(out, InlayHint{Position: posAt(d.text, e0), Label: ": " + pd.SlotArgType, Kind: 1})
+				if ns.LetAttrSpan.Start >= lo && ns.LetAttrSpan.End <= hi {
+					out = append(out, InlayHint{Position: posAt(d.text, ns.LetAttrSpan.End), Label: ": " + pd.SlotArgType, Kind: 1})
 				}
 			}
 		}

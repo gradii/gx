@@ -54,7 +54,7 @@ func (s *server) contractDiagnostics(d *document) []Diagnostic {
 						continue
 					}
 					as, ae := attrSpan(d.text, a)
-					vs, ve, ok := findClassInAttr(d.text, ae, cn)
+					vs, ve, ok := classValueSpan(d.text, a, cn)
 					if !ok {
 						vs, ve = as, ae
 					}
@@ -200,56 +200,6 @@ func (s *server) importResolved(d *document, alias string) bool {
 		}
 	}
 	return false
-}
-
-// slotSpan returns the span of a `<:Name` slot fill's name on its line.
-func slotSpan(text []byte, ns compiler.NamedSlotFill) (int, int) {
-	if s, e, ok := findInLine(text, ns.Line, "<:"+ns.Name); ok {
-		return s + 2, e
-	}
-	r := lineRange(text, ns.Line)
-	return offsetAt(text, r.Start), offsetAt(text, r.End)
-}
-
-// findClassInAttr finds class name cn within the quoted value following attrEnd.
-func findClassInAttr(text []byte, attrEnd int, cn string) (int, int, bool) {
-	i := attrEnd
-	for i < len(text) && (text[i] == ' ' || text[i] == '=') {
-		i++
-	}
-	if i >= len(text) || (text[i] != '"' && text[i] != '`') {
-		return 0, 0, false
-	}
-	q := text[i]
-	end := indexByteFrom(text, q, i+1)
-	if end < 0 {
-		return 0, 0, false
-	}
-	val := string(text[i+1 : end])
-	for _, f := range classFieldSpans(val) {
-		if val[f[0]:f[1]] == cn {
-			return i + 1 + f[0], i + 1 + f[1], true
-		}
-	}
-	return 0, 0, false
-}
-
-func classFieldSpans(val string) [][2]int {
-	var out [][2]int
-	start := -1
-	for i := 0; i <= len(val); i++ {
-		if i == len(val) || val[i] == ' ' || val[i] == '\t' {
-			if start >= 0 {
-				out = append(out, [2]int{start, i})
-				start = -1
-			}
-			continue
-		}
-		if start < 0 {
-			start = i
-		}
-	}
-	return out
 }
 
 // tweenableProps lists @tween targets: Catalog props with TweenEmitFmt plus the

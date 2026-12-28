@@ -86,22 +86,20 @@ func (s *server) findDecl(d *document, tag string) *declRef {
 	return nil
 }
 
-// paramRange finds a parameter name on its declaration line.
+// paramRange returns the exact declaration range of a component parameter's name.
 func paramRange(text []byte, p compiler.ParamDecl) Range {
-	for l := p.Line; l <= p.Line+2; l++ {
-		if s, e, ok := findInLine(text, l, p.Name); ok {
-			return rangeAt(text, s, e)
-		}
+	if !p.NameSpan.IsEmpty() {
+		return rangeAt(text, p.NameSpan.Start, p.NameSpan.End)
 	}
 	return lineRange(text, p.Line)
 }
 
-// classDeclRange returns the `.name` selector range in c's <style> block.
+// classDeclRange returns the `.name` selector's name range in c's <style> block.
 func classDeclRange(text []byte, c *compiler.ComponentDecl, name string) (Range, bool) {
 	for _, r := range c.Styles {
 		if r.ClassName == name {
-			if s, e, ok := findInLine(text, r.Line, "."+name); ok {
-				return rangeAt(text, s+1, e), true
+			if !r.NameSpan.IsEmpty() {
+				return rangeAt(text, r.NameSpan.Start, r.NameSpan.End), true
 			}
 			return lineRange(text, r.Line), true
 		}
@@ -122,9 +120,8 @@ func classAt(d *document, off int) (*compiler.ComponentDecl, string, int, int) {
 				}
 			}
 			if a.Name == "class" && a.Kind == compiler.AttrStaticString {
-				_, ae := attrSpan(d.text, a)
 				for _, cn := range strings.Fields(a.Value) {
-					if cs, ce, ok := findClassInAttr(d.text, ae, cn); ok && off >= cs && off <= ce {
+					if cs, ce, ok := classValueSpan(d.text, a, cn); ok && off >= cs && off <= ce {
 						return comp, cn, cs, ce
 					}
 				}
@@ -230,8 +227,7 @@ func classUsages(d *document, c *compiler.ComponentDecl, name string, includeDec
 				s0, e0 := attrNameOnlySpan(d.text, a)
 				out = append(out, rangeAt(d.text, s0, e0))
 			case a.Name == "class" && a.Kind == compiler.AttrStaticString:
-				_, ae := attrSpan(d.text, a)
-				if cs, ce, ok := findClassInAttr(d.text, ae, name); ok {
+				if cs, ce, ok := classValueSpan(d.text, a, name); ok {
 					out = append(out, rangeAt(d.text, cs, ce))
 				}
 			}

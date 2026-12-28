@@ -2,11 +2,11 @@ package lsp
 
 // textDocument/semanticTokens/full: disambiguates Catalog widgets vs user
 // components, events, reactive attributes, <style> classes/keys/tokens, gx
-// directives, and implicit $variables. New code (gx tooling).
+// directives, and implicit $variables using compiler.TokenizeTemplate and exact
+// AST/StyleToken Spans (zero regexes).
 
 import (
 	"context"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -14,16 +14,6 @@ import (
 )
 
 type semTok struct{ start, end, typ, mods int }
-
-var (
-	reDirective   = regexp.MustCompile(`@(?:else if|if|show|else|for|empty|switch|case|default|key|let)\b`)
-	reImplicitVar = regexp.MustCompile(`\$(?:event|index|count|first|last|even|odd)\b`)
-	reCompHeader  = regexp.MustCompile(`(?m)^\s*(component)\b`)
-	reParamKind   = regexp.MustCompile(`(?m)^\s*(in|model|out|slot)\s+[A-Za-z_]`)
-	reStyleSel    = regexp.MustCompile(`\.([A-Za-z_][\w-]*)\s*\{`)
-	reStyleKey    = regexp.MustCompile(`([A-Za-z][\w-]*)\s*:`)
-	rePseudo      = regexp.MustCompile(`&:([a-z]+)`)
-)
 
 func (s *server) semanticTokensFull(_ context.Context, p struct {
 	TextDocument TextDocumentIdentifier `json:"textDocument"`
@@ -45,28 +35,64 @@ func (s *server) collectSemTokens(d *document) []semTok {
 			toks = append(toks, semTok{st, en, typ, mods})
 		}
 	}
-	styles := styleBlocks(d.text)
-	inStyle := func(off int) bool {
-		for _, b := range styles {
-			if off >= b[0] && off < b[1] {
-				return true
+
+	// 1. Template lexical tokens: `component` keyword, `@directives`, and Go-island `$variables`.
+	for _, tk := range compiler.TokenizeTemplate(d.text) {
+		switch tk.Kind {
+		case compiler.TokKwComponent,
+			compiler.TokDirIf, compiler.TokDirShow, compiler.TokDirElseIf, compiler.TokDirElse,
+			compiler.TokDirFor, compiler.TokDirEmpty, compiler.TokDirSwitch, compiler.TokDirCase,
+			compiler.TokDirDefault, compiler.TokDirKey, compiler.TokDirLet:
+			add(tk.Span.Start, tk.Span.End, stKeyword, 0)
+
+		case compiler.TokGoExpr, compiler.TokBlockParam:
+			scanImplicitGoVars(d.text, tk.Span, func(_ string, start, end int) {
+				add(start, end, stVariable, smDefaultLibrary|smReadonly)
+			})
+		}
+	}
+
+	// 2. Component declarations, parameter kind keywords, and `<style>` AST/tokens.
+	emitStyleProps := func(props []compiler.StylePropDecl) {
+		for _, prop := range props {
+			if isStylePropKnown(cat, prop.Key) {
+				add(prop.KeySpan.Start, prop.KeySpan.End, stProperty, 0)
+			}
+			for _, vt := range prop.ValueTokens {
+				switch vt.Kind {
+				case compiler.StyleTokDesignToken:
+					name := strings.TrimRight(string(vt.Span.Slice(d.text)), ".-")
+					if _, ok := cat.LookupColorToken(name); ok {
+						add(vt.Span.Start, vt.Span.Start+len(name), stVariable, smReadonly)
+					}
+				case compiler.StyleTokHexColor:
+					if _, ok := parseHexColor(string(vt.Span.Slice(d.text))); ok {
+						add(vt.Span.Start, vt.Span.End, stNumber, 0)
+					}
+				}
 			}
 		}
-		return false
 	}
-	for _, m := range reCompHeader.FindAllSubmatchIndex(d.text, -1) {
-		add(m[2], m[3], stKeyword, 0)
-	}
+
 	for i := range ast.Components {
 		c := &ast.Components[i]
-		r := componentNameRange(d.text, c)
-		add(offsetAt(d.text, r.Start), offsetAt(d.text, r.End), stClass, smDeclaration)
-	}
-	for _, m := range reParamKind.FindAllSubmatchIndex(d.text, -1) {
-		if !inStyle(m[2]) && insideParams(ast, d.text, m[2]) {
-			add(m[2], m[3], stKeyword, 0)
+		if !c.NameSpan.IsEmpty() {
+			add(c.NameSpan.Start, c.NameSpan.End, stClass, smDeclaration)
+		}
+		for _, pd := range c.Params {
+			add(pd.KindSpan.Start, pd.KindSpan.End, stKeyword, 0)
+		}
+		for _, rule := range c.Styles {
+			add(rule.NameSpan.Start, rule.NameSpan.End, stType, smDeclaration)
+			emitStyleProps(rule.Props)
+			for _, ps := range rule.Pseudos {
+				add(ps.StateSpan.Start, ps.StateSpan.End, stKeyword, 0)
+				emitStyleProps(ps.Props)
+			}
 		}
 	}
+
+	// 3. Template element tags, named slots, and attributes.
 	walkElements(ast, func(_ *compiler.ComponentDecl, el *compiler.ElementNode) {
 		ts, te := tagSpan(d.text, el)
 		_, native := cat.LookupWidget(el.Tag)
@@ -104,7 +130,7 @@ func (s *server) collectSemTokens(d *document) []semTok {
 				add(as, ae, stProperty, 0)
 				if a.Name == "class" && a.Kind == compiler.AttrStaticString {
 					for _, cn := range strings.Fields(a.Value) {
-						if cs, ce, ok := findClassInAttr(d.text, ae, cn); ok {
+						if cs, ce, ok := classValueSpan(d.text, a, cn); ok {
 							add(cs, ce, stType, 0)
 						}
 					}
@@ -112,56 +138,8 @@ func (s *server) collectSemTokens(d *document) []semTok {
 			}
 		}
 	})
-	for _, m := range reDirective.FindAllIndex(d.text, -1) {
-		if !inStyle(m[0]) {
-			add(m[0], m[1], stKeyword, 0)
-		}
-	}
-	for _, m := range reImplicitVar.FindAllIndex(d.text, -1) {
-		add(m[0], m[1], stVariable, smDefaultLibrary|smReadonly)
-	}
-	for _, b := range styles {
-		body := maskStyleStrings(d.text[b[0]:b[1]])
-		for _, m := range reStyleSel.FindAllSubmatchIndex(body, -1) {
-			add(b[0]+m[2], b[0]+m[3], stType, smDeclaration)
-		}
-		for _, m := range rePseudo.FindAllSubmatchIndex(body, -1) {
-			add(b[0]+m[2], b[0]+m[3], stKeyword, 0)
-		}
-		for _, m := range reStyleKey.FindAllSubmatchIndex(body, -1) {
-			if isStylePropKnown(cat, string(body[m[2]:m[3]])) {
-				add(b[0]+m[2], b[0]+m[3], stProperty, 0)
-			}
-		}
-		for _, m := range reTokenRef.FindAllIndex(body, -1) {
-			name := strings.TrimRight(string(body[m[0]:m[1]]), ".-")
-			if _, ok := cat.LookupColorToken(name); ok {
-				add(b[0]+m[0], b[0]+m[0]+len(name), stVariable, smReadonly)
-			}
-		}
-		for _, m := range reHexColor.FindAllIndex(body, -1) {
-			if _, ok := parseHexColor(string(body[m[0]:m[1]])); ok {
-				add(b[0]+m[0], b[0]+m[1], stNumber, 0)
-			}
-		}
-	}
-	return toks
-}
 
-// insideParams reports whether off lies inside a component's `(...)` parameter list.
-func insideParams(ast *compiler.FileAST, text []byte, off int) bool {
-	line := posAt(text, off).Line + 1
-	for i := range ast.Components {
-		c := &ast.Components[i]
-		last := c.Line
-		for _, p := range c.Params {
-			last = max(last, p.Line)
-		}
-		if line > c.Line && line <= last {
-			return true
-		}
-	}
-	return false
+	return toks
 }
 
 // encodeSemTokens sorts, de-overlaps, splits per line, and delta-encodes tokens.
