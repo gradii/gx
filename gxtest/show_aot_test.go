@@ -165,4 +165,46 @@ func TestShowAOTOnlyHiddenLeafAndChainedOuterLet(t *testing.T) {
 	if !pApp.Host.Node(pID).Visible {
 		t.Fatal("portal leaf did not become visible when Hide=false")
 	}
+
+	// NodePortal BorrowNode / ReborrowTo / Restore must forward dynamic hidden updates on pinned homeSlot.
+	bHide := rt.NewSignal(false)
+	bApp := MountWithRuntime(rt, showprobe.OnlyHiddenLeaf{}.WithOpen(true).WithHide(bHide))
+	defer bApp.Destroy()
+	bID := bApp.Host.MustFind("aot-only-hidden")
+	if !bApp.Host.Node(bID).Visible {
+		t.Fatal("borrowed leaf expected initially visible")
+	}
+	outletA := bApp.Host.CreateNode(runtime.WidgetDesc{Name: "OutletA"})
+	bApp.Host.AddChild(bApp.Host.RootID(), outletA, runtime.SubSlotDefault, -1)
+	outletB := bApp.Host.CreateNode(runtime.WidgetDesc{Name: "OutletB"})
+	bApp.Host.AddChild(bApp.Host.RootID(), outletB, runtime.SubSlotDefault, -1)
+
+	anchorA := bApp.Root.Tree().NewHostPortalAnchor(outletA, runtime.SubSlotDefault)
+	anchorB := bApp.Root.Tree().NewHostPortalAnchor(outletB, runtime.SubSlotDefault)
+	borrowed, err := anchorA.BorrowNode(bID)
+	if err != nil {
+		t.Fatalf("BorrowNode failed: %v", err)
+	}
+	bHide.Set(true)
+	bApp.Flush()
+	if bApp.Host.Node(bID).Visible {
+		t.Fatal("dynamic hidden=true did not hide node while borrowed via NodePortal")
+	}
+	if err := borrowed.ReborrowTo(anchorB); err != nil {
+		t.Fatalf("ReborrowTo failed: %v", err)
+	}
+	if bApp.Host.Node(bID).Visible {
+		t.Fatal("reborrowed node unexpectedly became visible")
+	}
+	bHide.Set(false)
+	bApp.Flush()
+	if !bApp.Host.Node(bID).Visible {
+		t.Fatal("dynamic hidden=false did not unhide node after ReborrowTo")
+	}
+	bHide.Set(true)
+	bApp.Flush()
+	borrowed.Restore()
+	if bApp.Host.Node(bID).Visible {
+		t.Fatal("restored node did not retain hidden=true set while borrowed")
+	}
 }

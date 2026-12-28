@@ -66,10 +66,10 @@ func (a *PortalAnchor) BorrowNode(id NodeID) (*PortalBorrowedNode, error) {
 
 	homeHidden := homeSlot.isRegionHidden() || homeSlot.nodeHidden
 	homeSlot.node = 0
-	homeSlot.borrowed = true
 	homeSlot.addRealCount(-1)
 
 	dstSlot := a.allocChildSlot(a.ownerBlock)
+	homeSlot.borrowedTo = dstSlot
 	dstIdx := dstSlot.startIndex()
 	tr.host.Reparent(id, dstSlot.hostParent, dstSlot.subSlot, dstIdx)
 	dstSlot.node = id
@@ -107,6 +107,9 @@ func (b *PortalBorrowedNode) ReborrowTo(nextAnchor *PortalAnchor) error {
 		}
 	}
 	newDst := nextAnchor.allocChildSlot(nextAnchor.ownerBlock)
+	if b.homeSlot != nil && !b.homeSlot.leaving && !b.homeSlot.retired {
+		b.homeSlot.borrowedTo = newDst
+	}
 	newIdx := newDst.startIndex()
 	b.tree.host.Reparent(b.id, newDst.hostParent, newDst.subSlot, newIdx)
 	newDst.node = b.id
@@ -155,7 +158,7 @@ func (b *PortalBorrowedNode) Restore() {
 		backIdx := home.startIndex()
 		tr.host.Reparent(b.id, home.hostParent, home.subSlot, backIdx)
 		home.node = b.id
-		home.borrowed = false
+		home.borrowedTo = nil
 		home.addRealCount(1)
 		if homeHidden := home.isRegionHidden() || home.nodeHidden; homeHidden != prevHidden {
 			tr.host.SetVisible(b.id, !homeHidden)
@@ -164,7 +167,7 @@ func (b *PortalBorrowedNode) Restore() {
 	}
 
 	if home != nil {
-		home.borrowed = false
+		home.borrowedTo = nil
 	}
 	if dstHadParent && dstHostParent != 0 {
 		tr.host.RemoveAndFree(dstHostParent, b.id, dstSubSlot)

@@ -8,6 +8,7 @@ import "github.com/gradii/gx/anim"
 // calls RemoveAndFree, ensuring sibling MoveChild/AddChild indices never shift off-by-one.
 type Slot struct {
 	parent       *Slot
+	borrowedTo   *Slot
 	hostParent   NodeID
 	subSlot      SubSlotID
 	children     []*Slot
@@ -16,7 +17,6 @@ type Slot struct {
 	leaving      bool
 	retired      bool
 	isPortalRoot bool
-	borrowed     bool
 	hidden       bool
 	nodeHidden   bool
 	leaveSpec    *anim.TransitionSpec
@@ -208,6 +208,10 @@ func (s *Slot) SetNodeHidden(host Host, hidden bool) {
 		return
 	}
 	s.nodeHidden = hidden
+	if dst := s.borrowedTo; dst != nil {
+		dst.SetNodeHidden(host, hidden)
+		return
+	}
 	if s.node != 0 {
 		host.SetVisible(s.node, !(s.isRegionHidden() || s.nodeHidden))
 	}
@@ -276,7 +280,7 @@ func (s *Slot) retireVirtualSubtree(tree *Tree) {
 func (s *Slot) removeSubtreeImmediate(host Host) {
 	s.leaving = false
 	s.retired = false
-	s.borrowed = false
+	s.borrowedTo = nil
 	s.leaveSpec = nil
 	if s.cancelLeave != nil {
 		cancel := s.cancelLeave
@@ -399,7 +403,7 @@ func (s *Slot) findMountedLeafSlot(id NodeID) *Slot {
 	if s == nil || s.leaving || s.retired {
 		return nil
 	}
-	if s.node == id && !s.borrowed {
+	if s.node == id && s.borrowedTo == nil {
 		return s
 	}
 	for _, c := range s.children {
