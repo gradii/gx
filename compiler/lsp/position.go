@@ -84,18 +84,6 @@ func lineRange(text []byte, line1 int) Range {
 	return rangeAt(text, s, e)
 }
 
-// findInLine locates needle on a 1-based line, returning its byte span.
-func findInLine(text []byte, line1 int, needle string) (int, int, bool) {
-	if needle == "" {
-		return 0, 0, false
-	}
-	s, e := lineBounds(text, line1)
-	if i := strings.Index(string(text[s:e]), needle); i >= 0 {
-		return s + i, s + i + len(needle), true
-	}
-	return 0, 0, false
-}
-
 // compilerPosOffset converts a compiler.Pos (1-based line/col, byte offset) to a byte offset.
 func compilerPosOffset(text []byte, p compiler.Pos) int {
 	if p.Offset > 0 && p.Offset <= len(text) {

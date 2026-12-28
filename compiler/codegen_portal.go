@@ -2,6 +2,8 @@ package compiler
 
 import (
 	"fmt"
+	"go/scanner"
+	"go/token"
 	"strings"
 )
 
@@ -34,20 +36,38 @@ func (sb *subBlockBuilder) emitPortal(el *ElementNode) error {
 }
 
 func (sb *subBlockBuilder) recordBuiltInTypeImports(typeExpr string) {
-	if strings.Contains(typeExpr, "schema.") {
-		sb.gc.needsSchema = true
+	if typeExpr == "" {
+		return
 	}
-	if strings.Contains(typeExpr, "style.") {
-		sb.gc.needsStyle = true
-	}
-	if strings.Contains(typeExpr, "richtext.") {
-		sb.gc.needsRichText = true
-	}
-	if strings.Contains(typeExpr, "anim.") {
-		sb.gc.needsAnim = true
-	}
-	if strings.Contains(typeExpr, "portal.") {
-		sb.gc.needsPortal = true
+	fset := token.NewFileSet()
+	file := fset.AddFile("", fset.Base(), len(typeExpr))
+	var sc scanner.Scanner
+	sc.Init(file, []byte(typeExpr), func(_ token.Position, _ string) {}, 0)
+	prevIdent := ""
+	for {
+		_, tok, lit := sc.Scan()
+		if tok == token.EOF {
+			break
+		}
+		if tok == token.PERIOD && prevIdent != "" {
+			switch prevIdent {
+			case "schema":
+				sb.gc.needsSchema = true
+			case "style":
+				sb.gc.needsStyle = true
+			case "richtext":
+				sb.gc.needsRichText = true
+			case "anim":
+				sb.gc.needsAnim = true
+			case "portal":
+				sb.gc.needsPortal = true
+			}
+		}
+		if tok == token.IDENT {
+			prevIdent = lit
+		} else {
+			prevIdent = ""
+		}
 	}
 }
 

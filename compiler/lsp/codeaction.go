@@ -9,9 +9,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	goparser "go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -72,76 +74,61 @@ func (s *server) codeAction(_ context.Context, p CodeActionParams) (any, error) 
 	return out, nil
 }
 
-var reSignalCall = regexp.MustCompile(`^([A-Za-z_]\w*)\.Signal(\[[^\]]*\]+)?\(`)
-
 // sliceSignalEdit rewrites `runtime.Signal[...](c, init)` to `runtime.SliceSignal(c, init)`.
 func sliceSignalEdit(text []byte, r Range) (TextEdit, bool) {
 	start := offsetAt(text, r.Start)
-	m := reSignalCall.FindSubmatchIndex(text[start:])
-	if m == nil {
+	fset := token.NewFileSet()
+	af, _ := goparser.ParseFile(fset, "", text, 0)
+	if af == nil {
 		return TextEdit{}, false
 	}
-	open := start + m[1] - 1
-	if topLevelArgs(text, open) != 2 {
-		return TextEdit{}, false // custom SignalOptions present: leave to the author.
-	}
-	alias := string(text[start+m[2] : start+m[3]])
-	return TextEdit{Range: rangeAt(text, start, open+1), NewText: alias + ".SliceSignal("}, true
-}
-
-// topLevelArgs counts comma-separated arguments of the call whose '(' is at open.
-func topLevelArgs(text []byte, open int) int {
-	depth, args, seen := 0, 1, false
-	var quote byte
-	for i := open + 1; i < len(text); i++ {
-		ch := text[i]
-		switch {
-		case quote != 0:
-			if ch == '\\' && quote != '`' {
-				i++
-			} else if ch == quote {
-				quote = 0
-			}
-		case ch == '"' || ch == '\'' || ch == '`':
-			quote, seen = ch, true
-		case ch == '(' || ch == '[' || ch == '{':
-			depth++
-			seen = true
-		case ch == ')' || ch == ']' || ch == '}':
-			if depth == 0 {
-				if !seen {
-					return 0
-				}
-				return args
-			}
-			depth--
-		case ch == ',' && depth == 0:
-			args++
-		case ch != ' ' && ch != '\t' && ch != '\n':
-			seen = true
+	var edit TextEdit
+	var found bool
+	ast.Inspect(af, func(n ast.Node) bool {
+		if found || n == nil {
+			return false
 		}
-	}
-	return args
+		call, ok := n.(*ast.CallExpr)
+		if !ok || fset.Position(call.Pos()).Offset != start {
+			return true
+		}
+		if len(call.Args) != 2 {
+			return false // custom SignalOptions present: leave to the author.
+		}
+		fun := call.Fun
+		switch ix := fun.(type) {
+		case *ast.IndexExpr:
+			fun = ix.X
+		case *ast.IndexListExpr:
+			fun = ix.X
+		}
+		sel, ok := fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Signal" {
+			return false
+		}
+		pkgID, ok := sel.X.(*ast.Ident)
+		if !ok {
+			return false
+		}
+		lparen := fset.Position(call.Lparen).Offset
+		edit = TextEdit{Range: rangeAt(text, start, lparen+1), NewText: pkgID.Name + ".SliceSignal("}
+		found = true
+		return false
+	})
+	return edit, found
 }
-
-var reSrtDecl = regexp.MustCompile(`\b(srt)\s*:?=`)
 
 // scheduleAsyncEdit wraps the offending statement line in `<srt>.ScheduleAsync(func() { ... })`.
 func scheduleAsyncEdit(text []byte, r Range) (TextEdit, bool) {
+	off := offsetAt(text, r.Start)
 	line := r.Start.Line + 1
 	ls, le := lineBounds(text, line)
 	stmt := strings.TrimSpace(string(text[ls:le]))
 	if stmt == "" || strings.HasSuffix(stmt, "{") || strings.HasPrefix(stmt, "}") {
 		return TextEdit{}, false
 	}
-	scope := string(text[max(0, ls-4000):ls])
-	recv := ""
-	switch {
-	case reSrtDecl.MatchString(scope):
-		recv = "srt"
-	case strings.Contains(scope, "c *runtime.Ctx"), strings.Contains(scope, "c.Runtime()"):
-		recv = "c.Runtime()"
-	default:
+	recv := findScheduleAsyncReceiver(text, off)
+	if recv == "" {
 		return TextEdit{}, false
 	}
 	indent := ls
@@ -149,6 +136,87 @@ func scheduleAsyncEdit(text []byte, r Range) (TextEdit, bool) {
 		indent++
 	}
 	return TextEdit{Range: rangeAt(text, indent, le), NewText: recv + ".ScheduleAsync(func() { " + stmt + " })"}, true
+}
+
+func findScheduleAsyncReceiver(text []byte, off int) string {
+	fset := token.NewFileSet()
+	af, _ := goparser.ParseFile(fset, "", text, 0)
+	if af == nil {
+		return ""
+	}
+	var enclosing *ast.FuncDecl
+	for _, decl := range af.Decls {
+		fd, ok := decl.(*ast.FuncDecl)
+		if !ok || fd.Body == nil {
+			continue
+		}
+		if fset.Position(fd.Pos()).Offset <= off && off <= fset.Position(fd.End()).Offset {
+			enclosing = fd
+			break
+		}
+	}
+	if enclosing == nil {
+		return ""
+	}
+	ctxParam := ""
+	if enclosing.Type.Params != nil {
+		for _, fld := range enclosing.Type.Params.List {
+			for _, name := range fld.Names {
+				if name.Name == "srt" {
+					return "srt"
+				}
+			}
+			if star, ok := fld.Type.(*ast.StarExpr); ok {
+				if sel, ok := star.X.(*ast.SelectorExpr); ok && sel.Sel.Name == "Ctx" && len(fld.Names) > 0 {
+					ctxParam = fld.Names[0].Name
+				}
+			}
+		}
+	}
+	hasSrt := false
+	runtimeCallRecv := ""
+	ast.Inspect(enclosing.Body, func(n ast.Node) bool {
+		if n == nil || hasSrt {
+			return false
+		}
+		if fset.Position(n.Pos()).Offset >= off {
+			return false
+		}
+		switch t := n.(type) {
+		case *ast.AssignStmt:
+			if fset.Position(t.End()).Offset <= off && t.Tok == token.DEFINE {
+				for _, lhs := range t.Lhs {
+					if id, ok := lhs.(*ast.Ident); ok && id.Name == "srt" {
+						hasSrt = true
+						return false
+					}
+				}
+			}
+		case *ast.ValueSpec:
+			if fset.Position(t.End()).Offset <= off {
+				for _, id := range t.Names {
+					if id.Name == "srt" {
+						hasSrt = true
+						return false
+					}
+				}
+			}
+		case *ast.CallExpr:
+			if sel, ok := t.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Runtime" && len(t.Args) == 0 {
+				if id, ok := sel.X.(*ast.Ident); ok {
+					runtimeCallRecv = id.Name + ".Runtime()"
+				}
+			}
+		}
+		return true
+	})
+	if hasSrt {
+		return "srt"
+	}
+	if ctxParam != "" {
+		return ctxParam + ".Runtime()"
+	}
+	return runtimeCallRecv
 }
 
 func mouseFilterPassEdit(text []byte, r Range) (TextEdit, bool) {
@@ -182,28 +250,17 @@ func lowerFirst(s string) string {
 func (s *server) stateDiagnostics(d *document) []Diagnostic {
 	ast := mustAST(d)
 	var out []Diagnostic
-	var goSrc strings.Builder
-	loaded := false
+	var declaredTypes map[string]bool
 	for i := range ast.Components {
 		c := &ast.Components[i]
 		if !c.HasState {
 			continue
 		}
-		if !loaded {
-			loaded = true
-			files, _ := filepath.Glob(filepath.Join(d.dir(), "*.go"))
-			for _, f := range files {
-				if strings.HasSuffix(f, "_gx.go") || strings.HasSuffix(f, "_test.go") {
-					continue
-				}
-				if raw, err := os.ReadFile(f); err == nil {
-					goSrc.Write(raw)
-					goSrc.WriteByte('\n')
-				}
-			}
+		if declaredTypes == nil {
+			declaredTypes = parseDirDeclaredGoTypes(d.dir())
 		}
 		stateName := lowerFirst(c.Name) + "State"
-		if regexp.MustCompile(`\btype\s+` + regexp.QuoteMeta(stateName) + `\b`).MatchString(goSrc.String()) {
+		if declaredTypes[stateName] {
 			continue
 		}
 		dg := Diagnostic{Range: componentNameRange(d.text, c), Severity: SeverityError, Source: srcContract,
@@ -211,6 +268,33 @@ func (s *server) stateDiagnostics(d *document) []Diagnostic {
 		out = append(out, withData(dg, diagData{Fix: "scaffoldState", Component: c.Name}))
 	}
 	return out
+}
+
+func parseDirDeclaredGoTypes(dir string) map[string]bool {
+	types := make(map[string]bool)
+	fset := token.NewFileSet()
+	files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
+	for _, f := range files {
+		if strings.HasSuffix(f, "_gx.go") || strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		af, _ := goparser.ParseFile(fset, f, nil, 0)
+		if af == nil {
+			continue
+		}
+		for _, decl := range af.Decls {
+			gd, ok := decl.(*ast.GenDecl)
+			if !ok || gd.Tok != token.TYPE {
+				continue
+			}
+			for _, spec := range gd.Specs {
+				if ts, ok := spec.(*ast.TypeSpec); ok {
+					types[ts.Name.Name] = true
+				}
+			}
+		}
+	}
+	return types
 }
 
 // scaffoldAction creates (or appends to) the companion `<stem>.go` with the
@@ -258,16 +342,37 @@ func importEditForGX(d *document, path string) (TextEdit, bool) {
 			return TextEdit{}, false
 		}
 	}
-	text := string(d.text)
-	if i := strings.Index(text, "import ("); i >= 0 {
-		if j := strings.Index(text[i:], ")"); j >= 0 {
-			at := i + j
-			return TextEdit{Range: rangeAt(d.text, at, at), NewText: "\t" + fmt.Sprintf("%q", path) + "\n"}, true
+	toks := compiler.TokenizeTemplate(d.text)
+	for i := 0; i < len(toks); i++ {
+		if toks[i].Kind == compiler.TokKwComponent || toks[i].Kind == compiler.TokEOF {
+			break
+		}
+		if toks[i].Kind != compiler.TokKwImport {
+			continue
+		}
+		j := i + 1
+		for j < len(toks) && toks[j].Kind == compiler.TokComment {
+			j++
+		}
+		if j < len(toks) && toks[j].Kind == compiler.TokLParen {
+			for k := j + 1; k < len(toks); k++ {
+				if toks[k].Kind == compiler.TokKwComponent || toks[k].Kind == compiler.TokEOF {
+					break
+				}
+				if toks[k].Kind == compiler.TokRParen {
+					at := toks[k].Span.Start
+					return TextEdit{Range: rangeAt(d.text, at, at), NewText: "\t" + fmt.Sprintf("%q", path) + "\n"}, true
+				}
+			}
 		}
 	}
+	if n := len(ast.Imports); n > 0 {
+		_, le := lineBounds(d.text, posAt(d.text, ast.Imports[n-1].Span.End).Line+1)
+		return TextEdit{Range: rangeAt(d.text, le, le), NewText: "\nimport " + fmt.Sprintf("%q", path)}, true
+	}
 	_, pe := lineBounds(d.text, 1)
-	if i := strings.Index(text, "package "); i >= 0 {
-		_, pe = lineBounds(d.text, posAt(d.text, i).Line+1)
+	if !ast.PackageSpan.IsEmpty() {
+		_, pe = lineBounds(d.text, posAt(d.text, ast.PackageSpan.End).Line+1)
 	}
 	return TextEdit{Range: rangeAt(d.text, pe, pe), NewText: "\n\nimport " + fmt.Sprintf("%q", path)}, true
 }

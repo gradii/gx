@@ -809,3 +809,20 @@ func BuildPureGoShowBad(rt *signals.Runtime, sig *signals.Signal[int], open *sig
 		vet.CodeIgnoredMouseInteraction,
 	)
 }
+
+func TestVetIgnoreDirectiveInsideRawStringDoesNotSuppressViolation(t *testing.T) {
+	dir := writePkgFiles(t, map[string]string{
+		"card.gx": `package demo
+
+component (u *Card) Card(in Title: string) state {
+	<Label text={u.Title.Get()} />
+}
+`,
+		"card.go": "package demo\n\nimport \"github.com/gradii/gx/runtime\"\n\ntype cardState struct{}\n\nconst fakeIgnore = `\n//gx:ignore GX1001\n`\n\nfunc (u *Card) Init(c *runtime.Ctx) {\n\t_ = `\n//gx:ignore GX1001` + \"\"\n\t_ = u.Title.Get()\n}\n",
+	})
+	diags, err := vet.Check([]string{dir})
+	if err != nil {
+		t.Fatalf("vet.Check failed: %v", err)
+	}
+	assertDiagCodes(t, diags, vet.CodeSetupRead)
+}

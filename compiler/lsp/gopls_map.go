@@ -185,7 +185,7 @@ func (s *server) declLocationForGo(goPath string, goText []byte, line0 int) Loca
 	ast, _ := compiler.ParseRecover(filepath.Base(gxPath), string(text))
 	if ast != nil {
 		for _, c := range ast.Components {
-			if strings.Contains(goLine, c.Name) {
+			if hasGoIdent(goLine, c.Name) {
 				return Location{URI: pathToURI(gxPath), Range: componentNameRange(text, &c)}
 			}
 		}

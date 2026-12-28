@@ -6,6 +6,8 @@ package lsp
 
 import (
 	"encoding/json"
+	"go/scanner"
+	"go/token"
 	"regexp"
 	"sort"
 	"strconv"
@@ -70,7 +72,7 @@ func splitCompilerError(msg string) (line, col int, rest string) {
 	return 1, 0, msg
 }
 
-// narrowRange picks the most specific span on a line that a codegen error message refers to.
+// narrowRange picks the most specific non-comment span on a line that a codegen error message refers to.
 func narrowRange(text []byte, line, col int, msg string) Range {
 	if col > 0 {
 		s, e := lineBounds(text, line)
@@ -83,12 +85,77 @@ func narrowRange(text []byte, line, col int, msg string) Range {
 	for _, re := range []*regexp.Regexp{reAttrRef, reTokenRef, reQuoted, reAngleTag} {
 		for _, m := range re.FindAllStringSubmatch(msg, -1) {
 			needle := m[len(m)-1]
-			if s, e, ok := findInLine(text, line, needle); ok {
+			if s, e, ok := findNonCommentInLine(text, line, needle); ok {
 				return rangeAt(text, s, e)
 			}
 		}
 	}
 	return lineRange(text, line)
+}
+
+func collectGXCommentSpans(text []byte) []compiler.Span {
+	var out []compiler.Span
+	for _, tok := range compiler.TokenizeTemplate(text) {
+		switch tok.Kind {
+		case compiler.TokComment:
+			out = append(out, tok.Span)
+		case compiler.TokStyleBody:
+			for _, st := range compiler.TokenizeStyle(text, tok.Span) {
+				if st.Kind == compiler.StyleTokComment {
+					out = append(out, st.Span)
+				}
+			}
+		case compiler.TokGoExpr, compiler.TokBlockParam:
+			sub := tok.Span.Slice(text)
+			if len(sub) == 0 {
+				continue
+			}
+			fset := token.NewFileSet()
+			file := fset.AddFile("", fset.Base(), len(sub))
+			var sc scanner.Scanner
+			sc.Init(file, sub, func(_ token.Position, _ string) {}, scanner.ScanComments)
+			for {
+				pos, gt, lit := sc.Scan()
+				if gt == token.EOF {
+					break
+				}
+				if gt == token.COMMENT {
+					off := tok.Span.Start + file.Offset(pos)
+					out = append(out, compiler.Span{Start: off, End: off + len(lit)})
+				}
+			}
+		}
+	}
+	return out
+}
+
+func findNonCommentInLine(text []byte, line1 int, needle string) (int, int, bool) {
+	if needle == "" {
+		return 0, 0, false
+	}
+	ls, le := lineBounds(text, line1)
+	comments := collectGXCommentSpans(text)
+	from := ls
+	for from+len(needle) <= le {
+		i := strings.Index(string(text[from:le]), needle)
+		if i < 0 {
+			break
+		}
+		s := from + i
+		e := s + len(needle)
+		inComment := false
+		for _, cs := range comments {
+			if s < cs.End && e > cs.Start {
+				inComment = true
+				break
+			}
+		}
+		if !inComment {
+			return s, e, true
+		}
+		from = s + 1
+	}
+	return 0, 0, false
 }
 
 // syntaxDiagnostics returns ParseRecover diagnostics plus <style> key/pseudo/$token checks.
@@ -129,16 +196,66 @@ func compileDiagnostic(d *document, err error) Diagnostic {
 	line, col, msg := splitCompilerError(err.Error())
 	if strings.HasPrefix(msg, "expected ") && line > 1 {
 		for _, l := range []int{line, line - 1} {
-			s, e := lineBounds(d.text, l)
-			if m := reDanglingSel.FindIndex(d.text[s:e]); m != nil {
-				return Diagnostic{Range: rangeAt(d.text, s+m[0], s+m[1]-1), Severity: SeverityError, Source: srcSyntax, Message: msg}
+			if s, e, ok := findDanglingGoSelectorOnLine(d.text, l); ok {
+				return Diagnostic{Range: rangeAt(d.text, s, e), Severity: SeverityError, Source: srcSyntax, Message: msg}
 			}
 		}
 	}
 	return Diagnostic{Range: narrowRange(d.text, line, col, msg), Severity: SeverityError, Source: srcSyntax, Message: msg}
 }
 
-var reDanglingSel = regexp.MustCompile(`[\w)\]]\.\s*[})]`)
+func findDanglingGoSelectorOnLine(text []byte, line1 int) (int, int, bool) {
+	ls, le := lineBounds(text, line1)
+	for _, tok := range compiler.TokenizeTemplate(text) {
+		if tok.Kind != compiler.TokGoExpr && tok.Kind != compiler.TokBlockParam {
+			continue
+		}
+		if tok.Span.End <= ls || tok.Span.Start >= le {
+			continue
+		}
+		sub := tok.Span.Slice(text)
+		fset := token.NewFileSet()
+		file := fset.AddFile("", fset.Base(), len(sub))
+		var sc scanner.Scanner
+		sc.Init(file, sub, func(_ token.Position, _ string) {}, 0)
+		type goTok struct {
+			tok   token.Token
+			start int
+			end   int
+		}
+		var gtoks []goTok
+		for {
+			pos, gt, lit := sc.Scan()
+			if gt == token.EOF {
+				break
+			}
+			off := tok.Span.Start + file.Offset(pos)
+			tLen := len(lit)
+			if tLen == 0 {
+				tLen = len(gt.String())
+			}
+			gtoks = append(gtoks, goTok{tok: gt, start: off, end: off + tLen})
+		}
+		for i, gt := range gtoks {
+			if gt.tok != token.PERIOD || i == 0 || gt.start < ls || gt.end > le {
+				continue
+			}
+			prev := gtoks[i-1]
+			if prev.tok != token.IDENT && prev.tok != token.RPAREN && prev.tok != token.RBRACK {
+				continue
+			}
+			dangling := i+1 == len(gtoks)
+			if !dangling {
+				next := gtoks[i+1].tok
+				dangling = next == token.RPAREN || next == token.RBRACK || next == token.RBRACE || next == token.SEMICOLON
+			}
+			if dangling {
+				return prev.start, gt.end, true
+			}
+		}
+	}
+	return 0, 0, false
+}
 
 // styleDiagnostics validates <style> property keys, pseudo-states, and $tokens
 // directly from StyleRuleDecl / StylePropDecl exact Spans and ValueTokens.

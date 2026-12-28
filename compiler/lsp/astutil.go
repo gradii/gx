@@ -256,3 +256,59 @@ func elementAtOffset(_ []byte, ast *compiler.FileAST, off int) (*compiler.Compon
 	})
 	return bc, best
 }
+
+// namedSlotAtOffset returns the parent element and NamedSlotFill when off is on `<:Slot` or `</:Slot`.
+func namedSlotAtOffset(text []byte, ast *compiler.FileAST, off int) (*compiler.ElementNode, *compiler.NamedSlotFill, compiler.Span) {
+	var parent *compiler.ElementNode
+	var hit *compiler.NamedSlotFill
+	var hitSpan compiler.Span
+	walkElements(ast, func(_ *compiler.ComponentDecl, el *compiler.ElementNode) {
+		for i := range el.NamedSlots {
+			ns := &el.NamedSlots[i]
+			if !ns.NameSpan.IsEmpty() && off >= ns.NameSpan.Start && off <= ns.NameSpan.End {
+				parent, hit, hitSpan = el, ns, ns.NameSpan
+				return
+			}
+			if !ns.CloseTagSpan.IsEmpty() {
+				cs := ns.CloseTagSpan
+				if cs.Len() > 0 && cs.Start < len(text) && text[cs.Start] == ':' {
+					cs.Start++
+				}
+				if off >= cs.Start && off <= cs.End {
+					parent, hit, hitSpan = el, ns, cs
+					return
+				}
+			}
+		}
+	})
+	return parent, hit, hitSpan
+}
+
+// styleAtOffset locates the `.class` selector or style property key at off.
+func styleAtOffset(ast *compiler.FileAST, off int) (*compiler.ComponentDecl, *compiler.StyleRuleDecl, *compiler.StylePropDecl) {
+	for i := range ast.Components {
+		c := &ast.Components[i]
+		for ri := range c.Styles {
+			r := &c.Styles[ri]
+			if !r.SelectorSpan.IsEmpty() && off >= r.SelectorSpan.Start && off <= r.SelectorSpan.End {
+				return c, r, nil
+			}
+			for pi := range r.Props {
+				p := &r.Props[pi]
+				if !p.KeySpan.IsEmpty() && off >= p.KeySpan.Start && off <= p.KeySpan.End {
+					return c, r, p
+				}
+			}
+			for psi := range r.Pseudos {
+				ps := &r.Pseudos[psi]
+				for pi := range ps.Props {
+					p := &ps.Props[pi]
+					if !p.KeySpan.IsEmpty() && off >= p.KeySpan.Start && off <= p.KeySpan.End {
+						return c, r, p
+					}
+				}
+			}
+		}
+	}
+	return nil, nil, nil
+}

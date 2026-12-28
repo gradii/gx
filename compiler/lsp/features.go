@@ -5,10 +5,13 @@ package lsp
 
 import (
 	"context"
+	"go/ast"
+	goparser "go/parser"
+	"go/scanner"
+	"go/token"
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -122,8 +125,6 @@ const (
 	cmdDebugGodot    = "gx.debugGodot48"
 )
 
-var reGoTestFunc = regexp.MustCompile(`(?m)^func\s+(Test[A-Za-z0-9_]+)\s*\(\s*[A-Za-z_]\w*\s+\*testing\.T\s*\)`)
-
 type pkgTestIndex struct {
 	hasTests   bool
 	isGodotPkg bool
@@ -133,6 +134,44 @@ type pkgTestIndex struct {
 type goTestFunc struct {
 	name string
 	body string
+}
+
+func isTestingTFuncDecl(fd *ast.FuncDecl) bool {
+	if fd.Recv != nil || fd.Body == nil || !strings.HasPrefix(fd.Name.Name, "Test") || len(fd.Name.Name) <= 4 {
+		return false
+	}
+	if fd.Type.Params == nil || len(fd.Type.Params.List) != 1 || len(fd.Type.Params.List[0].Names) > 1 {
+		return false
+	}
+	star, ok := fd.Type.Params.List[0].Type.(*ast.StarExpr)
+	if !ok {
+		return false
+	}
+	sel, ok := star.X.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "T" {
+		return false
+	}
+	pkgID, ok := sel.X.(*ast.Ident)
+	return ok && pkgID.Name == "testing"
+}
+
+func hasGoIdent(src, target string) bool {
+	if src == "" || target == "" {
+		return false
+	}
+	fset := token.NewFileSet()
+	file := fset.AddFile("", fset.Base(), len(src))
+	var sc scanner.Scanner
+	sc.Init(file, []byte(src), func(_ token.Position, _ string) {}, 0)
+	for {
+		_, tok, lit := sc.Scan()
+		if tok == token.EOF {
+			return false
+		}
+		if tok == token.IDENT && lit == target {
+			return true
+		}
+	}
 }
 
 func inspectDirTests(dir string) pkgTestIndex {
@@ -149,29 +188,41 @@ func inspectDirTests(dir string) pkgTestIndex {
 		cur = parent
 	}
 	entries, _ := os.ReadDir(dir)
+	fset := token.NewFileSet()
 	for _, ent := range entries {
 		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".go") || strings.HasSuffix(ent.Name(), "_gx.go") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, ent.Name()))
+		fullPath := filepath.Join(dir, ent.Name())
+		raw, err := os.ReadFile(fullPath)
 		if err != nil {
 			continue
 		}
-		src := string(raw)
-		if strings.Contains(src, `"graphics.gd/`) {
-			idx.isGodotPkg = true
+		af, _ := goparser.ParseFile(fset, fullPath, raw, 0)
+		if af != nil {
+			for _, imp := range af.Imports {
+				if p, err := strconv.Unquote(imp.Path.Value); err == nil && strings.HasPrefix(p, "graphics.gd/") {
+					idx.isGodotPkg = true
+				}
+			}
 		}
 		if !strings.HasSuffix(ent.Name(), "_test.go") {
 			continue
 		}
 		idx.hasTests = true
-		matches := reGoTestFunc.FindAllStringSubmatchIndex(src, -1)
-		for i, m := range matches {
-			end := len(src)
-			if i+1 < len(matches) {
-				end = matches[i+1][0]
+		if af == nil {
+			continue
+		}
+		for _, decl := range af.Decls {
+			fd, ok := decl.(*ast.FuncDecl)
+			if !ok || !isTestingTFuncDecl(fd) {
+				continue
 			}
-			idx.funcs = append(idx.funcs, goTestFunc{name: src[m[2]:m[3]], body: src[m[0]:end]})
+			s := fset.Position(fd.Body.Pos()).Offset
+			e := fset.Position(fd.Body.End()).Offset
+			if s >= 0 && e <= len(raw) && s < e {
+				idx.funcs = append(idx.funcs, goTestFunc{name: fd.Name.Name, body: string(raw[s:e])})
+			}
 		}
 	}
 	return idx
@@ -194,7 +245,7 @@ func matchComponentTests(funcs []goTestFunc, compName string) string {
 			byName = append(byName, fn.name)
 			continue
 		}
-		if strings.Contains(fn.body, compName) {
+		if hasGoIdent(fn.body, compName) {
 			byBody = append(byBody, fn.name)
 		}
 	}

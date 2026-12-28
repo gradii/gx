@@ -512,3 +512,48 @@ component (u *Meter[T any]) Meter[T any](
 		_ = ClassifyCursor(sub, ast, k/2)
 	}
 }
+
+func TestCodegenEventAndTypeASTClassification(t *testing.T) {
+	// 1. Peer component @Action events:
+	//    - `u.fire() /* comment */` is a CallExpr -> wrapped in `func() { ... }`
+	//    - `(u.fn)` and `u.handlers["a=b"]` are function-valued expressions -> NOT wrapped
+	//    - `/* c */ func() { u.fire() }` is a FuncLit -> NOT double-wrapped
+	// 2. `myschema.Payload` in a scoped slot / param must NOT trigger unused `"github.com/gradii/gx/schema"` import.
+	const src = `package ui
+
+import "example.com/myschema"
+
+component Btn(out Press, slot Children) {
+	<slot />
+}
+
+component (u *Host) Host(
+	in Item: myschema.Payload,
+	slot Row(p: myschema.Payload),
+) {
+	<Btn @Press={u.fire() /* trailing comment */}>
+		<slot name="Row" context={u.Item.Get()} />
+		<Btn @Press={(u.fn)} />
+		<Btn @Press={u.handlers["a=b"]} />
+		<Btn @Press={/* leading */ func() { u.fire() }} />
+	</Btn>
+}
+`
+	res, err := CompileFile("host.gx", []byte(src))
+	if err != nil {
+		t.Fatalf("CompileFile failed: %v", err)
+	}
+	goCode := string(res.GoCode)
+	if strings.Contains(goCode, `"github.com/gradii/gx/schema"`) {
+		t.Fatalf("unexpected schema import from myschema.Payload:\n%s", goCode)
+	}
+	if !strings.Contains(goCode, "Press: func() {\n//line host.gx:") {
+		t.Fatalf("expected call with trailing comment to be wrapped in func(), got:\n%s", goCode)
+	}
+	if !strings.Contains(goCode, "Press: (u.fn)") {
+		t.Fatalf("expected parenthesized func value `(u.fn)` not to be wrapped, got:\n%s", goCode)
+	}
+	if !strings.Contains(goCode, `Press: u.handlers["a=b"]`) {
+		t.Fatalf("expected map-indexed func value containing '=' in string not to be wrapped, got:\n%s", goCode)
+	}
+}

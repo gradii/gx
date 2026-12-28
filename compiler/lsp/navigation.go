@@ -6,6 +6,9 @@ package lsp
 
 import (
 	"context"
+	"go/ast"
+	goparser "go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -72,15 +75,28 @@ func (s *server) findDecl(d *document, tag string) *declRef {
 			goFiles = append(goFiles, full)
 		}
 	}
-	re := regexp.MustCompile(`(?m)^type\s+` + regexp.QuoteMeta(name) + `\b`)
+	fset := token.NewFileSet()
 	for _, gf := range goFiles {
 		raw, err := os.ReadFile(gf)
 		if err != nil {
 			continue
 		}
-		if loc := re.FindIndex(raw); loc != nil {
-			start := loc[1] - len(name)
-			return &declRef{path: gf, text: raw, r: rangeAt(raw, start, loc[1])}
+		af, _ := goparser.ParseFile(fset, gf, raw, 0)
+		if af == nil {
+			continue
+		}
+		for _, decl := range af.Decls {
+			gd, ok := decl.(*ast.GenDecl)
+			if !ok || gd.Tok != token.TYPE {
+				continue
+			}
+			for _, spec := range gd.Specs {
+				ts, ok := spec.(*ast.TypeSpec)
+				if ok && ts.Name.Name == name {
+					start := fset.Position(ts.Name.Pos()).Offset
+					return &declRef{path: gf, text: raw, r: rangeAt(raw, start, start+len(name))}
+				}
+			}
 		}
 	}
 	return nil
@@ -128,10 +144,8 @@ func classAt(d *document, off int) (*compiler.ComponentDecl, string, int, int) {
 			}
 		}
 	}
-	c := componentAtLine(ast, posAt(d.text, off).Line+1)
-	ws, we := wordAt(d.text, off, "-")
-	if c != nil && ws >= 1 && d.text[ws-1] == '.' && hasClass(c, string(d.text[ws:we])) {
-		return c, string(d.text[ws:we]), ws, we
+	if c, r, prop := styleAtOffset(ast, off); c != nil && r != nil && prop == nil {
+		return c, r.ClassName, r.NameSpan.Start, r.NameSpan.End
 	}
 	return nil, "", 0, 0
 }
@@ -188,16 +202,12 @@ func (s *server) definition(ctx context.Context, p TextDocumentPositionParams) (
 			}
 		}
 	}
-	// `<:Slot>` fill -> `slot Slot` in the parent component's declaration.
-	ws, we := wordAt(d.text, off, "")
-	if ws >= 2 && string(d.text[ws-2:ws]) == "<:" {
-		cc := compiler.ClassifyCursor(d.text, ast, off)
-		if cc.ParentCompTag != "" {
-			if ref := s.findDecl(d, cc.ParentCompTag); ref != nil && ref.decl != nil {
-				for _, pd := range ref.decl.Params {
-					if pd.Name == string(d.text[ws:we]) {
-						return []Location{{URI: pathToURI(ref.path), Range: paramRange(ref.text, pd)}}, nil
-					}
+	// `<:Slot>` / `</:Slot>` fill -> `slot Slot` in the parent component's declaration.
+	if parent, ns, _ := namedSlotAtOffset(d.text, ast, off); ns != nil {
+		if ref := s.findDecl(d, parent.Tag); ref != nil && ref.decl != nil {
+			for _, pd := range ref.decl.Params {
+				if pd.Name == ns.Name {
+					return []Location{{URI: pathToURI(ref.path), Range: paramRange(ref.text, pd)}}, nil
 				}
 			}
 		}

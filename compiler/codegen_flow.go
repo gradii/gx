@@ -2,6 +2,9 @@ package compiler
 
 import (
 	"fmt"
+	"go/ast"
+	goparser "go/parser"
+	"go/token"
 	"strconv"
 	"strings"
 	"time"
@@ -339,94 +342,124 @@ func usesDollarLoopVars(nodes []Node) bool {
 	return false
 }
 
-func (gc *genCtx) wrapModelArg(expr string) string {
-	trimmed := strings.TrimSpace(expr)
-	for _, p := range gc.comp.Params {
-		if p.Kind == ParamModel && trimmed == gc.comp.Receiver+"."+p.Name {
-			return trimmed
+func unwrapGoParens(e ast.Expr) ast.Expr {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			return e
 		}
+		e = p.X
 	}
-	rt := gc.rtPkg
-	for _, pfx := range []string{
-		rt + ".Bind(", rt + ".Controlled(", rt + ".ToModel(",
-		"runtime.Bind(", "runtime.Controlled(", "runtime.ToModel(",
-	} {
-		if strings.HasPrefix(trimmed, pfx) {
-			return gc.qualifyRuntimeExpr(trimmed)
-		}
-	}
-	return fmt.Sprintf("%s.ToModel(%s)", rt, trimmed)
 }
 
-func (gc *genCtx) isAlreadyInExpr(trimmed string) bool {
-	rt := gc.rtPkg
-	for _, pfx := range []string{
-		rt + ".V(", rt + ".S(", rt + ".Fn(", rt + ".Map(", rt + ".LazyProp(",
-		"runtime.V(", "runtime.S(", "runtime.Fn(", "runtime.Map(", "runtime.LazyProp(",
-	} {
-		if strings.HasPrefix(trimmed, pfx) {
-			return true
-		}
+func isRuntimeCallExpr(expr, rtPkg string, names ...string) bool {
+	e, err := goparser.ParseExpr(expr)
+	if err != nil {
+		return false
 	}
-	for _, p := range gc.comp.Params {
-		if (p.Kind == ParamIn || p.Kind == ParamSlot) && trimmed == gc.comp.Receiver+"."+p.Name {
+	call, ok := unwrapGoParens(e).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	fun := call.Fun
+	switch ix := fun.(type) {
+	case *ast.IndexExpr:
+		fun = ix.X
+	case *ast.IndexListExpr:
+		fun = ix.X
+	}
+	sel, ok := fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkgID, ok := sel.X.(*ast.Ident)
+	if !ok || (pkgID.Name != rtPkg && pkgID.Name != "runtime") {
+		return false
+	}
+	for _, n := range names {
+		if sel.Sel.Name == n {
 			return true
 		}
 	}
 	return false
 }
 
+func isReceiverParamSelector(expr, recv string, params []ParamDecl, match func(ParamKind) bool) bool {
+	e, err := goparser.ParseExpr(expr)
+	if err != nil {
+		return false
+	}
+	sel, ok := unwrapGoParens(e).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok || id.Name != recv {
+		return false
+	}
+	for _, p := range params {
+		if p.Name == sel.Sel.Name && match(p.Kind) {
+			return true
+		}
+	}
+	return false
+}
+
+func (gc *genCtx) wrapModelArg(expr string) string {
+	trimmed := strings.TrimSpace(expr)
+	if isReceiverParamSelector(trimmed, gc.comp.Receiver, gc.comp.Params, func(k ParamKind) bool { return k == ParamModel }) {
+		return trimmed
+	}
+	if isRuntimeCallExpr(trimmed, gc.rtPkg, "Bind", "Controlled", "ToModel") {
+		return gc.qualifyRuntimeExpr(trimmed)
+	}
+	return fmt.Sprintf("%s.ToModel(%s)", gc.rtPkg, trimmed)
+}
+
+func (gc *genCtx) isAlreadyInExpr(trimmed string) bool {
+	if isRuntimeCallExpr(trimmed, gc.rtPkg, "V", "S", "Fn", "Map", "LazyProp") {
+		return true
+	}
+	return isReceiverParamSelector(trimmed, gc.comp.Receiver, gc.comp.Params, func(k ParamKind) bool {
+		return k == ParamIn || k == ParamSlot
+	})
+}
+
+func parseFuncLitBodyLbrace(s string) (int, bool) {
+	fset := token.NewFileSet()
+	// "_gxEv_" has the exact 6-byte length of "$event", preserving byte offsets.
+	e, err := goparser.ParseExprFrom(fset, "", replaceDollarEvent(s, "_gxEv_"), 0)
+	if err != nil {
+		return 0, false
+	}
+	fl, ok := e.(*ast.FuncLit)
+	if !ok || fl.Body == nil {
+		return 0, false
+	}
+	return fset.Position(fl.Body.Lbrace).Offset, true
+}
+
 func isFuncLiteralExpr(trimmed string) bool {
-	return strings.HasPrefix(trimmed, "func(") || strings.HasPrefix(trimmed, "func ")
+	_, ok := parseFuncLitBodyLbrace(trimmed)
+	return ok
 }
 
 func isCallOrStmtExpr(trimmed string) bool {
-	if isFuncLiteralExpr(trimmed) {
-		return false
+	san := replaceDollarEvent(trimmed, "_gxEv_")
+	if e, err := goparser.ParseExpr(san); err == nil {
+		_, isCall := unwrapGoParens(e).(*ast.CallExpr)
+		return isCall
 	}
-	return strings.HasSuffix(trimmed, ")") ||
-		strings.HasSuffix(trimmed, "++") ||
-		strings.HasSuffix(trimmed, "--") ||
-		strings.Contains(trimmed, ";") ||
-		strings.Contains(trimmed, "=")
+	_, err := goparser.ParseFile(token.NewFileSet(), "", "package p\nfunc _() {\n"+san+"\n}", 0)
+	return err == nil
 }
 
 func injectPreambleIntoFuncLit(funcLit, preamble string) string {
-	idx := indexTopLevelFuncBodyBrace(funcLit)
-	if idx < 0 {
+	idx, ok := parseFuncLitBodyLbrace(funcLit)
+	if !ok {
 		return funcLit
 	}
 	return funcLit[:idx+1] + " " + preamble + funcLit[idx+1:]
-}
-
-func indexTopLevelFuncBodyBrace(s string) int {
-	dParen, dBrack := 0, 0
-	for i := 0; i < len(s); {
-		if next := skipStringOrCommentInSlice(s, i); next >= 0 {
-			i = next
-			continue
-		}
-		switch s[i] {
-		case '(':
-			dParen++
-		case ')':
-			if dParen > 0 {
-				dParen--
-			}
-		case '[':
-			dBrack++
-		case ']':
-			if dBrack > 0 {
-				dBrack--
-			}
-		case '{':
-			if dParen == 0 && dBrack == 0 {
-				return i
-			}
-		}
-		i++
-	}
-	return -1
 }
 
 // substituteTypeParams substitutes generic type parameter identifiers in typeExpr

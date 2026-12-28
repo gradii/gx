@@ -75,29 +75,20 @@ func (s *server) hoverMarkdown(d *document, ast *compiler.FileAST, cc compiler.C
 			}
 		}
 	}
-	// `<:Slot` fills and `.class` selectors.
-	if c := componentAtLine(ast, posAt(d.text, off).Line+1); c != nil {
-		ls, le := wordAt(d.text, off, "")
-		name := string(d.text[ls:le])
-		if ls >= 2 && string(d.text[ls-2:ls]) == "<:" {
-			if parent := cc.ParentCompTag; parent != "" {
-				if sig, ok := s.ws.allComponents(d)[parent]; ok {
-					if p, ok := sig.Params[name]; ok {
-						return fmt.Sprintf("```gx\nslot %s%s\n```\nnamed slot of `<%s>`", name, slotArg(p), parent), ls, le
-					}
-				}
+	if parent, ns, sp := namedSlotAtOffset(d.text, ast, off); ns != nil {
+		if sig, ok := s.ws.allComponents(d)[parent.Tag]; ok {
+			if p, ok := sig.Params[ns.Name]; ok {
+				return fmt.Sprintf("```gx\nslot %s%s\n```\nnamed slot of `<%s>`", ns.Name, slotArg(p), parent.Tag), sp.Start, sp.End
 			}
 		}
-		if ls >= 1 && d.text[ls-1] == '.' && hasClass(c, name) && cc.Zone == compiler.ZoneStyleSelector {
-			return styleRuleMarkdown(c, name), ls - 1, le
-		}
-		if cc.Zone == compiler.ZoneStylePropKey || cc.EnclosingTag == "style" {
-			kn, ke := wordAt(d.text, off, "-")
-			key := string(d.text[kn:ke])
-			after := kn <= ke && ke < len(d.text) && (cc.Zone == compiler.ZoneStylePropKey || isFollowedByColon(d.text, ke))
-			if after && isStylePropKnown(cat, key) {
-				return stylePropDoc(key), kn, ke
+	}
+	if c, r, prop := styleAtOffset(ast, off); c != nil {
+		if prop != nil {
+			if isStylePropKnown(cat, prop.Key) {
+				return stylePropDoc(prop.Key), prop.KeySpan.Start, prop.KeySpan.End
 			}
+		} else if r != nil {
+			return styleRuleMarkdown(c, r.ClassName), r.SelectorSpan.Start, r.SelectorSpan.End
 		}
 	}
 	return "", 0, 0
@@ -221,13 +212,6 @@ func styleRuleMarkdown(c *compiler.ComponentDecl, class string) string {
 		return b.String()
 	}
 	return ""
-}
-
-func isFollowedByColon(text []byte, i int) bool {
-	for i < len(text) && (text[i] == ' ' || text[i] == '\t') {
-		i++
-	}
-	return i < len(text) && text[i] == ':'
 }
 
 func isStylePropKnown(cat *compiler.Catalog, key string) bool {

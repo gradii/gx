@@ -158,13 +158,10 @@ func (gc *genCtx) emitParamInBuilder(b *bytes.Buffer, compInst, mName string, p 
 		return
 	}
 
-	if strings.HasPrefix(tExpr, "[]") {
-		elemType := strings.TrimSpace(tExpr[2:])
-		if elemType != "" {
-			fmt.Fprintf(b, "func (_v %s) %s[_gxV %s.SliceVal[%s]](v _gxV) %s {\n\t_v.%s = %s.ToInSlice[%s](v)\n\treturn _v\n}\n\n",
-				compInst, mName, rt, elemType, compInst, p.Name, rt, elemType)
-			return
-		}
+	if elemType, ok := parseSliceElemType(tExpr); ok {
+		fmt.Fprintf(b, "func (_v %s) %s[_gxV %s.SliceVal[%s]](v _gxV) %s {\n\t_v.%s = %s.ToInSlice[%s](v)\n\treturn _v\n}\n\n",
+			compInst, mName, rt, elemType, compInst, p.Name, rt, elemType)
+		return
 	}
 
 	if gc.cannotEmbedInTypeUnion(tExpr, selfSig) {
@@ -186,37 +183,95 @@ func (gc *genCtx) emitParamInBuilder(b *bytes.Buffer, compInst, mName string, p 
 		compInst, mName, valName, gc.comp.TypeArgs, compInst, p.Name, rt, tExpr)
 }
 
+func parseGoTypeExpr(tExpr string) (ast.Expr, *token.FileSet, string) {
+	src := "package p\ntype _ = " + tExpr
+	fset := token.NewFileSet()
+	af, err := goparser.ParseFile(fset, "", src, 0)
+	if err != nil || len(af.Decls) != 1 {
+		return nil, nil, ""
+	}
+	gd, ok := af.Decls[0].(*ast.GenDecl)
+	if !ok || len(gd.Specs) != 1 {
+		return nil, nil, ""
+	}
+	ts, ok := gd.Specs[0].(*ast.TypeSpec)
+	if !ok {
+		return nil, nil, ""
+	}
+	return unwrapGoParens(ts.Type), fset, src
+}
+
+func parseSliceElemType(tExpr string) (string, bool) {
+	typ, fset, src := parseGoTypeExpr(tExpr)
+	at, ok := typ.(*ast.ArrayType)
+	if !ok || at.Len != nil {
+		return "", false
+	}
+	s := fset.Position(at.Elt.Pos()).Offset
+	e := fset.Position(at.Elt.End()).Offset
+	if s < 0 || e > len(src) || s >= e {
+		return "", false
+	}
+	elem := strings.TrimSpace(src[s:e])
+	return elem, elem != ""
+}
+
 // cannotEmbedInTypeUnion reports whether tExpr is a naked type parameter or an interface
 // type (which Go forbids as a term inside a multi-term type union).
 func (gc *genCtx) cannotEmbedInTypeUnion(tExpr string, selfSig ComponentSig) bool {
 	tExpr = strings.TrimSpace(tExpr)
-	if tExpr == "" || tExpr == "any" || tExpr == "error" || tExpr == "comparable" || strings.HasPrefix(tExpr, "interface") {
+	if tExpr == "" {
 		return true
 	}
-	for _, tp := range selfSig.TypeParamNames {
-		if tExpr == tp {
-			return true
-		}
+	typ, _, _ := parseGoTypeExpr(tExpr)
+	if typ == nil {
+		return true
 	}
-	// Pointers, slices, arrays, maps, channels, funcs, structs, and Go scalar primitives are concrete.
-	if strings.HasPrefix(tExpr, "*") ||
-		strings.HasPrefix(tExpr, "[") ||
-		strings.HasPrefix(tExpr, "map[") ||
-		strings.HasPrefix(tExpr, "chan ") ||
-		strings.HasPrefix(tExpr, "<-chan ") ||
-		strings.HasPrefix(tExpr, "chan<- ") ||
-		strings.HasPrefix(tExpr, "func(") ||
-		strings.HasPrefix(tExpr, "struct") {
-		return false
-	}
-	if isGoPredeclaredOrTypeKeyword(tExpr) {
+	switch typ.(type) {
+	case *ast.InterfaceType:
+		return true
+	case *ast.StarExpr, *ast.ArrayType, *ast.MapType, *ast.ChanType, *ast.FuncType, *ast.StructType:
 		return false
 	}
 
-	// Strip any generic instantiation arguments `Pkg.Foo[Bar]` -> `Pkg.Foo`.
-	base := tExpr
-	if br := strings.IndexByte(base, '['); br >= 0 {
-		base = strings.TrimSpace(base[:br])
+	// Unwrap generic instantiation arguments `Pkg.Foo[Bar]` -> `Pkg.Foo`.
+	switch ix := typ.(type) {
+	case *ast.IndexExpr:
+		typ = ix.X
+	case *ast.IndexListExpr:
+		typ = ix.X
+	}
+
+	var pkgAlias, typeName, base string
+	switch t := typ.(type) {
+	case *ast.Ident:
+		typeName = t.Name
+		base = typeName
+	case *ast.SelectorExpr:
+		id, ok := t.X.(*ast.Ident)
+		if !ok {
+			return false
+		}
+		pkgAlias = id.Name
+		typeName = t.Sel.Name
+		base = pkgAlias + "." + typeName
+	default:
+		return false
+	}
+
+	if pkgAlias == "" {
+		if typeName == "any" || typeName == "error" || typeName == "comparable" {
+			return true
+		}
+		for _, tp := range selfSig.TypeParamNames {
+			if typeName == tp {
+				return true
+			}
+		}
+		if isGoPredeclaredOrTypeKeyword(typeName) {
+			return false
+		}
+		return selfSig.KnownInterfaces[typeName]
 	}
 
 	// Known gx interfaces across runtime, portal, and richtext.
@@ -234,12 +289,6 @@ func (gc *genCtx) cannotEmbedInTypeUnion(tExpr string, selfSig ComponentSig) boo
 		return true
 	}
 
-	dot := strings.IndexByte(base, '.')
-	if dot < 0 {
-		return selfSig.KnownInterfaces[base]
-	}
-	pkgAlias := base[:dot]
-	typeName := base[dot+1:]
 	impPath := selfSig.TypeImports[pkgAlias]
 	if impPath == "" {
 		impPath = defaultGXTypeImports(gc.file.Imports)[pkgAlias]

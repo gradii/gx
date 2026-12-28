@@ -202,25 +202,15 @@ func quoteSpanInLine(text []byte, off int) (qOpen, qClose int, inQuote bool) {
 	return qPos, -1, true
 }
 
-func extractLeadingQuotedKey(val string) string {
-	val = strings.TrimSpace(val)
-	if len(val) < 2 || (val[0] != '"' && val[0] != '`') {
+func nineSliceTextureKey(src []byte, p compiler.StylePropDecl) string {
+	if p.Key != "nine-slice" || len(p.ValueTokens) == 0 || p.ValueTokens[0].Kind != compiler.StyleTokString {
 		return ""
 	}
-	q := val[0]
-	for i := 1; i < len(val); i++ {
-		if q == '"' && val[i] == '\\' {
-			i++
-			continue
-		}
-		if val[i] == q {
-			if s, err := strconv.Unquote(val[:i+1]); err == nil {
-				return s
-			}
-			return val[1:i]
-		}
+	s, err := strconv.Unquote(string(p.ValueTokens[0].Span.Slice(src)))
+	if err != nil {
+		return ""
 	}
-	return ""
+	return s
 }
 
 // harvestWorkspaceGXKeys collects 9-slice/texture keys and <Portal layer="...">
@@ -228,25 +218,21 @@ func extractLeadingQuotedKey(val string) string {
 func (s *server) harvestWorkspaceGXKeys(cur *document) (textures []string, layers []string) {
 	texSet := make(map[string]struct{})
 	layerSet := make(map[string]struct{})
-	collect := func(ast *compiler.FileAST) {
+	collect := func(src []byte, ast *compiler.FileAST) {
 		if ast == nil {
 			return
 		}
 		for i := range ast.Components {
 			for _, r := range ast.Components[i].Styles {
 				for _, p := range r.Props {
-					if p.Key == "nine-slice" {
-						if k := extractLeadingQuotedKey(p.Value); k != "" {
-							texSet[k] = struct{}{}
-						}
+					if k := nineSliceTextureKey(src, p); k != "" {
+						texSet[k] = struct{}{}
 					}
 				}
 				for _, ps := range r.Pseudos {
 					for _, p := range ps.Props {
-						if p.Key == "nine-slice" {
-							if k := extractLeadingQuotedKey(p.Value); k != "" {
-								texSet[k] = struct{}{}
-							}
+						if k := nineSliceTextureKey(src, p); k != "" {
+							texSet[k] = struct{}{}
 						}
 					}
 				}
@@ -271,7 +257,7 @@ func (s *server) harvestWorkspaceGXKeys(cur *document) (textures []string, layer
 	for _, od := range s.ws.allOpenGXDocs() {
 		seenPaths[od.path] = true
 		ast, _ := od.parse()
-		collect(ast)
+		collect(od.text, ast)
 	}
 
 	roots := []string{moduleRoot(cur.dir())}
@@ -312,7 +298,7 @@ func (s *server) harvestWorkspaceGXKeys(cur *document) (textures []string, layer
 			seenPaths[path] = true
 			if raw, rerr := os.ReadFile(path); rerr == nil {
 				ast, _ := compiler.ParseRecover(d.Name(), string(raw))
-				collect(ast)
+				collect(raw, ast)
 			}
 			return nil
 		})

@@ -9,6 +9,7 @@ package vet
 
 import (
 	"fmt"
+	"go/scanner"
 	"go/token"
 	"os"
 	"sort"
@@ -122,12 +123,82 @@ func (m *posMapper) isIgnored(absFile string, line int, code string) bool {
 	return false
 }
 
+type lineCommentSpan struct {
+	line       int
+	body       string
+	standalone bool
+}
+
+func collectLineComments(absFile string, raw []byte, li *compiler.LineIndex) ([]lineCommentSpan, map[int]bool) {
+	var list []lineCommentSpan
+	standaloneLines := make(map[int]bool)
+	record := func(sp compiler.Span) {
+		slice := sp.Slice(raw)
+		if len(slice) < 2 || slice[0] != '/' || slice[1] != '/' {
+			return
+		}
+		ln, _ := li.LineCol(sp.Start)
+		lb := li.LineBounds(raw, ln)
+		standalone := strings.TrimSpace(string(raw[lb.Start:sp.Start])) == ""
+		if standalone {
+			standaloneLines[ln] = true
+		}
+		list = append(list, lineCommentSpan{
+			line:       ln,
+			body:       string(slice[2:]),
+			standalone: standalone,
+		})
+	}
+	scanGoSpan := func(sp compiler.Span) {
+		sub := sp.Slice(raw)
+		if len(sub) == 0 {
+			return
+		}
+		fset := token.NewFileSet()
+		file := fset.AddFile("", fset.Base(), len(sub))
+		var sc scanner.Scanner
+		sc.Init(file, sub, func(_ token.Position, _ string) {}, scanner.ScanComments)
+		for {
+			pos, tok, lit := sc.Scan()
+			if tok == token.EOF {
+				break
+			}
+			if tok == token.COMMENT && strings.HasPrefix(lit, "//") {
+				off := sp.Start + file.Offset(pos)
+				record(compiler.Span{Start: off, End: off + len(lit)})
+			}
+		}
+	}
+
+	if strings.HasSuffix(absFile, ".gx") {
+		for _, tok := range compiler.TokenizeTemplate(raw) {
+			switch tok.Kind {
+			case compiler.TokComment:
+				record(tok.Span)
+			case compiler.TokStyleBody:
+				for _, st := range compiler.TokenizeStyle(raw, tok.Span) {
+					if st.Kind == compiler.StyleTokComment {
+						record(st.Span)
+					}
+				}
+			case compiler.TokGoExpr, compiler.TokBlockParam:
+				scanGoSpan(tok.Span)
+			}
+		}
+	} else {
+		scanGoSpan(compiler.Span{Start: 0, End: len(raw)})
+	}
+	return list, standaloneLines
+}
+
 func parseIgnoreDirectives(absFile string) map[int][]string {
 	raw, err := os.ReadFile(absFile)
 	if err != nil || len(raw) == 0 {
 		return nil
 	}
-	lines := strings.Split(string(raw), "\n")
+	li := compiler.NewLineIndex(raw)
+	lineCount := li.LineCount()
+	comments, standaloneLines := collectLineComments(absFile, raw, li)
 	var out map[int][]string
 
 	addCodes := func(line1Based int, codes []string) {
@@ -140,70 +211,26 @@ func parseIgnoreDirectives(absFile string) map[int][]string {
 		out[line1Based] = append(out[line1Based], codes...)
 	}
 
-	for idx, line := range lines {
-		commentOff := findLineCommentOffset(line)
-		if commentOff < 0 {
-			continue
-		}
-		codes := extractGXIgnoreCodes(line[commentOff+2:])
+	for _, c := range comments {
+		codes := extractGXIgnoreCodes(c.body)
 		if len(codes) == 0 {
 			continue
 		}
-		if strings.TrimSpace(line[:commentOff]) != "" {
+		if !c.standalone {
 			// Inline trailing comment: `victim.Set(1) //gx:ignore GX1002`
-			addCodes(idx+1, codes)
+			addCodes(c.line, codes)
 			continue
 		}
 		// Standalone preceding comment line: attaches to the next non-comment line.
-		target := idx + 1
-		for target < len(lines) {
-			trimmed := strings.TrimSpace(lines[target])
-			if strings.HasPrefix(trimmed, "//") {
-				target++
-				continue
-			}
-			break
+		target := c.line + 1
+		for target <= lineCount && standaloneLines[target] {
+			target++
 		}
-		if target < len(lines) {
-			addCodes(target+1, codes)
+		if target <= lineCount {
+			addCodes(target, codes)
 		}
 	}
 	return out
-}
-
-func findLineCommentOffset(line string) int {
-	inDouble := false
-	inBacktick := false
-	for i := 0; i < len(line); i++ {
-		ch := line[i]
-		if inDouble {
-			if ch == '\\' {
-				i++
-				continue
-			}
-			if ch == '"' {
-				inDouble = false
-			}
-			continue
-		}
-		if inBacktick {
-			if ch == '`' {
-				inBacktick = false
-			}
-			continue
-		}
-		switch ch {
-		case '"':
-			inDouble = true
-		case '`':
-			inBacktick = true
-		case '/':
-			if i+1 < len(line) && line[i+1] == '/' {
-				return i
-			}
-		}
-	}
-	return -1
 }
 
 func extractGXIgnoreCodes(commentBody string) []string {

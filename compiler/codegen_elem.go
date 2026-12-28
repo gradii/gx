@@ -803,13 +803,7 @@ func (sb *subBlockBuilder) emitCustomComponentEventField(
 		if !ok {
 			argType = substituteTypeParams(pDecl.OutArgType, peerSig.TypeParamNames, el.TypeArgs)
 		}
-		if strings.HasPrefix(argType, "schema.") {
-			sb.gc.needsSchema = true
-		} else if strings.HasPrefix(argType, "style.") {
-			sb.gc.needsStyle = true
-		} else if strings.HasPrefix(argType, "richtext.") {
-			sb.gc.needsRichText = true
-		}
+		sb.recordBuiltInTypeImports(argType)
 		if hasDollarEvent || isCallOrStmtExpr(expr) {
 			body := replaceDollarEvent(expr, "_ev")
 			return fmt.Sprintf("\n\t\t%s: func(_ev %s) {\n\t\t\t_ = _ev\n%s//line %s:%d\n\t\t\t%s\n\t\t}",
