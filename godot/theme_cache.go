@@ -18,6 +18,7 @@ import (
 	"graphics.gd/classdb/Theme"
 	"graphics.gd/variant/Color"
 	"graphics.gd/variant/Float"
+	"graphics.gd/variant/Object"
 )
 
 // variationKey uniquely identifies an ordered cascade of style.Class IDs applied
@@ -71,17 +72,20 @@ type cachedVariation struct {
 // TypeVariations on top of a shared Theme.Instance merged with an optional
 // artist-authored base Theme, supporting O(K) zero-re-render token hot-swapping.
 type ThemeCache struct {
-	theme         Theme.Instance
-	baseTheme     Theme.Instance
-	tokens        style.Tokens
-	textures      TextureResolver
-	entries       map[variationKey]int
-	list          []*cachedVariation
-	nextSerial    int
-	updateDepth   int
-	updateDirty   bool
-	updateBlocked bool
-	updateTheme   Theme.Instance
+	theme          Theme.Instance
+	baseTheme      Theme.Instance
+	tokens         style.Tokens
+	textures       TextureResolver
+	entries        map[variationKey]int
+	list           []*cachedVariation
+	nextSerial     int
+	updateDepth    int
+	updateDirty    bool
+	updateBlocked  bool
+	updateReplaced bool
+	updateTheme    Theme.Instance
+	retiredThemes  []savedThemeBlock
+	roots          []Object.ID
 
 	// Base control StyleBoxes mutated in place on SetTokens.
 	basePanelSB  StyleBoxFlat.Instance

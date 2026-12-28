@@ -346,9 +346,9 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 	}
 
 	host := NewHost(opts.HostOptions)
-	host.ThemeCache().BeginUpdate()
-	defer host.ThemeCache().EndUpdate()
-	rootCtrl.SetTheme(host.ThemeCache().Theme())
+	host.beginThemeBatch()
+	defer host.endThemeBatch()
+	host.bindAppRoot(rootCtrl)
 
 	mkLayer := func(name string) Control.Instance {
 		c := Control.New()
@@ -408,19 +408,19 @@ func MountApp(parent Control.Instance, view runtime.View, opts MountOptions) *Ap
 	uiNode.app = app
 	app.detachSched = attachRuntimeWakeup(srt, app)
 
-	contentID := host.WrapExternalParent(app.contentLayer.AsNode())
+	contentID := host.wrapAppLayer(app.contentLayer)
 	baseRoots := make([]runtime.NodeID, 0, 1+len(orderedExtras))
 	baseRoots = append(baseRoots, contentID)
 	mountOpts := make([]runtime.MountOption, 0, 8+len(orderedExtras))
 	for _, ext := range orderedExtras {
-		extID := host.WrapExternalParent(ext.ctrl.AsNode())
+		extID := host.wrapAppLayer(ext.ctrl)
 		baseRoots = append(baseRoots, extID)
 		mountOpts = append(mountOpts, runtime.WithPortalLayer(ext.name, extID))
 	}
-	modalID := host.WrapExternalParent(app.modalLayer.AsNode())
-	popoverID := host.WrapExternalParent(app.popoverLayer.AsNode())
-	tooltipID := host.WrapExternalParent(app.tooltipLayer.AsNode())
-	toastID := host.WrapExternalParent(app.toastLayer.AsNode())
+	modalID := host.wrapAppLayer(app.modalLayer)
+	popoverID := host.wrapAppLayer(app.popoverLayer)
+	tooltipID := host.wrapAppLayer(app.tooltipLayer)
+	toastID := host.wrapAppLayer(app.toastLayer)
 	app.overlays.SetBaseRoots(host, baseRoots...)
 
 	// Subscribe ThemeCache to themeSig so token changes hot-swap cached StyleBoxes in O(K).
@@ -632,8 +632,8 @@ func (a *App) Flush() {
 	if a == nil || a.destroyed.Load() {
 		return
 	}
-	a.host.ThemeCache().BeginUpdate()
-	defer a.host.ThemeCache().EndUpdate()
+	a.host.beginThemeBatch()
+	defer a.host.endThemeBatch()
 	a.flushCount.Add(1)
 	a.rtDirty.Store(false)
 	if a.rootRef != nil {
@@ -695,6 +695,7 @@ func (a *App) teardownFromSceneExit() {
 		a.rootRef.Destroy()
 		a.rootRef = nil
 	}
+	a.host.unbindAppRoot()
 	if a.detachSched != nil {
 		a.detachSched()
 		a.detachSched = nil
@@ -718,6 +719,7 @@ func (a *App) Destroy() {
 		a.rootRef.Destroy()
 		a.rootRef = nil
 	}
+	a.host.unbindAppRoot()
 	if a.detachSched != nil {
 		a.detachSched()
 		a.detachSched = nil

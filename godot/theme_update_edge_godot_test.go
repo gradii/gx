@@ -113,8 +113,8 @@ func TestGodotThemeUpdateTextureReplacementRestoresOldAndNewSignals(t *testing.T
 				cache.BeginUpdate()
 				cache.SetTextures(resolver)
 				current := Object.Instance(cache.Theme().AsObject())
-				if old.ID() == current.ID() || old.SignalsBlocked() != blocked || !current.SignalsBlocked() {
-					t.Fatal("replacement lost original blocking state or ended the outer batch")
+				if old.ID() == current.ID() || !old.SignalsBlocked() || !current.SignalsBlocked() {
+					t.Fatal("replacement failed to keep old and new themes blocked until outer EndUpdate")
 				}
 				changes := 0
 				cache.Theme().AsResource().OnChanged(func() { changes++ })

@@ -42,14 +42,19 @@ type HostOptions struct {
 	ReleaseButtonFocusOnClick bool
 }
 
-var _ runtime.Host = (*Host)(nil)
+var (
+	_ runtime.Host          = (*Host)(nil)
+	_ runtime.LayoutFlusher = (*Host)(nil)
+)
 
 // Host implements runtime.Host backed by real Godot 4.7 Nodes and Controls stored in
 // a dense generational slot slice (zero Go pointer maps for Godot handles).
 type Host struct {
 	slotPool
+	appRootID         Object.ID
 	rootCtrl          Control.Instance
 	themeCache        *ThemeCache
+	themeBatchDepth   int
 	textures          TextureResolver
 	releaseBtnFocus   bool
 	sceneShuttingDown bool
@@ -107,33 +112,8 @@ func (h *Host) SetTokens(tokens style.Tokens) {
 // SetBaseTheme merges or replaces the artist-authored base Godot Theme underneath
 // gx's compiled TypeVariations and token overrides without mutating base.
 func (h *Host) SetBaseTheme(base Theme.Instance) {
-	var prevTheme Theme.Instance
-	if h.themeCache != nil {
-		prevTheme = h.themeCache.Theme()
+	if h != nil && h.themeCache != nil {
 		h.themeCache.SetBaseTheme(base)
-	} else {
-		h.themeCache = NewThemeCacheWithTextures(base, style.DarkTokens(), h.textures)
-	}
-	th := h.themeCache.Theme()
-	if th == Theme.Nil {
-		return
-	}
-	if h.rootCtrl != Control.Nil {
-		h.rootCtrl.SetTheme(th)
-	}
-	for i := 1; i < len(h.slots); i++ {
-		s := &h.slots[i]
-		if s.alive && s.external && s.ctrl != Control.Nil {
-			s.ctrl.SetTheme(th)
-			if p := s.ctrl.AsNode().GetParent(); p != Node.Nil {
-				if pc, ok := Object.As[Control.Instance](p); ok {
-					curTh := pc.Theme()
-					if prevTheme == Theme.Nil || (curTh != Theme.Nil && Object.Instance(curTh.AsObject()).ID() == Object.Instance(prevTheme.AsObject()).ID()) {
-						pc.SetTheme(th)
-					}
-				}
-			}
-		}
 	}
 }
 
@@ -187,10 +167,80 @@ func (h *Host) CanFireEvent(id runtime.NodeID) bool {
 	return s != nil && s.box != nil && s.box.canFire()
 }
 
+func (h *Host) beginThemeBatch() {
+	if h == nil || h.themeCache == nil {
+		return
+	}
+	h.themeBatchDepth++
+	h.themeCache.BeginUpdate()
+}
+
+func (h *Host) endThemeBatch() {
+	if h == nil || h.themeCache == nil || h.themeBatchDepth == 0 {
+		return
+	}
+	h.themeBatchDepth--
+	h.themeCache.EndUpdate()
+}
+
+// FlushLayout commits any pending Host-owned ThemeCache mutations and root
+// rebindings prior to AfterRender's EarlyRead phase so layout measurements
+// (such as GetThemeFontSize, GetCombinedMinimumSize, and popup auto-flipping)
+// observe the newly applied Theme on the same frame.
+func (h *Host) FlushLayout() {
+	if h == nil || h.themeCache == nil || h.themeBatchDepth == 0 {
+		return
+	}
+	tc := h.themeCache
+	if !tc.updateDirty && !tc.updateReplaced {
+		return
+	}
+	if tc.updateDepth != h.themeBatchDepth {
+		return // preserve an explicit caller-owned outer BeginUpdate transaction.
+	}
+	depth := h.themeBatchDepth
+	for range depth {
+		tc.EndUpdate()
+	}
+	for range depth {
+		tc.BeginUpdate()
+	}
+}
+
+func (h *Host) bindAppRoot(root Control.Instance) {
+	if h == nil || root == Control.Nil {
+		return
+	}
+	h.appRootID = Object.Instance(root.AsObject()).ID()
+	h.rootCtrl = root
+	if h.themeCache != nil {
+		h.appRootID = h.themeCache.attachRoot(root)
+	}
+}
+
+func (h *Host) unbindAppRoot() {
+	if h == nil {
+		return
+	}
+	if h.themeCache != nil && h.appRootID != 0 {
+		h.themeCache.detachRoot(h.appRootID)
+	}
+	h.appRootID = 0
+	h.rootCtrl = Control.Nil
+}
+
+func (h *Host) wrapAppLayer(layer Control.Instance) runtime.NodeID {
+	return h.wrapParentNode(layer.AsNode(), false)
+}
+
 // WrapExternalParent registers an existing Godot Node/Control (such as a root
 // scene container or overlay layer) as a valid runtime.NodeID mount target without
 // taking ownership of freeing it.
 func (h *Host) WrapExternalParent(parent Node.Instance) runtime.NodeID {
+	return h.wrapParentNode(parent, true)
+}
+
+func (h *Host) wrapParentNode(parent Node.Instance, themeRoot bool) runtime.NodeID {
 	ctrl, _ := Object.As[Control.Instance](parent)
 	var defMF Control.MouseFilter
 	var hasClickFoc bool
@@ -198,8 +248,8 @@ func (h *Host) WrapExternalParent(parent Node.Instance) runtime.NodeID {
 		if h.rootCtrl == Control.Nil {
 			h.rootCtrl = ctrl
 		}
-		if h.themeCache != nil && h.themeCache.Theme() != Theme.Nil {
-			ctrl.SetTheme(h.themeCache.Theme())
+		if themeRoot && h.themeCache != nil {
+			h.themeCache.attachRoot(ctrl)
 		}
 		defMF = ctrl.MouseFilter()
 		fm := ctrl.FocusMode()
