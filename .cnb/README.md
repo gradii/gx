@@ -65,3 +65,23 @@ imports:
 Add `DEPLOY_INTELLIJ_GX_PLUGIN_TOKEN` (a JetBrains Marketplace Permanent Token from <https://plugins.jetbrains.com/author/me/tokens>) to `deploy-intellij/deploy-gx.yaml`, and make sure that file's `allow_slugs` covers this repository. `PUBLISH_TOKEN` and `JETBRAINS_MARKETPLACE_TOKEN` are accepted as fallbacks; the script exports the token as `PUBLISH_TOKEN` for `build.gradle.kts`. Optional signing material: `CERTIFICATE_CHAIN`, `PRIVATE_KEY`, and `PRIVATE_KEY_PASSWORD` (or the same names prefixed with `JETBRAINS_`). If the token is absent, the plugin is still built and tested, and the script prints `DEPLOY_INTELLIJ_GX_PLUGIN_TOKEN (or PUBLISH_TOKEN / JETBRAINS_MARKETPLACE_TOKEN) not configured ...; skipping publishPlugin` and exits `0`.
 
 The Marketplace API can only update existing plugins, so upload the first version of `com.gradii.gx` by hand at <https://plugins.jetbrains.com/plugin/add> (use `build/distributions/intellij-gx-<version>.zip`).
+
+## Open VSX Extension Publish Pipeline (`.cnb/publish-openvsx.yml` & `.cnb/publish-openvsx.sh`)
+
+CNB publishes the VS Code / Cursor / Windsurf / VSCodium extension `editors/vscode-gx` (Open VSX ID `gradii.vscode-gx`) to <https://open-vsx.org> using `node:22`:
+
+- **`main` push** -> `bash .cnb/publish-openvsx.sh branch`: compares `editors/vscode-gx/package.json` with the commit before the push (`CNB_BEFORE_SHA`, falling back to `HEAD~1`). It publishes only when the file is new or `<publisher>.<name>@<version>` changed; otherwise it exits `0` without building.
+- **`v*` / `vscode-v*` tag push** -> `bash .cnb/publish-openvsx.sh tag`: derives the version from `CNB_BRANCH` by stripping `vscode-v` / `v` (`v0.2.0` -> `0.2.0`, `vscode-v0.1.3-rc.1` -> `0.1.3` with `--pre-release`).
+
+Each run executes `pnpm install --frozen-lockfile`, `pnpm run compile`, `pnpm test`, packages `vscode-gx-<version>.vsix` via `vsce package`, and publishes via `ovsx publish --skip-duplicate`.
+
+### Secret Configuration
+
+`.cnb/publish-openvsx.yml` imports the shared Gradii plugin deployment secret file:
+
+```yaml
+imports:
+  - https://cnb.cool/gradii/secret/-/blob/main/deploy-intellij/deploy-gx.yaml
+```
+
+Add `DEPLOY_OPEN_VSX_GX_PLUGIN_TOKEN` (an Open VSX Access Token from <https://open-vsx.org/user-settings/tokens> with ownership of the `gradii` namespace) to `deploy-intellij/deploy-gx.yaml`. `OVSX_PAT` is accepted as a fallback; the script exports the token as `OVSX_PAT` for `ovsx publish`. If the token is absent, the `.vsix` is still built, tested, and packaged, and the script logs a notice and exits `0`.

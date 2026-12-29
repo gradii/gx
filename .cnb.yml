@@ -2,3 +2,4 @@ include:
   - .cnb/test.yml
   - .cnb/mirror.yml
   - .cnb/publish-intellij.yml
+  - .cnb/publish-openvsx.yml

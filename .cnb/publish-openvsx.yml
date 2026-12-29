@@ -1,0 +1,49 @@
+# Publishing pipeline for the VS Code / Open VSX extension
+# (editors/vscode-gx, Open VSX ID gradii.vscode-gx).
+#   main push      publish when editors/vscode-gx/package.json is new or its
+#                  publisher/name/version changed; otherwise exit 0 without building
+#   v* tag push    publish the tag version (v0.2.0 -> 0.2.0)
+#   vscode-v*      publish the tag version (vscode-v0.1.3 -> 0.1.3)
+# Logic lives in .cnb/publish-openvsx.sh. DEPLOY_OPEN_VSX_GX_PLUGIN_TOKEN comes from the
+# imported secret file; without it the VSIX is built and tested, and publishing is skipped.
+
+.publish-openvsx: &publish-openvsx
+  runner:
+    tags: cnb:arch:amd64
+  docker:
+    image: node:22
+    volumes:
+      - main:/root/.local/share/pnpm/store:copy-on-write
+  imports:
+    - https://cnb.cool/gradii/secret/-/blob/main/deploy-intellij/deploy-gx.yaml
+  env:
+    CI: "true"
+    NPM_CONFIG_REGISTRY: https://mirrors.cloud.tencent.com/npm/
+    NPM_CONFIG_STORE_DIR: /root/.local/share/pnpm/store
+
+main:
+  push:
+    - name: publish-openvsx-plugin
+      <<: *publish-openvsx
+      stages:
+        - name: build, test, and publish gradii.vscode-gx to Open VSX when version changed
+          timeout: 15m
+          script: bash .cnb/publish-openvsx.sh branch
+
+"v*":
+  tag_push:
+    - name: publish-openvsx-plugin
+      <<: *publish-openvsx
+      stages:
+        - name: build, test, and publish gradii.vscode-gx to Open VSX for the pushed tag
+          timeout: 15m
+          script: bash .cnb/publish-openvsx.sh tag
+
+"vscode-v*":
+  tag_push:
+    - name: publish-openvsx-plugin
+      <<: *publish-openvsx
+      stages:
+        - name: build, test, and publish gradii.vscode-gx to Open VSX for the pushed tag
+          timeout: 15m
+          script: bash .cnb/publish-openvsx.sh tag

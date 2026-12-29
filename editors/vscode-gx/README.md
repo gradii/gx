@@ -131,7 +131,7 @@ pnpm run package   # vsce package -> vscode-gx-<version>.vsix
 Authentication:
 - **OIDC Trusted Publishing (default, zero secrets)**: uses GitHub Actions `id-token: write` + `vsce publish --oidc` bound to publisher `gradii`, repository `gradii/gx`, workflow `publish-vscode.yml`.
 - **`VSCE_PAT`** *(optional fallback)*: Azure DevOps PAT (`Marketplace → Manage`), used only if explicitly set in GitHub Secrets.
-- **`OVSX_PAT`** *(optional)*: Open VSX Registry token for Cursor / VSCodium / Windsurf (`https://open-vsx.org`).
+- **`OVSX_PAT`** *(optional on GitHub Actions)*: Open VSX Registry token for Cursor / VSCodium / Windsurf (`https://open-vsx.org`). On CNB (`cnb.cool`), `.cnb/publish-openvsx.yml` publishes `gradii.vscode-gx` automatically on `main` version bumps and `v*` / `vscode-v*` tags using `DEPLOY_OPEN_VSX_GX_PLUGIN_TOKEN` from `https://cnb.cool/gradii/secret/-/blob/main/deploy-intellij/deploy-gx.yaml`.
 
 ## License
 
